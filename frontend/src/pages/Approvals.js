@@ -1,5 +1,5 @@
 import { formatDateTime as sharedDateTime, formatDate as sharedDate } from '../utils/formatters';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { ApiError, apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { formatCurrency, localizedName } from '../utils/formatters';
 import { useLocale } from '../hooks/useLocale';
@@ -7,6 +7,9 @@ import { errorMessage } from '../utils/errorMessage';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
+import { can, grantsKnown } from '../utils/access';
+import { isTopRole } from '../utils/roles';
+import { translateRole } from '../i18n/enums';
 import { ClipboardList, CheckCircle, XCircle, History, Inbox, Clock, Circle } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -17,11 +20,14 @@ const headers = () => {
 };
 
 const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
+  if (!r.ok) return r.json().then(e => { throw new ApiError({ status: r.status, code: e.error_code, message: e.error, params: e.error_params, data: e }); });
   return apiResponseJson(r);
 });
 
-const PENDING_ALLOWED_ROLES = ['owner', 'admin', 'finance_manager', 'purchasing_mgr', 'project_manager', 'legal_mgr', 'maintenance_mgr'];
+// Deciding a step that belongs to another role, or one's own request, needs a written reason. The API flags such rows
+// (needs_reason) and refuses a decision without one.
+const REASON_REQUIRED = 'approval_override_reason_required';
+const MIN_REASON = 3;
 
 const MODULE_LABELS = {
   en: {
@@ -35,13 +41,13 @@ const MODULE_LABELS = {
 };
 
 const STAGE_LABELS = {
-  en: { submitted: 'Submitted', manager_review: 'Pending Manager Review', owner_review: 'Pending Owner Review' },
-  ar: { submitted: 'تم التقديم', manager_review: 'بانتظار مراجعة المدير', owner_review: 'بانتظار مراجعة المالك' },
+  en: { submitted: 'Submitted', contracts_review: 'Contracts review', manager_review: 'Pending Manager Review', owner_review: 'Pending Owner Review' },
+  ar: { submitted: 'تم التقديم', contracts_review: 'مراجعة العقود', manager_review: 'بانتظار مراجعة المدير', owner_review: 'بانتظار مراجعة المالك' },
 };
 
 const STEP_TITLES = {
-  en: { submitted: 'Submitted', manager_review: 'Manager Review', owner_review: 'Owner Review' },
-  ar: { submitted: 'تقديم الطلب', manager_review: 'مراجعة المدير', owner_review: 'مراجعة المالك' },
+  en: { submitted: 'Submitted', contracts_review: 'Contracts review', manager_review: 'Manager Review', owner_review: 'Owner Review' },
+  ar: { submitted: 'تقديم الطلب', contracts_review: 'مراجعة العقود', manager_review: 'مراجعة المدير', owner_review: 'مراجعة المالك' },
 };
 
 // request_type is free-form text set by the module that raised the request.
@@ -211,8 +217,8 @@ function sourceFieldValue(field, source, locale) {
 function Approvals() {
   const { t, locale } = useLocale();
   const user = authService.getCurrentUser();
-  const canSeePending = user && PENDING_ALLOWED_ROLES.includes(user.role);
-  const isOwnerAdmin = user && (user.role === 'owner' || user.role === 'admin');
+  const canSeePending = user && (!grantsKnown(user) || can(user, 'approvals') || can(user, 'approvals', 'approve'));
+  const isOwnerAdmin = isTopRole(user?.role);
 
   const [tab, setTab] = useState(canSeePending ? 'pending' : 'mine');
   const [loading, setLoading] = useState(true);
@@ -264,11 +270,17 @@ function Approvals() {
     await load();
   };
 
-  const handleInlineDecision = (id, action) => setInlineDecision({ id, action });
+  const handleInlineDecision = (row, action) => setInlineDecision({ id: row.id, action, needsReason: Boolean(row.needs_reason) });
 
   const confirmInlineDecision = async (notes) => {
-    await submitDecision(inlineDecision.id, inlineDecision.action, notes);
-    setInlineDecision(null);
+    try {
+      await submitDecision(inlineDecision.id, inlineDecision.action, notes);
+      setInlineDecision(null);
+    } catch (e) {
+      // The list may be older than the request's current step: ask for the reason now.
+      if (e.code === REASON_REQUIRED) setInlineDecision(current => current && { ...current, needsReason: true });
+      throw new Error(errorMessage(e, t));
+    }
   };
 
   const moduleLabel = (m) => MODULE_LABELS[locale]?.[m] || m;
@@ -366,12 +378,12 @@ function Approvals() {
                       ) : (
                         <div style={{ display: 'flex', gap: '6px' }}>
                           <button className="btn btn-success" style={{ padding: '6px 10px' }}
-                            onClick={() => handleInlineDecision(r.id, 'approve')}
+                            onClick={() => handleInlineDecision(r, 'approve')}
                             title={t('approvals.system.approve')}>
                             <CheckCircle size={14} />
                           </button>
                           <button className="btn btn-danger" style={{ padding: '6px 10px' }}
-                            onClick={() => handleInlineDecision(r.id, 'reject')}
+                            onClick={() => handleInlineDecision(r, 'reject')}
                             title={t('approvals.system.reject')}>
                             <XCircle size={14} />
                           </button>
@@ -473,7 +485,8 @@ function Approvals() {
           onDecision={submitDecision}
         />
       )}
-      <TextEntryDialog open={Boolean(inlineDecision)} title={t('common.dialogs.approvalNotesTitle')} label={t('common.dialogs.approvalNotesLabel')} required={false} onSubmit={confirmInlineDecision} onCancel={() => setInlineDecision(null)} />
+      <TextEntryDialog open={Boolean(inlineDecision)} title={t('common.dialogs.approvalNotesTitle')} label={inlineDecision?.needsReason ? t('approvals.system.decisionReasonRequired') : t('common.dialogs.approvalNotesLabel')} required={Boolean(inlineDecision?.needsReason)}
+        validate={value => (inlineDecision?.needsReason && value.length < MIN_REASON ? t('approvals.system.reasonTooShort') : '')} onSubmit={confirmInlineDecision} onCancel={() => setInlineDecision(null)} />
     </div>
   );
 }
@@ -497,7 +510,7 @@ function TimelineStep({ step, locale, t }) {
         </div>
         <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
           {step.actor_name ? step.actor_name : (step.state === 'current' ? '—' : '')}
-          {step.actor_role ? ` · ${ROLE_LABELS[locale]?.[step.actor_role] || step.actor_role}` : ''}
+          {step.actor_role ? ` · ${ROLE_LABELS[locale]?.[step.actor_role] || translateRole(t, step.actor_role)}` : ''}
           {step.at ? `  ·  ${formatDateTime(step.at)}` : ''}
         </div>
         {step.notes ? (
@@ -517,6 +530,7 @@ function ApprovalDetailModal({ detail, tab, locale, t, moduleLabel, statusLabel,
   const [err, setErr] = useState('');
   const [notes, setNotes] = useState('');
   const [acting, setActing] = useState('');
+  const [needsReason, setNeedsReason] = useState(Boolean(row?.needs_reason));
 
   useEffect(() => {
     let alive = true;
@@ -524,7 +538,7 @@ function ApprovalDetailModal({ detail, tab, locale, t, moduleLabel, statusLabel,
     setErr('');
     fetchApi(`${API_URL}/approvals/${id}/details`)
       .then(res => { if (alive && res.success) setData(res); })
-      .catch(e => { if (alive) setErr(e.message); })
+      .catch(e => { if (alive) setErr(e); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [id]);
@@ -542,13 +556,18 @@ function ApprovalDetailModal({ detail, tab, locale, t, moduleLabel, statusLabel,
     : [];
 
   const act = async (action) => {
+    if (needsReason && notes.trim().length < MIN_REASON) {
+      setErr(t('approvals.system.reasonTooShort'));
+      return;
+    }
     setActing(action);
     setErr('');
     try {
-      await onDecision(id, action, notes);
+      await onDecision(id, action, notes.trim());
       onClose();
     } catch (e) {
-      setErr(e.message);
+      if (e.code === REASON_REQUIRED) setNeedsReason(true);
+      setErr(e);
       setActing('');
     }
   };
@@ -568,7 +587,7 @@ function ApprovalDetailModal({ detail, tab, locale, t, moduleLabel, statusLabel,
             <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
           ) : (
             <>
-              {err && <div className="alert alert-danger" style={{ marginBottom: '14px' }}>{err}</div>}
+              {err && <div className="alert alert-danger" role="alert" style={{ marginBottom: '14px' }}>{errorMessage(err, t)}</div>}
 
               {/* Summary */}
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap' }}>
@@ -630,10 +649,12 @@ function ApprovalDetailModal({ detail, tab, locale, t, moduleLabel, statusLabel,
 
               {canAct && (
                 <div style={{ marginTop: '18px' }}>
-                  <label className="form-label" style={{ fontSize: '12px' }}>
-                    {t('approvals.system.decisionNotesOptional')}
+                  <label className="form-label" htmlFor="approval-decision-notes" style={{ fontSize: '12px' }}>
+                    {needsReason ? `${t('approvals.system.decisionReasonRequired')} *` : t('approvals.system.decisionNotesOptional')}
                   </label>
                   <textarea
+                    id="approval-decision-notes"
+                    aria-required={needsReason}
                     className="form-textarea"
                     rows={3}
                     value={notes}

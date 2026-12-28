@@ -59,6 +59,8 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'reason_required', 'commitment_not_found', 'commitment_cancelled', 'commitment_unchanged',
   'record_not_found', 'invalid_state', 'insufficient_stock', 'invalid_input', 'amount_exceeds_limit',
   'not_authorized_for_action', 'upload_rejected',
+  'approval_own_request', 'approval_step_not_yours', 'approval_override_reason_required', 'approval_amount_exceeded',
+  'approval_already_processed', 'approval_step_changed', 'approval_step_not_pending', 'workflow_not_found',
 ]);
 
 function withAuthHeaders(options) {

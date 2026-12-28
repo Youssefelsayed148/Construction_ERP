@@ -35,6 +35,8 @@
     "decisionNotesOptional": "ملاحظات القرار (اختياري)",
     "reasonForApprovalOrRejection": "سبب الاعتماد أو الرفض…",
     "close": "إغلاق",
-    "sourceRecordDeleted": "السجل الأصلي محذوف"
+    "sourceRecordDeleted": "السجل الأصلي محذوف",
+    "decisionReasonRequired": "سبب اتخاذ القرار نيابة عن دور آخر",
+    "reasonTooShort": "اكتب سببًا من 3 أحرف على الأقل."
   }
 }
