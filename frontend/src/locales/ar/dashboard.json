@@ -250,6 +250,8 @@
   "system": {
     "activeProjects": "مشاريع نشطة",
     "projectsAtRisk": "مشاريع متعثرة",
+    "riskProgress": "مكتمل بنسبة {percent}",
+    "riskDue": "الانتهاء المتوقع",
     "netProfit": "صافي الربح",
     "outstanding": "مستحقات غير محصلة",
     "pendingApprovals": "موافقات معلقة",

@@ -250,6 +250,8 @@
   "system": {
     "activeProjects": "Active Projects",
     "projectsAtRisk": "Projects at Risk",
+    "riskProgress": "{percent} complete",
+    "riskDue": "expected finish",
     "netProfit": "Net Profit",
     "outstanding": "Outstanding",
     "pendingApprovals": "Pending Approvals",

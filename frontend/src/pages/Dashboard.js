@@ -3,11 +3,11 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { authService, dashboardApi } from '../services/api';
-import { formatNumber, formatCurrency, formatDate, formatPercent } from '../utils/formatters';
+import { formatNumber, formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
 import { can, canSeeProjectMoney, mayLoad } from '../utils/access';
 import { translateRole } from '../i18n/enums';
 import {
-  Briefcase, Users, Package, Wrench, AlertTriangle, CalendarDays, MessageSquareWarning,
+  Briefcase, Building2, Users, Package, Wrench, AlertTriangle, CalendarDays, MessageSquareWarning,
   DollarSign, TrendingUp, TrendingDown, Receipt, Truck, Shield, ClipboardList, ChevronRight,
 } from 'lucide-react';
 
@@ -238,6 +238,30 @@ function Dashboard() {
               </div>
             ))}
           </div>
+
+          {overview?.projects_at_risk?.length > 0 && (
+            <section className="card" style={{ marginBottom: '20px' }} aria-labelledby="projects-at-risk">
+              <div className="card-header">
+                <h3 className="card-title" id="projects-at-risk">
+                  <AlertTriangle size={18} style={{ color: 'var(--color-danger, #e5534b)', marginInlineEnd: '8px' }} aria-hidden="true" />
+                  {t('dashboard.system.projectsAtRisk')} ({formatNumber(health?.projects_at_risk || overview.projects_at_risk.length)})
+                </h3>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {overview.projects_at_risk.map((p) => (
+                  <Link key={p.id} to={`/projects/${p.id}`} style={{ textDecoration: 'none' }}>
+                    <div style={{ ...rowStyle, minHeight: '44px' }}>
+                      <Building2 size={14} style={{ color: 'var(--color-danger, #e5534b)', flexShrink: 0 }} aria-hidden="true" />
+                      <span style={{ color: 'var(--color-text-primary)' }}>
+                        <bdi>{[p.code, localizedName(p, locale)].filter(Boolean).join(' - ')}</bdi>: {t('dashboard.system.riskProgress', { percent: formatPercent(p.completion_percentage || 0, locale) })}
+                        {p.expected_completion && <> ({t('dashboard.system.riskDue')}: <bdi>{formatDate(p.expected_completion, locale)}</bdi>)</>}
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
 
           {alertCountOf(alerts) > 0 && (
             <div className="card" style={{ marginBottom: '20px' }}>

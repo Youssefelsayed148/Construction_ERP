@@ -11,7 +11,7 @@ import { formatNumber } from '../utils/formatters';
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ locale: 'ar', dir: 'rtl',
   t: (key, params) => mockTranslate({ en: { dashboard: mockEn, enums: mockEnEnums }, ar: { dashboard: mockAr, enums: mockArEnums } }, 'ar', key, params),
 }) }));
-jest.mock('react-router-dom', () => ({ Link: ({ children }) => <span>{children}</span> }));
+jest.mock('react-router-dom', () => ({ Link: ({ to, children }) => <a href={to}>{children}</a> }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('role dashboard system language', () => {
@@ -61,6 +61,14 @@ describe('dashboard that could not be loaded completely', () => {
     const before = global.fetch.mock.calls.length;
     await act(async () => { alert.querySelector('button').click(); });
     expect(global.fetch.mock.calls.length).toBeGreaterThan(before);
+  });
+  test('the projects at risk are named, not only counted', async () => {
+    global.fetch = jest.fn(async (url) => new Response(JSON.stringify({ success: true, data: String(url).endsWith('/overview')
+      ? { health: { projects_at_risk: 1 }, projects_at_risk: [{ id: 5, code: 'P-5', name_ar: 'برج', completion_percentage: 20, expected_completion: '2026-12-30' }] } : {} }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await act(async () => root.render(<Dashboard />));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('[aria-labelledby="projects-at-risk"] a').getAttribute('href')).toBe('/projects/5');
+    expect(container.querySelector('[aria-labelledby="projects-at-risk"]').textContent).toContain('P-5 - برج');
   });
   test('a section the role may not see is not an error', async () => {
     await show(403);
