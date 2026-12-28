@@ -1,6 +1,6 @@
 const { authorizedProjectId, authorizeProjectPayload } = require('../services/authorizedProject');
 const express = require('express');
-const { createInvoiceRecord, writeAuditEvent, computeLifecycleStatus } = require('../services/financeEngine');
+const { createInvoiceRecord, writeAuditEvent, computeLifecycleStatus, transitionInvoice, assertNoLivePayments } = require('../services/financeEngine');
 const { reasonFrom } = require('../utils/reason');
 const glPosting = require('../services/glPosting');
 const journal = require('../utils/journal');
@@ -128,8 +128,9 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
 
+    const { status, ...fields } = value; // the status is not a field edit: it goes through the shared lifecycle below
     const sets = []; const params = []; let idx = 1;
-    for (const [k, v] of Object.entries(value)) {
+    for (const [k, v] of Object.entries(fields)) {
       if (v !== undefined) { sets.push(`${k} = $${idx++}`); params.push(v); }
     }
     params.push(req.params.id);
@@ -140,11 +141,15 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
       if (!existing) return { notFound: true };
       if (value.amount !== undefined && Number(value.amount) !== Number(existing.amount)
           && (await journal.findEntries(q, 'client_invoice', existing.id)).length) return { posted: true };
-      const updated = (await q(
-        `UPDATE invoices SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${idx} RETURNING *`,
-        params
-      )).rows[0];
-      await glPosting.syncInvoicePosting(q, existing, updated, { userId: req.user.id });
+      let updated = existing;
+      if (sets.length) {
+        updated = (await q(
+          `UPDATE invoices SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${idx} RETURNING *`,
+          params
+        )).rows[0];
+      }
+      // Lifecycle rules, audit event and ledger posting live in transitionInvoice.
+      if (status !== undefined && status !== existing.status) updated = await transitionInvoice(q, existing.id, status, req.user);
       await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'update', module: 'invoices', description: `Updated invoice ${existing.invoice_number}`, entityId: req.params.id, entityType: 'invoice' }, { query: q });
       return { invoice: updated, number: existing.invoice_number };
     });
@@ -165,8 +170,7 @@ router.delete('/:id', authenticate, authorize(), async (req, res) => {
       const existing = (await q('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
       if (!existing) return { notFound: true };
       if (['void', 'cancelled', 'credited'].includes(existing.status)) return { conflict: existing.status };
-      const live = parseInt((await q('SELECT COUNT(*) AS cnt FROM payments WHERE invoice_id = $1 AND voided_at IS NULL', [existing.id])).rows[0].cnt, 10);
-      if (live > 0) return { paymentCount: live };
+      await assertNoLivePayments(q, existing.id);
       const updated = (await q(
         "UPDATE invoices SET status = 'void', voided_at = NOW(), voided_by = $2, void_reason = $3, updated_at = NOW() WHERE id = $1 RETURNING *",
         [existing.id, req.user.id, reason])).rows[0];
@@ -180,14 +184,6 @@ router.delete('/:id', authenticate, authorize(), async (req, res) => {
     });
     if (outcome.notFound) return res.status(404).json({ success: false, error: 'Invoice not found', error_code: 'invoice_not_found', error_params: {} });
     if (outcome.conflict) return res.status(409).json({ success: false, error: `Invoice is already ${outcome.conflict}`, error_code: 'invoice_already_terminal', error_params: { status: outcome.conflict } });
-    if (outcome.paymentCount) {
-      return res.status(400).json({
-        success: false,
-        error: 'Cannot void an invoice with live payments. Void the payments first.',
-        error_code: 'invoice_has_live_payments',
-        error_params: { payment_count: outcome.paymentCount },
-      });
-    }
 
     res.json({ success: true, message: 'Invoice voided' });
   } catch (error) { return routeFail(res, error, 'INVOICES', req); }

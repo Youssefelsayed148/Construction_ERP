@@ -43,7 +43,13 @@ export function errorCodeToTranslationKey(code, status) {
 // instead of a missing key.
 export const SNAKE_CASE_ERROR_CODES = new Set([
   'invoice_not_found', 'invoice_posted', 'void_reason_required', 'invoice_already_terminal',
-  'invoice_has_live_payments', 'invoice_not_issued', 'payment_not_found', 'payment_already_void',
+  'invoice_has_live_payments', 'invoice_not_issued', 'invoice_status_from_payments', 'payment_not_found', 'payment_already_void',
+  'approval_in_progress', 'approval_chain_required', 'approval_record_not_open', 'action_needs_decision', 'payroll_finance_only',
+  'payroll_transition_invalid', 'payroll_not_paid', 'payroll_already_posted', 'payroll_period_locked',
+  'maker_checker_violation', 'retention_source_reserved', 'retention_reference_required',
+  'retention_reference_ambiguous', 'retention_reference_not_found', 'retention_release_exceeds_balance',
+  'retention_release_amount_invalid', 'retention_release_not_found', 'retention_release_not_pending',
+  'retention_release_already_void',
   'purchase_request_not_found', 'purchase_order_not_found', 'invalid_document_id',
   'no_compliant_quotation', 'supplier_return_not_found', 'unknown_document_type',
   'grn_requires_accepted_mir', 'unit_cost_not_accepted', 'stock_movement_not_found',
@@ -57,7 +63,8 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'ncr_self_verification',
   'business_rule_violation', 'ledger_account_not_mapped', 'database_conflict',
   'database_reference_violation', 'database_check_violation', 'invalid_notification_preference',
-  'supplier_invoice_duplicate', 'supplier_invoice_not_approvable', 'cancel_reason_required',
+  'supplier_invoice_duplicate', 'supplier_invoice_not_approvable', 'supplier_invoice_match_exception',
+  'supplier_invoice_override_forbidden', 'supplier_invoice_rejected', 'supplier_invoice_not_payable', 'cancel_reason_required',
   'reason_required', 'commitment_not_found', 'commitment_cancelled', 'commitment_unchanged',
   'record_not_found', 'invalid_state', 'insufficient_stock', 'invalid_input', 'amount_exceeds_limit',
   'not_authorized_for_action', 'upload_rejected', 'scheduled_report_not_found', 'scheduled_report_no_output',
@@ -152,6 +159,15 @@ export async function apiResponseJson(response) {
     Object.defineProperty(data, 'totalCount', { value: totalCount, configurable: true });
   }
   return data;
+}
+
+// The JSON body of a call, or the error it carries: with its code (and so its translation) when the API names one.
+export async function apiBody(input, options) {
+  const response = await apiFetch(input, options);
+  if (response.ok) return apiResponseJson(response);
+  const body = await response.json().catch(() => ({}));
+  if (body.error_code) throw new ApiError({ status: response.status, code: body.error_code, message: body.error, params: body.error_params, data: body });
+  throw new Error(body.error || 'Request failed');
 }
 
 export function apiUrl(path) {

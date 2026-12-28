@@ -640,10 +640,13 @@ function buildV1Router() {
   router.use(v1.authenticateV1);
   router.use(v1.rateLimitAuthenticated);
 
+  // Every v1-only route declares its family so a token's scopes apply to it (UI sessions are unaffected).
+  const scoped = (family) => (req, res, next) => { req.family = family; v1.requireScope(req, res, next); };
+
   // Platform-wide operator metrics. This endpoint is intentionally global and
   // owner/admin-only; it reports counts and queue age, never document payloads
   // or provider error text.
-  api.get('/ops/metrics', authorize('owner', 'admin'), async (req, res, next) => {
+  api.get('/ops/metrics', scoped('ops'), authorize('owner', 'admin'), async (req, res, next) => {
     try {
       const outbox = await require('../services/outboxDispatcher').stats(query);
       const deliveryRows = (await query(
@@ -678,7 +681,7 @@ function buildV1Router() {
     project_ids: Joi.array().items(Joi.number().integer().positive()).min(1).unique().max(1000),
     description: Joi.string().allow('', null),
   });
-  api.post('/webhooks', authorize('owner', 'admin'), async (req, res, next) => {
+  api.post('/webhooks', scoped('webhooks'), authorize('owner', 'admin'), async (req, res, next) => {
     try {
       const { error, value } = webhookSchema.validate(req.body);
       if (error) { const err = new Error(error.details[0].message); err.status = 400; return next(err); }
@@ -699,7 +702,7 @@ function buildV1Router() {
       res.status(201).json({ success: true, data: { ...hook, secret } });
     } catch (e) { next(e); }
   });
-  api.get('/webhooks', authorize('owner', 'admin'), async (req, res, next) => {
+  api.get('/webhooks', scoped('webhooks'), authorize('owner', 'admin'), async (req, res, next) => {
     try {
       const page = await queryPaginated(webhookPaginationRequest(req), res, query, {
         sql: 'SELECT id, url, events, description, project_ids, is_active, created_by, created_at FROM webhooks',
@@ -708,14 +711,14 @@ function buildV1Router() {
       res.json({ success: true, data: page.rows });
     } catch (e) { next(e); }
   });
-  api.get('/webhooks/:id', authorize('owner', 'admin'), async (req, res, next) => {
+  api.get('/webhooks/:id', scoped('webhooks'), authorize('owner', 'admin'), async (req, res, next) => {
     try {
       const hook = await webhookService.getWebhook(parseInt(req.params.id, 10));
       if (!hook) { const err = new Error('Webhook not found'); err.status = 404; return next(err); }
       res.json({ success: true, data: hook });
     } catch (e) { next(e); }
   });
-  api.post('/webhooks/:id/rotate-secret', authorize('owner', 'admin'), async (req, res, next) => {
+  api.post('/webhooks/:id/rotate-secret', scoped('webhooks'), authorize('owner', 'admin'), async (req, res, next) => {
     try {
       const id = Number.parseInt(req.params.id, 10);
       if (!Number.isSafeInteger(id) || id <= 0) {
@@ -737,7 +740,7 @@ function buildV1Router() {
       res.json({ success: true, data: { ...hook, secret } });
     } catch (e) { next(e); }
   });
-  api.put('/webhooks/:id', authorize('owner', 'admin'), async (req, res, next) => {
+  api.put('/webhooks/:id', scoped('webhooks'), authorize('owner', 'admin'), async (req, res, next) => {
     try {
       const patchSchema = Joi.object({
         url: Joi.string().uri({ scheme: ['http', 'https'] }),
@@ -769,7 +772,7 @@ function buildV1Router() {
       res.json({ success: true, data: updated });
     } catch (e) { next(e); }
   });
-  api.delete('/webhooks/:id', authorize('owner', 'admin'), async (req, res, next) => {
+  api.delete('/webhooks/:id', scoped('webhooks'), authorize('owner', 'admin'), async (req, res, next) => {
     try {
       const out = await auditedMutation(req, { action: 'delete', module: 'integrations', entityType: 'webhook' }, async (q) => {
         const row = (await q('SELECT * FROM webhooks WHERE id = $1 FOR UPDATE', [parseInt(req.params.id, 10)])).rows[0];
@@ -783,7 +786,7 @@ function buildV1Router() {
       res.json({ success: true, data: { deleted: true } });
     } catch (e) { next(e); }
   });
-  api.get('/webhooks/:id/deliveries', authorize('owner', 'admin'), async (req, res, next) => {
+  api.get('/webhooks/:id/deliveries', scoped('webhooks'), authorize('owner', 'admin'), async (req, res, next) => {
     try {
       const page = await queryPaginated(webhookPaginationRequest(req), res, query, {
         sql: 'SELECT * FROM webhook_deliveries WHERE webhook_id = $1',
@@ -793,7 +796,7 @@ function buildV1Router() {
       res.json({ success: true, data: page.rows });
     } catch (e) { next(e); }
   });
-  api.post('/webhooks/deliveries/:deliveryId/redrive', authorize('owner', 'admin'), async (req, res, next) => {
+  api.post('/webhooks/deliveries/:deliveryId/redrive', scoped('webhooks'), authorize('owner', 'admin'), async (req, res, next) => {
     try {
       // The audited transaction covers the state change (re-queue); the outbound delivery attempt, which calls an
       // external endpoint, runs after commit so a network call never holds the transaction open.
@@ -811,9 +814,6 @@ function buildV1Router() {
       res.json({ success: true, data: result });
     } catch (e) { next(e); }
   });
-
-  // Every v1-only route declares its family so a token's scopes apply to it (UI sessions are unaffected).
-  const scoped = (family) => (req, res, next) => { req.family = family; v1.requireScope(req, res, next); };
 
   // --- v1-only read lists (thin, policy-gated, project-scoped) ---
   api.get('/organizations', scoped('organizations'), (req, res, next) =>

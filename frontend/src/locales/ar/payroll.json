@@ -23,6 +23,11 @@
     "month": "الشهر",
     "year": "السنة",
     "payrollGeneratedSuccessfully": "تم إنشاء الدفعة بنجاح!",
-    "generate": "إنشاء"
+    "generate": "إنشاء",
+    "rejected": "مرفوض",
+    "backToDraft": "إعادة إلى مسودة",
+    "markPaid": "تسجيل الصرف",
+    "postToFinance": "ترحيل إلى المالية",
+    "updated": "تم تحديث فترة الرواتب."
   }
 }

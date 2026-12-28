@@ -250,6 +250,7 @@ const ACTION_OVERRIDES = Object.freeze([
   ['finance-ledger', 'POST', /^\/payment-batches\/:id\/release$/, 'record_payment'],
   ['finance-ledger', 'POST', /^\/payment-batches\/:id\/cancel$/, 'void'],
   ['finance-ledger', 'POST', /^\/retention\/releases$/, 'record_payment'],
+  ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/approve$/, 'approve'],
   ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/void$/, 'void'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/start$/, 'submit'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/decide$/, 'decide_step'],

@@ -182,8 +182,8 @@ describePg('role matrix on internal, v1 and MCP (real PostgreSQL, real app)', ()
     // invoice because approval moves the row to 'approved'.
     const a = await newSupplierInvoice();
     const b = await newSupplierInvoice();
-    expect(await call('POST', `/api/procurement/invoices/${a}/approve`, users.owner.token)).toBe(200);
-    expect(await call('POST', `/api/v1/supplier-invoices/${b}/approve`, users.owner.token)).toBe(200);
+    expect(await call('POST', `/api/procurement/invoices/${a}/approve`, users.owner.token, { override_reason: 'role matrix control' })).toBe(200);
+    expect(await call('POST', `/api/v1/supplier-invoices/${b}/approve`, users.owner.token, { override_reason: 'role matrix control' })).toBe(200);
     expect((await mcp.executeTool({ toolName: 'approve_supplier_invoice', args: { supplier_invoice_id: await newSupplierInvoice() }, user: users.owner, agentSession: 'rm-test' })).status).toBe(202);
   });
 

@@ -261,6 +261,11 @@ async function complete(itemId, userId, opts = {}) {
   if (item.status !== 'open' && item.status !== 'in_progress') {
     return { ok: false, statusCode: 400, error: 'Action item already closed' };
   }
+  // An approval is closed by deciding it; ticking it off would hide it while the record still waits.
+  if (item.workflow_step_instance_id != null) {
+    const step = (await client.query('SELECT status FROM workflow_step_instances WHERE id = $1', [item.workflow_step_instance_id])).rows[0];
+    if (step && step.status === 'pending') return { ok: false, statusCode: 409, error: 'Approve or reject this step instead of completing it', error_code: 'action_needs_decision', error_params: {} };
+  }
   await client.query(
     `UPDATE action_items SET status = 'completed', completed_at = $1, completed_by = $2, updated_at = $1 WHERE id = $3`,
     [new Date(), userId, itemId]
@@ -349,6 +354,35 @@ function buildBuckets(items, userId, userRoles = [], now = new Date()) {
 // listForUser — fetches the rows the user can see, then buckets in JS.
 // ---------------------------------------------------------------------------
 
+// Where each approval is decided. The screen sends the decision there; that route checks the step, the project, the
+// amount and who raised it. Steps handled on their own screens (permits, inspections, RFIs) are left out.
+const DECISION_ROUTES = {
+  purchase_request: [['budget_check', 'authority_approval'], (id) => `/procurement/pr/${id}/decide`],
+  purchase_order: [['commercial_procurement_approval', 'financial_authority'], (id) => `/procurement/po/${id}/decide`],
+  rfq_award_recommendation: [null, (id) => `/procurement/award-recommendations/${id}/decide`],
+  supplier_invoice: [['match_certificate', 'ap_review', 'approval'], (id) => `/procurement/invoices/${id}/workflow/decide`],
+  variation: [['estimate', 'internal_commercial_review', 'authority_approval', 'consultant_recommendation', 'client_approval_reject'], (id) => `/commercial/variations/${id}/decide`],
+  payment_certificate: [null, (id) => `/commercial/payment-certificates/${id}/decide`],
+};
+
+async function attachDecisions(client, items) {
+  const open = items.filter((it) => OPEN_STATUSES.includes(it.status) && it.workflow_instance_id != null);
+  if (!open.length) return;
+  const rows = (await client.query(
+    'SELECT id, entity_type, entity_id, legacy_approval_id, current_step_key, status FROM workflow_instances WHERE id = ANY($1)',
+    [[...new Set(open.map((it) => Number(it.workflow_instance_id)))]]
+  )).rows;
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  for (const item of open) {
+    const instance = byId.get(Number(item.workflow_instance_id));
+    if (!instance || instance.status !== 'active') continue;
+    item.entity_type = instance.entity_type;
+    if (instance.legacy_approval_id != null) { item.decision = { path: `/approvals/${instance.legacy_approval_id}`, kind: 'request' }; continue; }
+    const [steps, route] = DECISION_ROUTES[instance.entity_type] || [];
+    if (route && (!steps || steps.includes(instance.current_step_key))) item.decision = { path: route(instance.entity_id), kind: 'step' };
+  }
+}
+
 async function listForUser(userId, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
   const now = opts.now || new Date();
@@ -381,6 +415,7 @@ async function listForUser(userId, opts = {}) {
     items.push(it);
   }
 
+  await attachDecisions(client, items);
   const buckets = buildBuckets(items, userId, userRoles, now);
   return { buckets, total: items.length };
 }

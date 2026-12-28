@@ -91,7 +91,7 @@ describePg('2.7a journal (real PostgreSQL, real app)', () => {
   });
 
   test('posting payroll to finance twice posts one entry', async () => {
-    const period = await one("INSERT INTO payroll_periods (period_name, month, year, total_net_salary, status) VALUES ($1, 1, 2090, 1000.10, 'approved') RETURNING id", [`j ${tag}`]);
+    const period = await one("INSERT INTO payroll_periods (period_name, month, year, total_net_salary, status) VALUES ($1, 1, 2090, 1000.10, 'paid') RETURNING id", [`j ${tag}`]);
     const first = await call('PUT', `/api/payroll/${period.id}`, { posted_to_finance: true });
     const second = await call('PUT', `/api/payroll/${period.id}`, { posted_to_finance: true });
     expect([first.status, second.status]).toEqual([200, 200]);

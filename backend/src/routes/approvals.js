@@ -9,6 +9,8 @@ const { logActivity, fireEvent } = require('../utils/activity');
 const { routeFail } = require('../utils/typedRoute');
 const approvalActors = require('../services/approvalActors');
 const { isTopRole, roleMatches } = require('../services/roles');
+const { recalculatePeriod } = require('../services/payrollPeriods');
+const { svcError } = require('../utils/serviceErrors');
 
 // Module roles mapping - who handles Stage 1 (manager_review) for each module.
 // Phase 6: these maps now drive the 'legacy_module_approval' workflow template
@@ -213,6 +215,14 @@ router.post('/request', authenticate, authorize(), async (req, res) => {
           [module_name, request_id, request_type]
         );
         return { existing: existing.rows[0] };
+      }
+      // Only an undecided record goes to approval, and a payroll period goes with its worked-out net pay.
+      const OPEN_STATUS = { payroll: ['payroll_periods', 'draft'], expenses: ['expenses', 'pending'] };
+      if (OPEN_STATUS[module_name]) {
+        const [table, open] = OPEN_STATUS[module_name];
+        const record = (await q(`SELECT status FROM ${table} WHERE id = $1`, [request_id])).rows[0];
+        if (record && (record.status || open) !== open) throw svcError(409, 'approval_record_not_open', `This record is already ${record.status}`, { status: record.status });
+        if (record && module_name === 'payroll') await recalculatePeriod(q, request_id);
       }
       // The record's own project and amount: who may decide, and up to how much, depends on them.
       const facts = await workflowEngine.legacySourceFacts(client, module_name, request_id);

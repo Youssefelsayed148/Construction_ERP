@@ -26,6 +26,8 @@ const actionService = require('./actionService');
 const approvalActors = require('./approvalActors');
 const notificationService = require('./notificationService');
 const { TOP_ROLES } = require('./roles');
+const { svcError } = require('../utils/serviceErrors');
+const { assertNotMaker } = require('./commercialErrors');
 const { fireEvent } = require('../utils/activity');
 const { portalDeciders } = require('./portalFamily');
 
@@ -559,6 +561,12 @@ async function applySourceStatus(client, instance, outcome) {
   const entry = map[moduleName];
   if (!entry) return;
   const [table, status] = entry;
+  if (moduleName === 'payroll') {
+    // A period decided meanwhile (or already paid) keeps its state: the decision is refused with it.
+    const moved = await client.query("UPDATE payroll_periods SET status = $1 WHERE id = $2 AND status = 'draft' RETURNING id", [status, instance.entity_id]);
+    if (!moved.rows[0]) throw svcError(409, 'payroll_transition_invalid', 'Only a draft payroll period can be approved or rejected', { to: status });
+    return;
+  }
   await client.query(`UPDATE ${table} SET status = $1 WHERE id = $2`, [status, instance.entity_id]);
 }
 
@@ -805,6 +813,11 @@ async function recordLegacyDecision({ approvalId, userId, userName, role, notes,
   if (facts) {
     await client.query('UPDATE workflow_instances SET project_id = $1, context = $2 WHERE id = $3',
       [facts.project_id, JSON.stringify({ ...parseJson(instance.context), amount: facts.amount }), instance.id]);
+  }
+
+  if (ar.module_name === 'payroll' && action === 'approve') {
+    const prepared = (await client.query('SELECT created_by FROM payroll_periods WHERE id = $1', [ar.request_id])).rows[0];
+    await assertNotMaker(client.query.bind(client), prepared?.created_by, userId, 'payroll period');
   }
 
   const result = await recordDecision(instance.id, null, userId, action, notes || null, {

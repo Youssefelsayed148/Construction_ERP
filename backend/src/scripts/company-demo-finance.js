@@ -86,9 +86,14 @@ async function seedFinance({ target, request, accounts, projects, clients, suppl
   if (supplierInvoice.created) bump('supplier_invoices');
   let apInvoice = supplierInvoice.row.invoice || supplierInvoice.row;
   if (apInvoice.status !== 'approved' && apInvoice.status !== 'paid') {
-    const approved = await request(procurementChecker, `/api/procurement/invoices/${apInvoice.id}/approve`, { method: 'POST', body: {} });
-    if (approved.status < 200 || approved.status >= 300) throw new Error(`Demo approve /api/procurement/invoices/${apInvoice.id}: HTTP ${approved.status}`);
-    apInvoice = approved.body?.data?.invoice || approved.body?.data || apInvoice;
+    // The invoice's own review: quantity surveyor, accounts payable, finance manager.
+    const steps = [[procurementMaker, 'start', {}], [account('quantity_surveyor'), 'decide', { decision: 'approve' }],
+      [ap, 'decide', { decision: 'approve' }], [account('finance_manager'), 'decide', { decision: 'approve' }]];
+    for (const [who, action, body] of steps) {
+      const step = await request(who, `/api/procurement/invoices/${apInvoice.id}/workflow/${action}`, { method: 'POST', body });
+      if (step.status < 200 || step.status >= 300) throw new Error(`Demo ${action} /api/procurement/invoices/${apInvoice.id}: HTTP ${step.status}`);
+      apInvoice = step.body?.data?.invoice || apInvoice;
+    }
     bump('supplier_invoice_approvals');
   }
   const apReference = 'DEMO-AP-PAY-001';

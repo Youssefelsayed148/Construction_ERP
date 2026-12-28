@@ -345,9 +345,11 @@ router.post('/award-recommendations/:id/withdraw', authenticate, authorize(), as
 
 // ---------------------------------------------------------------------------
 // Phase 5.5: the seeded supplier_subcontract_invoice workflow for a supplier invoice. The 'approval' step runs the
-// invoice approval (the cost accrual point) in the same transaction; POST /invoices/:id/approve stays as the shortcut.
+// invoice approval (the cost accrual point) in the same transaction; POST /invoices/:id/approve is the owner's
+// shortcut, with a written reason.
 // ---------------------------------------------------------------------------
 const invoiceFlow = require('../services/financeDocuments');
+const { assertDirectDecision } = require('../services/directDecision');
 
 router.get('/invoices/:id/workflow', authenticate, authorize(), async (req, res) => {
   try { res.json({ success: true, data: await invoiceFlow.workflowState(query, req.params.id) }); } catch (e) { return typedFail(res, e); }
@@ -364,8 +366,10 @@ router.get('/invoices', authenticate, authorize(), async (req, res) => {
       return res.status(403).json({ success: false, error: 'Insufficient permissions', error_code: 'forbidden', error_params: {} });
     }
     const page = await queryPaginated(req, res, query, {
-      sql: `SELECT si.*, s.name_en AS supplier_name, po.project_id, po.order_number
+      sql: `SELECT si.*, s.name_en AS supplier_name, po.project_id, po.order_number,
+                wi.status AS review_status, wi.current_step_key AS review_step
          FROM supplier_invoices si
+         LEFT JOIN workflow_instances wi ON wi.id = si.workflow_instance_id
          JOIN purchase_orders po ON po.id = si.purchase_order_id
          LEFT JOIN suppliers s ON s.id = si.supplier_id
         WHERE po.project_id = $1`, params: [projectId],
@@ -383,10 +387,10 @@ router.post('/invoices/:id/workflow/start', authenticate, authorize(), async (re
 });
 router.post('/invoices/:id/workflow/decide', authenticate, authorize(), async (req, res) => {
   try {
-    const value = typedBody(Joi.object({ decision: Joi.string().valid('approve', 'reject').required(), comment: Joi.string().allow('', null) }), req, res);
+    const value = typedBody(Joi.object({ decision: Joi.string().valid('approve', 'reject').required(), comment: Joi.string().allow('', null), override_reason: Joi.string().trim().max(1000).allow('', null) }), req, res);
     if (!value) return;
-    const out = await auditedProc(req, (q) => invoiceFlow.decideSupplierInvoice(q, parseInt(req.params.id, 10), req.user, value.decision, value.comment),
-      (row) => ({ action: value.decision === 'approve' ? 'approve' : 'reject', description: `Supplier invoice ${row.invoice.invoice_number} workflow decision: ${value.decision}`, entityType: 'supplier_invoice', entityId: row.invoice.id }));
+    const out = await auditedProc(req, (q) => invoiceFlow.decideSupplierInvoice(q, parseInt(req.params.id, 10), req.user, value.decision, value.comment, { overrideReason: value.override_reason }),
+      (row) => ({ action: value.decision === 'approve' ? 'approve' : 'reject', description: `Supplier invoice ${row.invoice.invoice_number} workflow decision: ${value.decision}${row.approval?.match_override ? ` despite ${row.approval.match_override.exceptions.join(', ')}: ${row.approval.match_override.reason}` : ''}`, entityType: 'supplier_invoice', entityId: row.invoice.id }));
     res.json({ success: true, data: out });
   } catch (e) { return typedFail(res, e); }
 });
@@ -722,14 +726,20 @@ router.post('/invoices', authenticate, authorize(), async (req, res) => {
 router.post('/invoices/:id/approve', authenticate, authorize(), async (req, res) => {
   try {
     const invoiceId = parseInt(req.params.id, 10);
+    const { error, value } = Joi.object({ override_reason: Joi.string().trim().max(1000).allow('', null), comment: Joi.string().trim().max(1000).allow('', null) }).unknown(true).validate(req.body || {});
+    if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
     const result = await auditedChange(req, { action: 'approve', module: 'procurement', entityType: 'supplier_invoice' }, {
-      table: 'supplier_invoices', id: invoiceId, run: (q) => svc.approveSupplierInvoice(q, invoiceId, req.user),
-      describe: (row) => `Approved supplier invoice ${row?.invoice_number || invoiceId}`,
+      table: 'supplier_invoices', id: invoiceId, run: async (q) => {
+        const reason = value.override_reason || value.comment;
+        await assertDirectDecision(q, { user: req.user, entityType: 'supplier_invoice', entityId: invoiceId, reason });
+        return svc.approveSupplierInvoice(q, invoiceId, req.user, { overrideReason: reason });
+      },
+      describe: (row, data) => `Approved supplier invoice ${row?.invoice_number || invoiceId}${data?.match_override ? ` despite ${data.match_override.exceptions.join(', ')}: ${data.match_override.reason}` : ''}`,
       amountOf: (row) => (row?.total_amount == null ? undefined : Number(row.total_amount)),
     });
     res.json({ success: true, data: result });
   } catch (e) {
-    if (e.status === 404) return routeFail(res, e, 'PROCUREMENT', req);
+    if (e.status === 404 || e.error_code) return routeFail(res, e, 'PROCUREMENT', req);
     if (e.status === 409) return res.status(409).json({ success: false, error: e.message, error_code: 'supplier_invoice_not_approvable', error_params: {} });
     if (e.key) return res.status(500).json({ success: false, error: e.message, error_code: 'ledger_account_not_mapped', error_params: { key: e.key } });
     return routeFail(res, e, 'PROCUREMENT', req);

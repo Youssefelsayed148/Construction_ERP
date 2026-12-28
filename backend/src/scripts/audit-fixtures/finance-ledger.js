@@ -39,8 +39,8 @@ const batch = async (ctx, status = 'draft') => {
   return row;
 };
 const releaseBody = async ctx => {
-  await invoice(ctx, true); // A posted certificate establishes real held retention.
-  return { project_id: ctx.pid, party_type: 'client', amount: 10, idempotency_key: randomUUID() };
+  const held = await invoice(ctx, true); // A posted certificate establishes real held retention.
+  return { project_id: ctx.pid, party_type: 'client', amount: 10, invoice_id: held.id, idempotency_key: randomUUID() };
 };
 
 module.exports = {
@@ -53,6 +53,10 @@ module.exports = {
   }),
   ...group(['POST /api/finance-ledger/retention', 'POST /api/v1/invoices/retention'], async ctx => ({ body: { project_id: ctx.pid, party_type: 'client', direction: 'held', amount: 10 }, status: 201 })),
   ...group(['POST /api/finance-ledger/retention/releases'], async ctx => ({ body: await releaseBody(ctx), status: 201 })),
+  ...group(['POST /api/finance-ledger/retention/releases/:id/approve'], async ctx => {
+    const maker = await ctx.actor('owner');
+    return { params: { id: (await ctx.as(maker, 'POST', '/api/finance-ledger/retention/releases', await releaseBody(ctx))).id } };
+  }),
   ...group(['POST /api/finance-ledger/retention/releases/:id/void'], async ctx => ({ params: { id: (await ctx.api('POST', '/api/finance-ledger/retention/releases', await releaseBody(ctx))).id }, body: { reason: 'r02 correction' } })),
   ...group(['POST /api/finance-ledger/ap-review/:id/resolve'], async ctx => ({ params: { id: (await ctx.one("INSERT INTO ap_review_queue (supplier_invoice_id, exception_type, detail) VALUES ($1, 'missing_grn', 'r02 review') RETURNING id", [(await supplierInvoice(ctx, true)).id])).id } })),
   ...group(['PUT /api/finance-ledger/account-mappings/:key'], async ctx => {

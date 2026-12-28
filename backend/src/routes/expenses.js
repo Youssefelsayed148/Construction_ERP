@@ -1,6 +1,7 @@
 const { authorizedProjectId, authorizeProjectPayload } = require('../services/authorizedProject');
 const express = require('express');
 const router = express.Router();
+const { assertDirectDecision } = require('../services/directDecision');
 const Joi = require('joi');
 const { query, transaction } = require('../config/database');
 const { queryPaginated } = require('../utils/pagination');
@@ -93,9 +94,9 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
       category: Joi.string().valid(...EXPENSE_CATEGORIES), description: Joi.string().allow(''),
       amount: Joi.number().positive(), date: Joi.date().iso(),
       project_id: Joi.number().integer().optional().allow(null), paid_by: Joi.string().allow(''),
-      notes: Joi.string().allow(''), status: Joi.string().valid('pending', 'approved', 'rejected'),
+      notes: Joi.string().allow(''), status: Joi.string().valid('pending', 'approved', 'rejected'), comment: Joi.string().trim().max(1000).allow('', null),
     }).min(1);
-    const { error, value } = schema.validate(req.body);
+    const { error, value: { comment, ...value } = {} } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
     authorizeProjectPayload(req, value);
 
@@ -111,8 +112,11 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
     params.push(req.params.id);
     const result = await transaction(async (client) => {
       const q = client.query.bind(client);
+      if (value.status !== undefined && value.status !== (row.status || 'pending')) {
+        await assertDirectDecision(q, { user: req.user, entityType: 'expenses', entityId: row.id, reason: comment });
+      }
       const updated = await q(`UPDATE expenses SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${idx} RETURNING *`, params);
-      if (updated.rows[0]) await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'update', module: 'expenses', description: `Updated expense #${req.params.id}`, entityId: req.params.id, entityType: 'expense' }, { query: q });
+      if (updated.rows[0]) await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'update', module: 'expenses', description: `Updated expense #${req.params.id}${comment ? `: ${comment}` : ''}`, entityId: req.params.id, entityType: 'expense' }, { query: q });
       return updated;
     });
     res.json({ success: true, data: result.rows[0] });

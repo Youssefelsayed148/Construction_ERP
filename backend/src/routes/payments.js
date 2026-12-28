@@ -22,7 +22,8 @@ async function recalcInvoiceStatus(q, invoiceId) {
   const invoice = inv.rows[0];
   const paid = await q("SELECT COALESCE(SUM(amount), 0) as total FROM payment_allocations WHERE invoice_id = $1 AND target_type = 'client_invoice' AND voided_at IS NULL", [invoiceId]);
   const totalPaid = parseFloat(paid.rows[0].total) || 0;
-  const newStatus = finance.computeLifecycleStatus(invoice, totalPaid);
+  // 'paid' only holds while the money does: once a payment is voided the status is worked out again from what is left.
+  const newStatus = finance.computeLifecycleStatus(invoice.status === 'paid' ? { ...invoice, status: 'issued' } : invoice, totalPaid);
   if (newStatus !== invoice.status) {
     await q('UPDATE invoices SET status = $1, updated_at = NOW() WHERE id = $2', [newStatus, invoiceId]);
   }
@@ -159,9 +160,9 @@ router.delete('/:id', authenticate, authorize(), async (req, res) => {
       else await glPosting.reverseClientPayment(q, existing, { userId: req.user.id });
       for (const invoiceId of invoiceIds) await recalcInvoiceStatus(q, invoiceId);
       for (const supplierInvoiceId of supplierInvoiceIds) {
-        // Paid supplier invoices that are no longer fully allocated go back to 'received'.
+        // A paid supplier invoice that is no longer fully allocated is approved and unpaid again (its cost is already booked).
         const bal = await finance.supplierInvoiceOutstanding(q, supplierInvoiceId);
-        if (bal.outstanding > 1e-9) await q("UPDATE supplier_invoices SET status = 'received' WHERE id = $1 AND status = 'paid'", [supplierInvoiceId]);
+        if (bal.outstanding > 1e-9) await q("UPDATE supplier_invoices SET status = CASE WHEN approved_at IS NULL THEN 'received' ELSE 'approved' END WHERE id = $1 AND status = 'paid'", [supplierInvoiceId]);
       }
       await finance.writeAuditEvent(q, {
         entity_type: 'payment', entity_id: existing.id, event_type: 'void', actor_id: req.user.id, actor_name: req.user.name,

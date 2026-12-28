@@ -5,6 +5,7 @@ import Payroll from './Payroll';
 jest.mock('../hooks/useLocale', () => ({
   useLocale: () => ({ locale: 'en', setLocale: jest.fn(), t: require('../testUtils/systemText').systemText }),
 }));
+jest.mock('../components/common/Toast', () => ({ useToast: () => ({ showToast: jest.fn() }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ok = (body) => ({ ok: true, json: async () => body });
@@ -12,12 +13,14 @@ const ok = (body) => ({ ok: true, json: async () => body });
 describe('Payroll screen', () => {
   let container; let root;
   beforeEach(() => {
+    localStorage.setItem('user', JSON.stringify({ id: 1, role: 'owner', policy_modules: ['*'], policy_permissions: [{ module: '*', action: '*', project_id: null }] }));
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
     jest.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => {
+    localStorage.clear();
     act(() => root.unmount());
     container.remove();
     delete global.fetch;

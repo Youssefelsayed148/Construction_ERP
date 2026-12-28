@@ -1,9 +1,12 @@
 import { formatDate as sharedDate } from '../utils/formatters';
 import { translateEnum } from '../i18n/enums';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { apiBody } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
+import ReasonDialog from '../components/common/ReasonDialog';
+import useReasonPrompt from '../components/common/useReasonPrompt';
+import { Link } from 'react-router-dom';
 import LoadMore from '../components/common/LoadMore';
 import {
   AlertTriangle, CalendarClock, Clock, CircleCheck, Forward,
@@ -17,10 +20,7 @@ const headers = () => {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 };
 
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
+const fetchApi = (url, options) => apiBody(url, { headers: headers(), ...options });
 
 const PRIORITY_STYLES = {
   critical: { color: '#b91c1c', fontWeight: 700 },
@@ -113,6 +113,26 @@ function MyActionsContent() {
     }
   };
 
+  const { withReason, reasonDialog } = useReasonPrompt();
+  const [rejecting, setRejecting] = useState(null);
+  const [deciding, setDeciding] = useState(false);
+  const decide = async (item, decision, comment) => {
+    if (deciding) return;
+    setDeciding(true); setError(null);
+    const { path, kind } = item.decision;
+    try {
+      await withReason((extra) => {
+        const reason = extra.comment || comment;
+        return kind === 'request'
+          ? fetchApi(`${API_URL}${path}/${decision}`, { method: 'PUT', body: JSON.stringify({ notes: reason || null }) })
+          : fetchApi(`${API_URL}${path}`, { method: 'POST', body: JSON.stringify({ decision, ...(comment ? { comment } : {}), ...extra }) });
+      });
+      setRejecting(null);
+      await load();
+    } catch (e) { setRejecting(null); setError(e); }
+    finally { setDeciding(false); }
+  };
+
   const markRead = async (id) => {
     try {
       await fetchApi(`${API_URL}/notifications/${id}/read`, { method: 'POST' });
@@ -202,11 +222,18 @@ function MyActionsContent() {
                   </td>
                   <td style={{ padding: 12, whiteSpace: 'nowrap', textAlign: 'end' }}>
                     {!item.acknowledged_at && item.assigned_user_id && (
-                      <button className="btn btn-outline" style={{ marginRight: 6 }} onClick={() => act(item.id, 'acknowledge')}>
+                      <button className="btn btn-outline" style={{ marginInlineEnd: 6 }} onClick={() => act(item.id, 'acknowledge')}>
                         {L.acknowledge}
                       </button>
                     )}
-                    {(item.status === 'open' || item.status === 'in_progress') && (
+                    {item.decision && (<>
+                      <button className="btn btn-success" disabled={deciding} onClick={() => decide(item, 'approve')}>{t('actions.myActions.approve')}</button>
+                      <button className="btn btn-danger" style={{ marginInlineStart: 6 }} disabled={deciding} onClick={() => setRejecting(item)}>{t('actions.myActions.reject')}</button>
+                    </>)}
+                    {!item.decision && item.workflow_step_instance_id != null && item.project_id != null && (item.status === 'open' || item.status === 'in_progress') && (
+                      <Link className="btn btn-outline" to={`/projects/${item.project_id}`}>{t('actions.myActions.openProject')}</Link>
+                    )}
+                    {item.workflow_step_instance_id == null && (item.status === 'open' || item.status === 'in_progress') && (
                       <button className="btn btn-success" onClick={() => act(item.id, 'complete')}>
                         {L.complete}
                       </button>
@@ -218,6 +245,10 @@ function MyActionsContent() {
           </table></div>
         </div>
       )}
+
+      <ReasonDialog open={Boolean(rejecting)} title={t('actions.myActions.reject')} message={rejecting?.title} confirmLabel={t('actions.myActions.reject')}
+        reasonRequired busy={deciding} onCancel={() => setRejecting(null)} onConfirm={(reason) => decide(rejecting, 'reject', reason)} />
+      {reasonDialog}
 
       {/* Notifications inbox */}
       <div className="card" style={{ marginTop: 24 }}>

@@ -166,7 +166,7 @@ describePg('B1 AR/AP reconciliation invariant (real PostgreSQL, real app)', () =
     });
     expect(created.status).toBe(201);
     const invoice = created.body.data.invoice || created.body.data;
-    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, users.owner)).status).toBe(200);
+    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, users.owner, { override_reason: 'service invoice, nothing to receive' })).status).toBe(200);
 
     const batchUrl = '/api/finance-ledger/payment-batches';
     const batch = await call('POST', batchUrl, users.apAcc, { currency: 'EGP', items: [{ supplier_invoice_id: invoice.id, project_id: project }] });
@@ -213,7 +213,7 @@ describePg('B1 AR/AP reconciliation invariant (real PostgreSQL, real app)', () =
       lines: [{ material_id: null, quantity: 1, unit_price: 430 }],
     });
     const invoice2 = invCreated.body.data.invoice || invCreated.body.data;
-    expect((await call('POST', `/api/procurement/invoices/${invoice2.id}/approve`, users.owner)).status).toBe(200);
+    expect((await call('POST', `/api/procurement/invoices/${invoice2.id}/approve`, users.owner, { override_reason: 'service invoice, nothing to receive' })).status).toBe(200);
     const unlinkedPayment = await call('POST', '/api/payments', users.owner, {
       direction: 'ap', supplier_id: supplier, project_id: project, amount: 400,
       payment_date: new Date().toISOString().slice(0, 10), reference_number: `${tag}-unlinked-ap-pay`,

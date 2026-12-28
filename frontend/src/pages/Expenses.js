@@ -1,10 +1,14 @@
 import { formatDate as sharedDate, localizedName } from '../utils/formatters';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { apiBody } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocale } from '../hooks/useLocale';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import { errorMessage } from '../utils/errorMessage';
+import { useToast } from '../components/common/Toast';
+import { can } from '../utils/access';
+import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
-import { Plus, Edit, Trash2, DollarSign, Filter, X } from 'lucide-react';
+import { Plus, Send, Edit, Trash2, DollarSign, Filter, X } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -14,10 +18,7 @@ const headers = () => {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 };
 
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
+const fetchApi = (url, options) => apiBody(url, { headers: headers(), ...options });
 
 const CATEGORY_LABELS = {
   en: {
@@ -36,6 +37,17 @@ const categories = ['materials', 'labor', 'equipment', 'fuel', 'maintenance', 't
 
 function Expenses() {
   const { t, locale } = useLocale();
+  const { showToast } = useToast();
+  const maySubmit = can(authService.getCurrentUser(), 'approvals', 'create');
+  const [sending, setSending] = useState(null);
+  const sendForApproval = async (id) => {
+    setSending(id);
+    try {
+      await fetchApi(`${API_URL}/approvals/request`, { method: 'POST', body: JSON.stringify({ module_name: 'expenses', request_type: 'expense', request_id: id }) });
+      showToast(t('common.actionsMenu.sentForApproval'));
+    } catch (error) { showToast(errorMessage(error, t), 'error'); }
+    finally { setSending(null); }
+  };
   const [expenses, setExpenses] = useState([]);
   const expensesLength = useRef(0);
   expensesLength.current = expenses.length;
@@ -225,6 +237,11 @@ function Expenses() {
                   </td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
+                      {maySubmit && (e.status || 'pending') === 'pending' && (
+                        <button className="btn" style={{ padding: '6px 10px' }} disabled={sending === e.id} onClick={() => sendForApproval(e.id)} aria-label={t('common.actionsMenu.sendForApproval')} title={t('common.actionsMenu.sendForApproval')}>
+                          <Send size={14} />
+                        </button>
+                      )}
                       <button className="btn" style={{ padding: '6px 10px' }} onClick={() => { setEditingExpense(e); loadProjects(); setShowModal(true); }}>
                         <Edit size={14} />
                       </button>
@@ -281,7 +298,7 @@ function ExpenseModal({ expense, locale, t, projects, onClose, onSave }) {
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 

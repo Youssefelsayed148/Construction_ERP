@@ -108,7 +108,7 @@ router.post('/:id/complete', authenticate, authorize(), async (req, res) => {
       table: 'action_items', id: itemId, run: (q) => actionService.complete(itemId, req.user.id, { query: q }),
       describe: (row) => `Completed action item #${itemId}`,
     });
-    if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error });
+    if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error, ...(r.error_code ? { error_code: r.error_code, error_params: r.error_params } : {}) });
     res.json({ success: true, data: r.item });
   } catch (e) {
     routeFail(res, e, 'actions.POST /:id/complete', req);

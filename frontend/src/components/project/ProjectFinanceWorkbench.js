@@ -1,6 +1,8 @@
 import { apiFetch } from '../../services/apiClient';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLocale } from '../../hooks/useLocale';
+import ReasonDialog from '../common/ReasonDialog';
+import useReasonPrompt from '../common/useReasonPrompt';
 import { formatCurrency } from '../../utils/formatters';
 import { translateStatus, translateEnum } from '../../i18n/enums';
 import { authService } from '../../services/api';
@@ -33,11 +35,14 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
   // grant; the API still enforces everything.
   const user = authService.getCurrentUser();
   const canSeeCommitments = canSeeFinancials(user, Number(projectId));
+  const canApproveRelease = hasProjectPermission(user, 'finance-ledger', 'approve', Number(projectId));
   const canAdjustCommitments = hasProjectPermission(user, 'commercial', 'approve', Number(projectId));
   const [tab, setTab] = useState('applications');
   const [data, setData] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
+  const { withReason, reasonDialog } = useReasonPrompt();
+  const [rejectTarget, setRejectTarget] = useState(null);
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState('');
   const [application, setApplication] = useState({ party_type: 'client', contract_id: '', claimed_work: '', claimed_variations: '', claimed_materials: '' });
@@ -46,7 +51,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
   const [forecastLines, setForecastLines] = useState([{ cost_code_id: '', forecast_amount: '' }]);
   const [creditNote, setCreditNote] = useState({ party_type: 'client', invoice_id: '', supplier_invoice_id: '', amount: '', reason: '' });
   const [batch, setBatch] = useState({ supplier_invoice_id: '', amount: '', currency: 'EGP', payment_date: '' });
-  const [retentionRelease, setRetentionRelease] = useState({ party_type: 'client', amount: '' });
+  const [retentionRelease, setRetentionRelease] = useState({ party_type: 'client', amount: '', reference_id: '' });
   const [retentionKey, setRetentionKey] = useState('');
   const [voidReason, setVoidReason] = useState('');
   const [adjustment, setAdjustment] = useState({ commitment_id: '', cancelled_amount: '', reason: '' });
@@ -77,7 +82,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
   const run = async (key, path, method = 'POST', payload = {}, successKey = 'saved') => {
     setBusy(key); setErrors((old) => ({ ...old, action: '' })); setNotice('');
     try {
-      await request(path, method, payload);
+      await withReason((extra) => request(path, method, { ...payload, ...extra }));
       setNotice(t(`finance.workbench.${successKey}`));
       await load();
     } catch (error) {
@@ -140,8 +145,9 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       await request('/finance-ledger/retention/releases', 'POST', {
         project_id: Number(projectId), party_type: retentionRelease.party_type,
         amount: Number(retentionRelease.amount), idempotency_key: idempotencyKey,
+        ...(retentionRelease.reference_id ? { [retentionRelease.party_type === 'client' ? 'invoice_id' : 'payment_certificate_id']: Number(retentionRelease.reference_id) } : {}),
       });
-      setRetentionKey(''); setNotice(t('finance.workbench.released')); await load();
+      setRetentionKey(''); setNotice(t('finance.workbench.submitted')); await load();
     } catch (error) {
       setErrors((old) => ({ ...old, action: t(`errors.${error.message}`, { defaultValue: t('finance.workbench.actionError') }) }));
     } finally { setBusy(''); }
@@ -161,6 +167,11 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       setErrors((old) => ({ ...old, action: t(`errors.${error.message}`, { defaultValue: t('finance.workbench.actionError') }) }));
     } finally { setBusy(''); }
   };
+
+  // The documents that hold retention; naming one releases from its contract. Optional when only one contract holds any.
+  const retentionHolders = retentionRelease.party_type === 'client'
+    ? invoices.filter((row) => Number(row.retention_amount) > 0).map((row) => ({ id: row.id, label: row.invoice_number, amount: row.retention_amount }))
+    : data.certificates.filter((row) => row.party_type === 'subcontractor' && Number(row.retention_held) > 0).map((row) => ({ id: row.id, label: row.certificate_number, amount: row.retention_held }));
 
   const tabs = ['applications', 'versions', 'creditNotes', 'batches', 'retention', ...(canSeeCommitments ? ['commitments'] : [])];
   if (loading) return <div className="card" role="status" aria-busy="true" style={{ padding: 32, textAlign: 'center' }}><span className="spinner" /></div>;
@@ -204,6 +215,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
           {data.certificates.map((row) => <tr key={row.id}><td>{row.certificate_number}</td><td>{formatCurrency(row.net_certificate || 0)}</td><td>{translateStatus(t, row.status)}</td><td>
             {row.status === 'draft' && <button className="btn btn-sm" disabled={busy === `certificate:${row.id}`} onClick={() => run(`certificate:${row.id}`, `/commercial/payment-certificates/${row.id}/start`, 'POST', {}, 'started')}>{t('finance.workbench.startWorkflow')}</button>}
             {row.workflow_instance_id && !['certified', 'rejected', 'void'].includes(row.status) && <button className="btn btn-sm btn-primary" disabled={busy === `certificate:${row.id}`} onClick={() => run(`certificate:${row.id}`, `/commercial/payment-certificates/${row.id}/decide`, 'POST', { decision: 'approve' }, 'approved')}>{t('finance.workbench.approve')}</button>}
+            {row.workflow_instance_id && !['certified', 'rejected', 'void'].includes(row.status) && <button className="btn btn-sm btn-danger" disabled={busy === `certificate:${row.id}`} onClick={() => setRejectTarget({ key: `certificate:${row.id}`, path: `/commercial/payment-certificates/${row.id}/decide`, reference: row.certificate_number })}>{t('finance.workbench.reject')}</button>}
           </td></tr>)}
         </tbody></table>{!data.certificates.length && <p className="empty-state">{t('finance.workbench.empty')}</p>}</div>
       </div>}
@@ -229,7 +241,8 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
           action={(row) => row.status === 'draft'
             ? run(`budget:${row.id}`, `/commercial/budget-versions/${row.id}/submit`, 'POST', {}, 'submitted')
             : row.status === 'submitted' && run(`budget:${row.id}`, `/commercial/budget-versions/${row.id}/decide`, 'POST', { decision: 'approve' }, 'approved')}
-          actionLabel={(row) => row.status === 'draft' ? t('finance.workbench.submit') : t('finance.workbench.approve')} />
+          actionLabel={(row) => row.status === 'draft' ? t('finance.workbench.submit') : t('finance.workbench.approve')}
+          onReject={(row) => setRejectTarget({ key: `budget:${row.id}`, path: `/commercial/budget-versions/${row.id}/decide`, reference: `${row.name} · ${row.version_no}` })} />
         <VersionTable title={t('finance.workbench.forecasts')} rows={data.forecasts} valueKey="total_forecast" t={t}
           action={(row) => row.status === 'draft' && run(`forecast:${row.id}`, `/commercial/forecast-versions/${row.id}/approve`, 'POST', {}, 'approved')}
           actionLabel={() => t('finance.workbench.approve')} />
@@ -278,16 +291,21 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       {tab === 'retention' && <div className="finance-record-grid">
         <form className="card form-grid" onSubmit={createRetentionRelease}><h3>{t('finance.workbench.newRetentionRelease')}</h3>
           <p>{t('finance.workbench.retentionHelp')}</p>
-          <label>{t('finance.workbench.party')}<select value={retentionRelease.party_type} onChange={(event) => setRetentionRelease({ ...retentionRelease, party_type: event.target.value })}>
+          <label>{t('finance.workbench.party')}<select value={retentionRelease.party_type} onChange={(event) => setRetentionRelease({ ...retentionRelease, party_type: event.target.value, reference_id: '' })}>
             <option value="client">{t('finance.workbench.client')}</option><option value="subcontractor">{t('finance.workbench.subcontractor')}</option>
           </select></label>
+          <label>{t('finance.workbench.retentionReference')}<select value={retentionRelease.reference_id} onChange={(event) => setRetentionRelease({ ...retentionRelease, reference_id: event.target.value })}>
+            <option value="">{t('finance.workbench.retentionReferenceOnly')}</option>
+            {retentionHolders.map((row) => <option key={row.id} value={row.id}>{row.label} ({formatCurrency(row.amount)})</option>)}
+          </select></label>
           <label>{t('finance.workbench.amount')}<input required type="number" min="0.01" step="0.01" value={retentionRelease.amount} onChange={(event) => setRetentionRelease({ ...retentionRelease, amount: event.target.value })} /></label>
-          <button className="btn btn-primary" disabled={busy === 'retention:create'}>{t('finance.workbench.release')}</button>
+          <button className="btn btn-primary" disabled={busy === 'retention:create'}>{t('finance.workbench.submit')}</button>
         </form>
         <div className="table-container"><h3>{t('finance.workbench.retentionReleases')}</h3>
           <label>{t('finance.workbench.voidReason')}<input minLength="3" value={voidReason} onChange={(event) => setVoidReason(event.target.value)} /></label>
           <table className="table"><thead><tr><th>{t('finance.workbench.number')}</th><th>{t('finance.workbench.party')}</th><th>{t('finance.workbench.amount')}</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-            {data.releases.map((row) => <tr key={row.id}><td>REL-{row.id}</td><td>{t(`finance.workbench.${row.party_type}`)}</td><td>{formatCurrency(row.amount)}</td><td>{row.voided_at ? t('finance.workbench.voided') : t('finance.workbench.posted')}</td><td>
+            {data.releases.map((row) => <tr key={row.id}><td>REL-{row.id}</td><td>{t(`finance.workbench.${row.party_type}`)}</td><td>{formatCurrency(row.amount)}</td><td>{row.voided_at ? t('finance.workbench.voided') : row.direction === 'release_requested' ? t('finance.workbench.awaitingApproval') : t('finance.workbench.posted')}</td><td>
+              {!row.voided_at && row.direction === 'release_requested' && canApproveRelease && <button className="btn btn-sm btn-primary" disabled={busy === `release:${row.id}`} onClick={() => run(`release:${row.id}`, `/finance-ledger/retention/releases/${row.id}/approve`, 'POST', {}, 'released')}>{t('finance.workbench.approve')}</button>}
               {!row.voided_at && <button className="btn btn-sm btn-danger" disabled={voidReason.trim().length < 3} onClick={() => run(`release:${row.id}`, `/finance-ledger/retention/releases/${row.id}/void`, 'POST', { reason: voidReason }, 'voided')}>{t('finance.workbench.void')}</button>}
             </td></tr>)}
           </tbody></table>{!data.releases.length && <p className="empty-state">{t('finance.workbench.empty')}</p>}{errors.releases && <p role="alert">{t('finance.workbench.projectDataUnavailable')}</p>}
@@ -321,12 +339,17 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       </div>}
 
       <button className="btn" type="button" onClick={load} disabled={loading}>{t('finance.workbench.refresh')}</button>
+      <ReasonDialog open={Boolean(rejectTarget)} title={t('finance.workbench.reject')} message={rejectTarget?.reference || ''} confirmLabel={t('finance.workbench.reject')} reasonRequired
+        busy={Boolean(busy)} onCancel={() => setRejectTarget(null)}
+        onConfirm={async (reason) => { await run(rejectTarget.key, rejectTarget.path, 'POST', { decision: 'reject', comment: reason }, 'rejected'); setRejectTarget(null); }} />
+      {reasonDialog}
     </section>
   );
 }
 
-function VersionTable({ title, rows, valueKey, t, action, actionLabel }) {
+function VersionTable({ title, rows, valueKey, t, action, actionLabel, onReject }) {
   return <div className="table-container"><h3>{title}</h3><table className="table"><thead><tr><th>{t('finance.workbench.version')}</th><th>{t('common.status')}</th><th>{t('finance.workbench.amount')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-    {rows.map((row) => <tr key={row.id}><td>{row.name} · {row.version_no}</td><td>{translateStatus(t, row.status)}</td><td>{formatCurrency(row[valueKey] || 0)}</td><td>{['draft', 'submitted'].includes(row.status) && <button className="btn btn-sm" onClick={() => action(row)}>{actionLabel(row)}</button>}</td></tr>)}
+    {rows.map((row) => <tr key={row.id}><td>{row.name} · {row.version_no}</td><td>{translateStatus(t, row.status)}</td><td>{formatCurrency(row[valueKey] || 0)}</td><td>{['draft', 'submitted'].includes(row.status) && <button className="btn btn-sm" onClick={() => action(row)}>{actionLabel(row)}</button>}
+      {onReject && row.status === 'submitted' && <button className="btn btn-sm btn-danger" onClick={() => onReject(row)}>{t('finance.workbench.reject')}</button>}</td></tr>)}
   </tbody></table>{!rows.length && <p className="empty-state">{t('finance.workbench.empty')}</p>}</div>;
 }

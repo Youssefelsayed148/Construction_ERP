@@ -5,8 +5,8 @@ import MyActions from './MyActions';
 let mockLocale = 'en';
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ locale: mockLocale,
   t: (key, params) => require('../i18n/translate').translate({
-    en: { actions: require('../locales/en/actions.json'), enums: require('../locales/en/enums.json') },
-    ar: { actions: require('../locales/ar/actions.json'), enums: require('../locales/ar/enums.json') },
+    en: { actions: require('../locales/en/actions.json'), enums: require('../locales/en/enums.json'), common: require('../locales/en/common.json'), errors: require('../locales/en/errors.json') },
+    ar: { actions: require('../locales/ar/actions.json'), enums: require('../locales/ar/enums.json'), common: require('../locales/ar/common.json'), errors: require('../locales/ar/errors.json') },
   }, mockLocale, key, params),
 }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;

@@ -92,7 +92,9 @@ async function runSweepAsLeader(sweep, fn, { query: q = query, minIntervalMs = 0
 // another replica.
 function leaderInterval(sweep, intervalMs, fn, { q = query, immediate = false } = {}) {
   const execute = () => runSweepAsLeader(sweep, fn, { query: q, minIntervalMs: intervalMs });
-  const timer = setInterval(execute, intervalMs);
+  // A run can still reject (no database connection, the run row not written). Nobody awaits an interval callback, so
+  // an unhandled rejection here would take the process down; the next tick tries again.
+  const timer = setInterval(() => { execute().catch((e) => console.error(`[SWEEP] ${sweep}: run failed: ${e.message}`)); }, intervalMs);
   intervalTimers.add(timer);
   if (typeof timer.unref === 'function') timer.unref();
   return { timer, execute };

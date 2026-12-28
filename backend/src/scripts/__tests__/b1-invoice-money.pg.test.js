@@ -9,8 +9,7 @@
 //       valuation path still post once and reconcile;
 //   (e) a retention valuation (gross 100,000, retention 10,000, net 90,000) reconciles
 //       after issue and receipt.
-// Plus a DOCUMENTATION test of the report-only exposure: PUT /api/invoices/:id still accepts
-// any INVOICE_STATUSES value and bypasses financeEngine.transitionInvoice.
+// Plus: PUT /api/invoices/:id cannot jump the lifecycle (it used to accept any status).
 process.env.AUTH_RATE_LIMIT_PER_15_MIN = '1000';
 process.env.V1_RATE_LIMIT_PER_MIN = '100000';
 
@@ -227,20 +226,9 @@ describePg('B1 invoice money lifecycle (real PostgreSQL, real app)', () => {
     expect(money((await finance.retentionTotals(db.query, { project_id: project, party_type: 'client' })).held)).toBe('10000.00');
   });
 
-  test('REPORT-ONLY documentation: PUT /api/invoices/:id still accepts a raw status jump and bypasses transitionInvoice', async () => {
-    // This test DOCUMENTS the known exposure (reported, not fixed in B1 without owner approval):
-    // PUT accepts any INVOICE_STATUSES value, applies it as a raw column update and calls
-    // glPosting.syncInvoicePosting with the before/after rows — so a draft can jump straight
-    // to any status with neither the transitionInvoice lifecycle guard nor a 'status_change'
-    // audit event; only the syncInvoicePosting firing depends on the outcome.
-    //
-    // Note: routes/invoices.js INVOICE_STATUSES is the legacy subset (draft, sent, partially_paid,
-    // paid, overdue, void) — it does NOT include 'approved'/'issued'/'cancelled'/'credited', so a PUT
-    // naming one of those is refused by Joi with a plain validation_error before it ever reaches the
-    // handler. That narrows this exposure (first observed against 'issued') to the legacy subset only.
-    // 'paid' is in that subset and is still issued-family (financeEngine.ISSUED_STATUSES), so a raw
-    // DRAFT -> paid jump still demonstrates the full exposure: an invoice that never went through
-    // approved -> issued, and never received a real payment, ends up GL-posted and marked paid.
+  test('PUT /api/invoices/:id follows the invoice lifecycle: no draft -> paid jump, nothing posted', async () => {
+    // Until the money-integrity fix PUT wrote any status as a raw column update, so a draft could become paid and
+    // reach the ledger without approval, issue or a payment. It now goes through financeEngine.transitionInvoice.
     const draft = await one(
       `INSERT INTO invoices (invoice_number, project_id, client_id, amount, issue_date, status)
        VALUES ($1, $2, $3, 300, CURRENT_DATE, 'draft') RETURNING id`,
@@ -255,18 +243,13 @@ describePg('B1 invoice money lifecycle (real PostgreSQL, real app)', () => {
       headers: { Authorization: `Bearer ${owner.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'paid' }),
     });
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.data.status).toBe('paid');          // raw update went straight through, skipping approved -> issued
-    expect((await one('SELECT status FROM invoices WHERE id = $1', [invoiceId])).status).toBe('paid');
-    // No lifecycle audit: the bypass left no 'status_change' event behind.
+    expect(response.status).toBe(409);
+    expect((await response.json()).error_code).toBe('invalid_state');
+    expect((await one('SELECT status FROM invoices WHERE id = $1', [invoiceId])).status).toBe('draft');
     expect((await one(
       "SELECT COUNT(*)::int AS c FROM audit_events WHERE entity_type = 'invoice' AND entity_id = $1 AND event_type = 'status_change'", [invoiceId])).c)
       .toBe(statusChangesBefore);
-    // Exposure demonstrated end-to-end: the syncInvoicePosting call still fires on the
-    // non-issued (draft) -> issued-family (paid) jump, so GL state follows PUT without any
-    // lifecycle control and with zero actual payment ever recorded for this invoice.
-    expect(await journalCount('client_invoice', invoiceId)).toBe(1);
+    expect(await journalCount('client_invoice', invoiceId)).toBe(0);
     expect((await one('SELECT COUNT(*)::int AS c FROM payments WHERE invoice_id = $1', [invoiceId])).c).toBe(0);
   });
 });

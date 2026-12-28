@@ -6,6 +6,7 @@ import { useLocale } from '../../hooks/useLocale';
 import { useToast } from '../common/Toast';
 import FormField from '../common/FormField';
 import ReasonDialog from '../common/ReasonDialog';
+import useReasonPrompt from '../common/useReasonPrompt';
 import { EmptyState, ErrorState, LoadingState } from '../common/States';
 
 const API = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -57,6 +58,8 @@ function ProcurementWorkspace({ projectId }) {
   const inFlight = useRef(false);
   const [formError, setFormError] = useState('');
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const { withReason, reasonDialog } = useReasonPrompt();
   const [selectedRfq, setSelectedRfq] = useState('');
   const [rfqDetail, setRfqDetail] = useState(null);
   const [comparison, setComparison] = useState(null);
@@ -133,7 +136,8 @@ function ProcurementWorkspace({ projectId }) {
     } finally { inFlight.current = false; setBusy(false); }
   };
 
-  const postAction = (path, body = {}) => run(() => send(path, 'POST', body));
+  const postAction = (path, body = {}) => run(() => withReason((extra) => send(path, 'POST', { ...body, ...extra })));
+  const rejectButton = (path, reference) => <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => { setFormError(''); setRejectTarget({ path, reference }); }}>{t('procurement.actions.reject')}</button>;
   const supplierOptions = useMemo(() => options.suppliers.map((row) => ({ value: row.id, label: row.name_en || row.name_ar || row.code })), [options.suppliers]);
   const rfqOptions = useMemo(() => (data.rfqs || []).map((row) => ({ value: row.id, label: `${refOf(row)} · ${row.title}` })), [data.rfqs]);
   const poOptions = useMemo(() => (data.purchase_orders || []).map((row) => ({ value: row.id, label: `${refOf(row)} · ${row.status}` })), [data.purchase_orders]);
@@ -170,6 +174,7 @@ function ProcurementWorkspace({ projectId }) {
         </form>}
         {row.status === 'draft' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => postAction(`/procurement/pr/${row.id}/submit`)}><Send size={14} />{t('procurement.actions.submit')}</button>}
         {['budget_check', 'authority_approval'].includes(row.status) && <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => postAction(`/procurement/pr/${row.id}/decide`, { decision: 'approve' })}>{t('procurement.actions.approve')}</button>}
+        {['budget_check', 'authority_approval'].includes(row.status) && rejectButton(`/procurement/pr/${row.id}/decide`, refOf(row))}
         {!['approved', 'rejected', 'cancelled'].includes(row.status) && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setCancelTarget({ kind: 'pr', id: row.id, reference: refOf(row) })}>{t('procurement.actions.cancel')}</button>}
       </div>)}</div>
     </section>
@@ -238,7 +243,7 @@ function ProcurementWorkspace({ projectId }) {
         columns={[["recommendation_number", t('procurement.fields.reference')], ['supplier_id', t('common.suppliers')], ['total_price', t('common.total')], ['status', t('common.status')]]} />
       {(data.award_recommendations || []).filter((row) => row.status === 'submitted').map((row) => <div className="procurement-action" key={row.id}><b>{row.recommendation_number}</b>
         <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => postAction(`/procurement/award-recommendations/${row.id}/decide`, { decision: 'approve' })}><Check size={14} />{t('procurement.actions.approve')}</button>
-        <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => postAction(`/procurement/award-recommendations/${row.id}/decide`, { decision: 'reject' })}>{t('procurement.actions.reject')}</button></div>)}
+        {rejectButton(`/procurement/award-recommendations/${row.id}/decide`, row.recommendation_number)}</div>)}
     </section>
   </div>;
 
@@ -264,6 +269,7 @@ function ProcurementWorkspace({ projectId }) {
           {poDetail.status === 'draft' && !poDetail.workflow_instance_id && <button className="btn btn-primary" disabled={busy} onClick={() => postAction(`/procurement/po/${poDetail.id}/issue`)}>{t('procurement.actions.startPoApproval')}</button>}
           {poDetail.workflow_instance_id && ['draft', 'commercial_procurement_approval', 'financial_authority'].includes(poDetail.status)
             && <button className="btn btn-primary" disabled={busy} onClick={() => postAction(`/procurement/po/${poDetail.id}/decide`, { decision: 'approve' })}>{t('procurement.actions.approveIssue')}</button>}
+          {poDetail.workflow_instance_id && ['draft', 'commercial_procurement_approval', 'financial_authority'].includes(poDetail.status) && rejectButton(`/procurement/po/${poDetail.id}/decide`, refOf(poDetail))}
           {poDetail.status === 'draft' && <button className="btn" disabled={busy} onClick={() => run(() => send(`/procurement/po/${poDetail.id}`, 'PUT', { payment_terms: poDetail.payment_terms || '' }))}>{t('procurement.actions.save')}</button>}
           {!['cancelled', 'received'].includes(poDetail.status) && <button className="btn btn-danger" disabled={busy} onClick={() => setCancelTarget({ kind: 'po', id: poDetail.id, reference: refOf(poDetail) })}>{t('procurement.actions.cancel')}</button>}
         </div></>}
@@ -329,9 +335,13 @@ function ProcurementWorkspace({ projectId }) {
     <section className="card"><h2>{t('procurement.workspace.apReview')}</h2><p>{t('procurement.messages.apReviewHelp')}</p>
       <EntityTable rows={options.invoices} title={t('procurement.workspace.apReview')} empty={t('procurement.messages.noInvoices')}
         columns={[["id", t('procurement.fields.invoiceId')], ['invoice_number', t('procurement.fields.invoiceNumber')], ['match_status', t('procurement.fields.matchStatus')], ['total_amount', t('common.total')], ['status', t('common.status')]]} />
-      <div className="procurement-action-row">{options.invoices.filter((invoice) => invoice.status === 'received' && invoice.match_status === 'matched').map((invoice) => <div className="procurement-action" key={invoice.id}>
+      <div className="procurement-action-row">{options.invoices.filter((invoice) => invoice.status === 'received').map((invoice) => { const decidePath = `/procurement/invoices/${invoice.id}/workflow/decide`; return <div className="procurement-action" key={invoice.id}>
         <b>{invoice.invoice_number} · {t(`procurement.values.match_${invoice.match_status || 'pending'}`)}</b>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => postAction(`/procurement/invoices/${invoice.id}/approve`)}>{t('procurement.actions.approveInvoice')}</button></div>)}</div>
+        {invoice.review_status === 'active' ? <>
+          <span>{t('procurement.messages.invoiceReviewStep', { step: t(`procurement.values.invoice_step_${invoice.review_step}`, { defaultValue: invoice.review_step }) })}</span>
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => postAction(decidePath, { decision: 'approve' })}>{t('procurement.actions.approve')}</button>
+          {rejectButton(decidePath, invoice.invoice_number)}
+        </> : <button type="button" className="btn btn-sm" disabled={busy} onClick={() => postAction(`/procurement/invoices/${invoice.id}/workflow/start`)}><Send size={14} aria-hidden="true" />{t('procurement.actions.sendInvoiceForReview')}</button>}</div>; })}</div>
       <h3>{t('procurement.workspace.recordPayment')}</h3><form onSubmit={(event) => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement);
         run(async () => { const payment = await send('/payments', 'POST', { direction: 'ap', project_id: Number(projectId), supplier_id: Number(form.get('supplier_id')), amount: Number(form.get('amount')),
           payment_date: form.get('payment_date'), payment_method: form.get('payment_method'), reference_number: form.get('reference_number') });
@@ -340,7 +350,7 @@ function ProcurementWorkspace({ projectId }) {
         <SelectField id="payment-supplier" name="supplier_id" label={t('common.suppliers')} value="" options={supplierOptions} emptyLabel={t('common.none')} />
         <div className="procurement-form-row"><FormField id="payment-amount" name="amount" label={t('common.amount')} required type="number" min="0.01" step="0.01" />
           <FormField id="payment-date" name="payment_date" label={t('procurement.fields.paymentDate')} required type="date" defaultValue={new Date().toISOString().slice(0, 10)} /></div>
-        <SelectField id="payment-invoice" name="supplier_invoice_id" label={t('procurement.fields.invoiceId')} required={false} value="" options={options.invoices.map((invoice) => ({ value: invoice.id, label: `${invoice.invoice_number} · ${invoice.total_amount} · ${invoice.status}` }))} emptyLabel={t('common.none')} />
+        <SelectField id="payment-invoice" name="supplier_invoice_id" label={t('procurement.fields.invoiceId')} required={false} value="" options={options.invoices.filter((invoice) => invoice.status === 'approved').map((invoice) => ({ value: invoice.id, label: `${invoice.invoice_number} · ${invoice.total_amount} · ${invoice.status}` }))} emptyLabel={t('common.none')} />
         <div className="procurement-form-row"><SelectField id="payment-method" name="payment_method" label={t('procurement.fields.paymentMethod')} value="bank_transfer" options={['bank_transfer', 'check', 'cash', 'other'].map((value) => ({ value, label: t(`procurement.values.${value}`) }))} emptyLabel={t('common.none')} />
           <FormField id="payment-ref" name="reference_number" label={t('procurement.fields.reference')} /></div>
         <button className="btn btn-primary" disabled={busy}>{t('procurement.actions.recordPayment')}</button></form>
@@ -361,6 +371,10 @@ function ProcurementWorkspace({ projectId }) {
     if (completed) setCancelTarget(null);
   };
 
+  const finishReject = async (reason) => {
+    if (rejectTarget && await run(() => send(rejectTarget.path, 'POST', { decision: 'reject', comment: reason }))) setRejectTarget(null);
+  };
+
   const sectionContent = { requests: renderRequests, rfqs: renderRfqs, awards: renderAwards, orders: renderOrders, receipts: renderReceipts, invoices: renderInvoices, analytics: renderAnalytics };
   if (loading) return <LoadingState message={t('procurement.messages.loadingWorkspace')} />;
   if (loadError) return <ErrorState message={t('errors.requestFailed')} onRetry={reload} />;
@@ -376,6 +390,9 @@ function ProcurementWorkspace({ projectId }) {
     {sectionContent[active]()}
     <ReasonDialog open={Boolean(cancelTarget)} title={t('procurement.actions.cancel')} message={t('procurement.messages.cancelConfirm', { reference: cancelTarget?.reference || '' })}
       reasonRequired destructive busy={busy} onCancel={() => setCancelTarget(null)} onConfirm={finishCancel} />
+    <ReasonDialog open={Boolean(rejectTarget)} title={t('procurement.actions.reject')} message={rejectTarget?.reference || ''}
+      confirmLabel={t('procurement.actions.reject')} reasonRequired busy={busy} error={formError} onCancel={() => setRejectTarget(null)} onConfirm={finishReject} />
+    {reasonDialog}
   </div>;
 }
 

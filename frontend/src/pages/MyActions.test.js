@@ -67,4 +67,33 @@ describe('MyActions screen', () => {
     expect(container.textContent).toContain('Nothing here.'); // error state, not a crash
     expect(container.querySelector('tbody')).not.toBe(null);
   });
+
+  test('an approval is decided here: approve sends the decision, reject needs a reason, and it cannot be ticked off', async () => {
+    const calls = [];
+    global.fetch = jest.fn(async (url, options) => {
+      if (options?.method === 'POST') { calls.push([String(url), JSON.parse(options.body)]); return ok({ success: true, data: {} }); }
+      return ok(String(url).includes('/actions/my') ? { success: true, buckets: { overdue: [{ id: 9, title: 'Estimate', source_type: 'workflow_step', source_id: 4,
+        status: 'open', priority: 'medium', assigned_role: 'quantity_surveyor', workflow_step_instance_id: 3, decision: { path: '/commercial/variations/4/decide', kind: 'step' } }] } } : { success: true, data: [] });
+    });
+    render(); await flush();
+    const button = (text, scope = container) => [...scope.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
+    expect(button('Complete')).toBeUndefined();
+    await act(async () => { button('Approve').click(); });
+    await flush();
+    await act(async () => { button('Reject').click(); });
+    const dialog = container.querySelector('[role="dialog"]');
+    await act(async () => { dialog.querySelector('button[type="submit"]').click(); });
+    expect(calls).toHaveLength(1);
+    const input = dialog.querySelector('textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(input, 'price too high');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { dialog.querySelector('button[type="submit"]').click(); });
+    await flush();
+    expect(calls).toEqual([
+      ['/api/commercial/variations/4/decide', { decision: 'approve' }],
+      ['/api/commercial/variations/4/decide', { decision: 'reject', comment: 'price too high' }],
+    ]);
+  });
 });
