@@ -20,6 +20,7 @@
 
 const { query: defaultQuery } = require('../config/database');
 const notificationService = require('./notificationService');
+const entityLinks = require('./entityLinks');
 const { svcError } = require('../utils/serviceErrors');
 const { isTopRole, roleMatches, rolesServedBy } = require('./roles');
 
@@ -365,14 +366,8 @@ const DECISION_ROUTES = {
   payment_certificate: [null, (id) => `/commercial/payment-certificates/${id}/decide`],
 };
 
-async function attachDecisions(client, items) {
+function attachDecisions(items, byId) {
   const open = items.filter((it) => OPEN_STATUSES.includes(it.status) && it.workflow_instance_id != null);
-  if (!open.length) return;
-  const rows = (await client.query(
-    'SELECT id, entity_type, entity_id, legacy_approval_id, current_step_key, status FROM workflow_instances WHERE id = ANY($1)',
-    [[...new Set(open.map((it) => Number(it.workflow_instance_id)))]]
-  )).rows;
-  const byId = new Map(rows.map((row) => [Number(row.id), row]));
   for (const item of open) {
     const instance = byId.get(Number(item.workflow_instance_id));
     if (!instance || instance.status !== 'active') continue;
@@ -416,7 +411,9 @@ async function listForUser(userId, opts = {}) {
     items.push(it);
   }
 
-  await attachDecisions(client, items);
+  const instances = await entityLinks.instancesOf(client, items);
+  attachDecisions(items, instances);
+  await entityLinks.linkActions(client, items, instances, userId, (id) => companyWide || projects.has(id));
   const buckets = buildBuckets(items, userId, userRoles, now);
   return { buckets, total: items.length };
 }

@@ -346,13 +346,9 @@ router.post('/incidents', authenticate, authorize(), async (req, res) => {
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
     authorizeProjectPayload(req, value);
 
-    const result = await auditedTransaction((q) => q(
-      `INSERT INTO incidents (project_id, incident_date, incident_type, severity, description, injured_party, reported_by, corrective_action)
-       VALUES ($1,COALESCE($2, CURRENT_DATE),$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [authorizedProjectId(req, value), value.incident_date, value.incident_type, value.severity, value.description,
-       value.injured_party, req.user.id, value.corrective_action]
-    ), (r) => ({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'qhse', description: `Reported safety incident (${value.severity})`, entityId: r.rows[0].id, entityType: 'safety_incident' }));
-    res.status(201).json({ success: true, data: result.rows[0] });
+    const out = await auditedMutation(req, { action: 'create', module: 'qhse', entityType: 'incident' },
+      (q) => hseEngine.reportIncident(q, { value, projectId: authorizedProjectId(req, value), user: req.user }));
+    res.status(201).json({ success: true, data: out.data });
   } catch (error) { routeFail(res, error, 'qhse.POST /incidents', req); }
 });
 
@@ -390,6 +386,7 @@ router.put('/incidents/:id', authenticate, authorize(), async (req, res) => {
 
 const workflowEngine = require('../services/workflowEngine');
 const qaqcEngine = require('../services/qaqcEngine');
+const hseEngine = require('../services/hseEngine');
 const qcPdf = require('../utils/qcPdf');
 
 async function projectNameFor(q, projectId) {

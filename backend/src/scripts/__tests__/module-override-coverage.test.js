@@ -55,6 +55,7 @@ describe('action overrides', () => {
     // a user's own notification feed: mark-read / retry are edits, since no canonical role holds notifications.create
     expect(act('notifications', 'POST', '/:id/read')).toBe('edit');
     expect(act('notifications', 'POST', '/deliveries/:id/retry')).toBe('edit');
+    expect(act('notifications', 'POST', '/read-all')).toBe('edit');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'approved' })).toBe('approve');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'rejected' })).toBe('reject');
     expect(act('consultant', 'POST', '/variations/:id/recommendation', null, { decision: 'approve' })).toBe('approve');
