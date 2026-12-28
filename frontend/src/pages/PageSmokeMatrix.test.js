@@ -38,6 +38,7 @@ import Suppliers from './Suppliers';
 import UnitsSales from './UnitsSales';
 import WorkOrders from './WorkOrders';
 
+jest.mock('../components/common/Toast', () => ({ useToast: () => ({ showToast: jest.fn() }) }));
 jest.mock('../hooks/useLocale', () => {
   const t = (key, params) => key === 'common.pagination.showing' ? `Showing ${params.loaded} of ${params.total}` : require('../testUtils/systemText').systemText(key, params);
   return { useLocale: () => ({ t, locale: 'en', dir: 'ltr' }) };

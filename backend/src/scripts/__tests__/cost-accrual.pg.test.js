@@ -158,7 +158,7 @@ describePg('3.1 cost accrual and postings (real PostgreSQL, real app)', () => {
     const invoice = created.body.data.invoice || created.body.data;
     expect(await costRows('supplier_invoice', invoice.id)).toHaveLength(0);
 
-    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`);
+    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { comment: 'owner decision' });
     expect(approved.status).toBe(200);
     // The GRN already owns this cost: no second cost row, no second ledger entry.
     expect(await costRows('supplier_invoice', invoice.id)).toHaveLength(0);

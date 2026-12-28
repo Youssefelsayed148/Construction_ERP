@@ -317,7 +317,7 @@ describePg('A2.1 supplier-return reversal and accrual pairing (real PostgreSQL, 
     const [entry] = await entries('supplier_invoice_cost', invoice.id);
     expect(bySide(await shape(entry))).toEqual(bySide([[await mapped('vat_input'), 140, 0], [await mapped('payable'), 0, 140]]));
     expect(await payableCredits([['grn_cost', grn.id], ['supplier_invoice_cost', invoice.id]])).toBe(1140);
-    const again = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`);
+    const again = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { comment: 'owner decision' });
     expect(again.status).toBe(409);
     expect(await entries('supplier_invoice_cost', invoice.id)).toHaveLength(1);
   });

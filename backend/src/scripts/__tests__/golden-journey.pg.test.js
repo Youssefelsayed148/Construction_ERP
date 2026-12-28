@@ -222,7 +222,7 @@ describePg('golden journey: contract -> setup -> procure-to-pay (with RFQ) -> si
     });
     expect(supplierInvoice.status).toBe(201);
     const sInvoice = supplierInvoice.body.data.invoice || supplierInvoice.body.data;
-    expect((await call('POST', `/api/procurement/invoices/${sInvoice.id}/approve`)).status).toBe(200);
+    expect((await call('POST', `/api/procurement/invoices/${sInvoice.id}/approve`, { comment: 'owner decision' })).status).toBe(200);
     const apPayment = await call('POST', '/api/payments', { direction: 'ap', supplier_id: supplier.id, project_id: project.id, amount: grnValue, payment_date: '2026-11-05' });
     expect(apPayment.status).toBe(201);
     await call('POST', `/api/finance-ledger/payments/${apPayment.body.data.id}/allocate`, { allocations: [{ target_type: 'supplier_invoice', supplier_invoice_id: sInvoice.id, amount: grnValue }] });

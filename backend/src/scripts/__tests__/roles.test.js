@@ -1,3 +1,4 @@
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'roles-test-secret-0123456789abcdef0123456789';
 const { expandRoles, roleMatches, isTopRole, CANONICAL_FOR, LEGACY_FOR } = require('../../services/roles');
 const { coarseRoleAllowed } = require('../../middleware/auth');
 const { PORTAL_FAMILY_BY_ROLE } = require('../../services/portalFamily');

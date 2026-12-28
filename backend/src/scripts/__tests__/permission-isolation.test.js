@@ -289,7 +289,8 @@ describe('DoD sweep: external roles get 403 (not empty data) on routes they must
     for (const [role, user] of Object.entries(EXTERNAL_USERS)) {
       const method = route.methods[0].toUpperCase();
       const mount = FILE_MOUNT[route.file];
-      const mustDeny = true; // Raw internal modules are unavailable to external identities.
+      // Raw internal modules are unavailable to external identities; /auth/me only returns the caller's own session.
+      const mustDeny = !(route.file === 'auth' && route.path === '/me');
       // Only pass path params the route actually declares.
       const paramNames = [...route.path.matchAll(/:(\w+)/g)].map((m) => m[1]);
       const params = {};

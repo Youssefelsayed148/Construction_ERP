@@ -815,7 +815,7 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
     expect(approval.body.data.approval.invoice.status).toBe('approved');
     expect(await projectCost(pA)).toBeCloseTo(before + 1000, 2);                           // accrued exactly once
     expect((await all("SELECT id FROM project_costs WHERE source_type = 'supplier_invoice' AND source_id = $1", [invoice.id]))).toHaveLength(1);
-    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, users.owner)).status).toBe(409);   // the shortcut cannot accrue again
+    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, users.owner, { comment: 'owner decision' })).status).toBe(409);   // the shortcut cannot accrue again
     // a rejection ends the workflow and accrues nothing
     const inv2 = await makeServiceInvoice({ total: 114, tax: 14, approve: false });
     await call('POST', `/api/procurement/invoices/${inv2.id}/workflow/start`, users.owner);

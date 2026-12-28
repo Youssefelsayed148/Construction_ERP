@@ -189,7 +189,7 @@ describePg('golden chain: requirement -> PR -> PO -> GRN -> invoice -> payment -
     const invoice = inv.body.data.invoice || inv.body.data;
     const exceptions = (inv.body.data.match && inv.body.data.match.exceptions) || (inv.body.data.exceptions) || [];
     expect(exceptions).toEqual([]);                                                 // three-way match: clean
-    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`)).status).toBe(200);
+    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { comment: 'owner decision' })).status).toBe(200);
     expect(num(invoice.total_amount) - num(invoice.tax_amount || 0)).toBe(netCost); // RECONCILE: invoice net = kept goods at the PO rate
     // The GRN already owns the cost: approving the invoice adds NO second cost row and no second accrual.
     expect(await all("SELECT id FROM project_costs WHERE source_type = 'supplier_invoice' AND source_id = $1", [invoice.id])).toHaveLength(0);

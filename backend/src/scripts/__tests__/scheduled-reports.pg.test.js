@@ -51,8 +51,8 @@ describePg('scheduled reports are produced (real PostgreSQL)', () => {
     const told = (await db.query("SELECT user_id, channel FROM notification_deliveries WHERE entity_type = 'scheduled_report' AND entity_id = $1", [job.id])).rows;
     expect(told.map((row) => row.user_id)).toEqual(expect.arrayContaining([users.owner.id, users.commercial.id]));
     expect(told.map((row) => row.user_id)).not.toContain(users.outsider.id);
-    // project_manager holds reports.view but not reports.export: no notice, no download.
-    expect(told.map((row) => row.user_id)).not.toContain(users.pm.id);
+    // Reading the output needs reports.view on the project; the columns follow the reader.
+    expect(told.map((row) => row.user_id)).toContain(users.pm.id);
     expect(new Set(told.map((row) => row.channel))).toEqual(new Set(['in_app']));
   });
 
@@ -65,7 +65,9 @@ describePg('scheduled reports are produced (real PostgreSQL)', () => {
     expect(commercial.status).toBe(200);
     expect(commercial.text).toContain(`PR-SR-${tag}`);
     expect(commercial.text).not.toContain('4321');
-    expect((await latest('pm')).status).toBe(403);
+    const pm = await latest('pm');
+    expect(pm.status).toBe(200);
+    expect(pm.text).not.toContain('4321');
     expect((await latest('outsider')).status).toBe(403);
   });
 

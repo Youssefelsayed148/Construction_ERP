@@ -7,7 +7,7 @@ const period = ctx => ctx.api('POST', '/api/payroll', { month: 1 + (++year % 12)
 
 module.exports = {
   ...group(['POST /api/payroll'], async () => ({ body: { month: 1 + (++year % 12), year }, status: 201 })),
-  ...group(['PUT /api/payroll/:id'], async ctx => ({ params: { id: (await period(ctx)).id }, body: { status: 'rejected' } })),
+  ...group(['PUT /api/payroll/:id'], async ctx => ({ params: { id: (await period(ctx)).id }, body: { status: 'rejected', comment: 'owner decision' } })),
   // The API includes every active employee, including other suites' rows.
   // Migration 0010 deliberately restricts deleting periods with payroll details.
   // A successful hard-delete fixture must therefore own an empty draft period.

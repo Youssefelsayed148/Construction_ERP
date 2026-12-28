@@ -28,9 +28,12 @@ describePg('3.4 advisory-lock sweep leader (real PostgreSQL)', () => {
 
   test('two concurrent runners: one runs the sweep, the other skips cleanly — no double side effects', async () => {
     const sideEffects = [];
-    const run = () => sweepLeader.runSweepAsLeader(`leader.test.${tag}`, async (q2) => {
+    // The leader keeps the lock until the other runner has answered, so a busy machine cannot run them one after the other.
+    let answered; const other = new Promise((resolve) => { answered = resolve; });
+    const run = () => sweepLeader.runSweepAsLeader(`leader.test.${tag}`, async () => {
       sideEffects.push('ran');
-    });
+      await Promise.race([other, new Promise((resolve) => { setTimeout(resolve, 5000); })]);
+    }).then((r) => { answered(); return r; });
     const results = await Promise.all([run(), run()]);
     const ran = results.filter((r) => r.ran);
     expect(ran).toHaveLength(1);

@@ -20,6 +20,7 @@ import Expenses from './pages/Expenses';
 import Invoices from './pages/Invoices';
 import CashFlow from './pages/CashFlow';
 import Reservations from './pages/Reservations';
+import Deliveries from './pages/Deliveries';
 import NotificationPreferences from './pages/NotificationPreferences';
 import Assets from './pages/Assets';
 import HR from './pages/HR';
@@ -146,6 +147,7 @@ function App() {
           <Route path="expenses" element={page('/expenses', <Expenses />)} />
           <Route path="invoices" element={page('/invoices', <Invoices />)} />
           <Route path="cash-flow" element={page('/cash-flow', <CashFlow />)} />
+          <Route path="deliveries" element={page('/deliveries', <Deliveries />)} />
           <Route path="reservations" element={page('/reservations', <Reservations />)} />
           <Route path="notification-preferences" element={page('/notification-preferences', <NotificationPreferences />)} />
           <Route path="assets" element={page('/assets', <Assets />)} />

@@ -8,8 +8,8 @@ ALTER TABLE workflow_actions ADD COLUMN IF NOT EXISTS decided_via VARCHAR(20);
 ALTER TABLE workflow_actions ADD COLUMN IF NOT EXISTS delegation_id INTEGER;
 
 -- 2. Step resolvers: canonical keys (services/roles.js keeps their legacy holders valid until users are moved).
-CREATE TEMP TABLE _0090_steps (template_key text, step_key text, old_value text, new_value text) ON COMMIT DROP;
-INSERT INTO _0090_steps VALUES
+CREATE TEMP TABLE _0089_steps (template_key text, step_key text, old_value text, new_value text) ON COMMIT DROP;
+INSERT INTO _0089_steps VALUES
   ('purchase_requisition', 'budget_check', 'accountant', 'accountant_ap'),
   ('purchase_requisition', 'authority_approval', 'purchasing_mgr', 'procurement_manager'),
   ('purchase_requisition', 'procurement', 'purchasing_mgr', 'procurement_manager'),
@@ -33,7 +33,7 @@ INSERT INTO _0090_steps VALUES
 
 UPDATE workflow_steps s
    SET resolver_value = m.new_value
-  FROM _0090_steps m
+  FROM _0089_steps m
   JOIN workflow_templates t ON t.key = m.template_key
  WHERE s.template_id = t.id AND s.step_key = m.step_key
    AND s.resolver_type = 'role' AND s.resolver_value = m.old_value;
@@ -41,7 +41,7 @@ UPDATE workflow_steps s
 -- Steps already waiting for somebody follow the template, so nothing in flight is stranded.
 UPDATE workflow_step_instances si
    SET assigned_role = m.new_value
-  FROM _0090_steps m
+  FROM _0089_steps m
   JOIN workflow_templates t ON t.key = m.template_key
   JOIN workflow_instances wi ON wi.template_id = t.id AND wi.status = 'active'
  WHERE si.instance_id = wi.id AND si.step_key = m.step_key
@@ -59,8 +59,8 @@ SELECT id, 'contracts_review', 'Contracts Review', 0, 'sequential', 'role', 'con
 ON CONFLICT (template_id, step_key) DO NOTHING;
 
 -- 4. Grants.
-CREATE TEMP TABLE _0090_grants (role_key text, module text, action text) ON COMMIT DROP;
-INSERT INTO _0090_grants
+CREATE TEMP TABLE _0089_grants (role_key text, module text, action text) ON COMMIT DROP;
+INSERT INTO _0089_grants
 SELECT r, m, a FROM (VALUES
   -- the approvals screen: ask (create), see own and waiting requests (view), withdraw (edit), decide
   (ARRAY['commercial_manager','contracts_manager','equipment_manager','hr_manager','procurement_manager','quantity_surveyor','construction_manager','qa_qc_manager','hse_manager','site_manager','planning_engineer'], 'approvals', ARRAY['view']),
@@ -92,15 +92,15 @@ SELECT r, m, a FROM (VALUES
 ) AS g(roles, m, actions), unnest(g.roles) AS r, unnest(g.actions) AS a;
 
 -- Whoever could approve in these modules keeps deciding, legacy roles included.
-INSERT INTO _0090_grants
+INSERT INTO _0089_grants
 SELECT r.key, p.module, 'decide_step'
   FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
  WHERE p.module IN ('procurement', 'commercial') AND p.action = 'approve';
 
 INSERT INTO permissions (module, action)
-SELECT DISTINCT module, action FROM _0090_grants ON CONFLICT (module, action) DO NOTHING;
+SELECT DISTINCT module, action FROM _0089_grants ON CONFLICT (module, action) DO NOTHING;
 INSERT INTO role_permissions (role_id, permission_id)
 SELECT DISTINCT r.id, p.id
-  FROM _0090_grants g JOIN roles r ON r.key = g.role_key
+  FROM _0089_grants g JOIN roles r ON r.key = g.role_key
   JOIN permissions p ON p.module = g.module AND p.action = g.action
 ON CONFLICT (role_id, permission_id) DO NOTHING;

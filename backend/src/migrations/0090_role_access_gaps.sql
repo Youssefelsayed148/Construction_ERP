@@ -1,6 +1,6 @@
 -- Grants the approved role table needs and no earlier migration gave. Additive and idempotent.
-CREATE TEMP TABLE _0091_grants (role_key text, module text, action text) ON COMMIT DROP;
-INSERT INTO _0091_grants
+CREATE TEMP TABLE _0090_grants (role_key text, module text, action text) ON COMMIT DROP;
+INSERT INTO _0090_grants
 SELECT r, m, a FROM (VALUES
   -- tabs in the approved table
   (ARRAY['procurement_officer'], 'projects', ARRAY['view']),
@@ -21,15 +21,15 @@ SELECT r, m, a FROM (VALUES
 ) AS g(roles, m, actions), unnest(g.roles) AS r, unnest(g.actions) AS a;
 
 -- Everyone who could read or answer them so far keeps doing so.
-INSERT INTO _0091_grants
+INSERT INTO _0090_grants
 SELECT DISTINCT r.key, 'consultant', 'respond'
   FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
  WHERE p.module = 'consultant' AND p.action IN ('view', 'create');
 
 INSERT INTO permissions (module, action)
-SELECT DISTINCT module, action FROM _0091_grants ON CONFLICT (module, action) DO NOTHING;
+SELECT DISTINCT module, action FROM _0090_grants ON CONFLICT (module, action) DO NOTHING;
 INSERT INTO role_permissions (role_id, permission_id)
 SELECT DISTINCT r.id, p.id
-  FROM _0091_grants g JOIN roles r ON r.key = g.role_key
+  FROM _0090_grants g JOIN roles r ON r.key = g.role_key
   JOIN permissions p ON p.module = g.module AND p.action = g.action
 ON CONFLICT (role_id, permission_id) DO NOTHING;

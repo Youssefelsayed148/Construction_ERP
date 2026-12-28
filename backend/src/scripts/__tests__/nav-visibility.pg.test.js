@@ -128,8 +128,8 @@ const C5_MATRIX = {
     denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
   procurement_officer: {
-    allowed: [['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences']],
-    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/projects/:projectId/calendars'], ['GET', '/api/commercial/project/:projectId/commitments']],
+    allowed: [['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences'], ['GET', '/api/projects/:projectId/calendars']],
+    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
   equipment_manager: {
     allowed: [['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences'], ['GET', '/api/projects/:projectId/calendars']],
