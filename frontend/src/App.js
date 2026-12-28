@@ -42,6 +42,7 @@ import Settings from './pages/Settings';
 import AdminWorkspace from './pages/AdminWorkspace';
 import { authService } from './services/api';
 import { useAuth } from './store/AuthContext';
+import { useSessionRefresh } from './store/useSessionRefresh';
 import './styles/index.css';
 import './styles/portal.css';
 
@@ -62,6 +63,7 @@ function LandingRedirect() {
 
 function ApiSessionRedirect() {
   const { logout } = useAuth();
+  useSessionRefresh();
   const location = useLocation();
   const navigate = useNavigate();
 

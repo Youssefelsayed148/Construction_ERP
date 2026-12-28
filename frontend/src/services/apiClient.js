@@ -91,6 +91,8 @@ export async function apiFetch(input, options = {}) {
   if (response.status === 401 && redirectOn401 && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('api:unauthorized'));
   }
+  // A refusal may mean the user's permissions changed since login: useSessionRefresh re-reads them.
+  if (response.status === 403 && auth && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('api:forbidden'));
   if (response.status === 503 || response.status === 504) {
     const data = await readError(response);
     throw new ApiError({
