@@ -68,6 +68,7 @@
   "invoice_already_terminal": "This invoice is already voided or credited.",
   "invoice_has_live_payments": "This invoice has payments recorded against it. Void those payments first.",
   "invoice_not_issued": "Money can only be received against an issued invoice.",
+  "invoice_status_from_payments": "This invoice becomes paid or partially paid only when payments are recorded and allocated to it.",
   "maker_checker_violation": "The person who prepared this record cannot approve it.",
   "retention_source_reserved": "Retention held on a certificate is recorded automatically when it is posted.",
   "retention_reference_required": "Several contracts hold retention in this project. Choose the invoice or certificate this release belongs to.",

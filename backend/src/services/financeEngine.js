@@ -242,9 +242,24 @@ async function createInvoiceFromCertificate(q, certificate, clientId, user) {
   }) });
 }
 
+const TERMINAL_STATUSES = new Set(['void', 'cancelled', 'credited']);
+
+// Money still counted on an invoice: payments recorded against it and payments allocated to it. An invoice may
+// not be voided or cancelled while any is live, or the ledger keeps a receipt with no receivable behind it.
+async function assertNoLivePayments(q, invoiceId) {
+  const direct = (await q('SELECT id FROM payments WHERE invoice_id = $1 AND voided_at IS NULL', [invoiceId])).rows.map((r) => r.id);
+  const allocated = (await q(
+    "SELECT payment_id FROM payment_allocations WHERE invoice_id = $1 AND target_type = 'client_invoice' AND voided_at IS NULL", [invoiceId]
+  )).rows.map((r) => r.payment_id);
+  const count = new Set([...direct, ...allocated]).size;
+  if (count > 0) {
+    throw svcError(400, 'invoice_has_live_payments', 'Cannot void an invoice with live payments. Void the payments first.', { payment_count: count });
+  }
+}
+
 // Lifecycle transitions with audit.
 async function transitionInvoice(q, invoiceId, newStatus, user, extra = {}) {
-  const existing = (await q('SELECT * FROM invoices WHERE id = $1', [invoiceId])).rows[0];
+  const existing = (await q('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [invoiceId])).rows[0];
   if (!existing) throw svcError(404, 'record_not_found', `Invoice #${invoiceId} not found`);
   const allowed = {
     draft: ['approved', 'cancelled'],
@@ -255,12 +270,21 @@ async function transitionInvoice(q, invoiceId, newStatus, user, extra = {}) {
     overdue: ['partially_paid', 'paid', 'void'],
   };
   const from = existing.status === 'sent' ? 'issued' : existing.status; // legacy 'sent' ≡ issued
-  if (!['credited', 'void', 'cancelled'].includes(newStatus)
-      && allowed[from] && !allowed[from].includes(newStatus)) {
-    throw svcError(409, 'invalid_state', `Invalid lifecycle transition: ${from} → ${newStatus}`);
+  const to = newStatus === 'sent' ? 'issued' : newStatus;
+  // Any live invoice can be voided or cancelled (no live payments, below); everything else follows the map, and a
+  // void, cancelled or credited invoice never comes back.
+  const closing = to === 'void' || to === 'cancelled';
+  if (TERMINAL_STATUSES.has(from) || (!closing && !(allowed[from] || []).includes(to))) {
+    throw svcError(409, 'invalid_state', `Invalid lifecycle transition: ${from} → ${to}`);
   }
-  if ((from === 'paid' || from === 'partially_paid') && newStatus === 'void' && toNum(existing.paid_total || 0) > 0) {
-    throw svcError(409, 'invalid_state', 'Cannot void an invoice that has payments allocated');
+  if (closing) await assertNoLivePayments(q, invoiceId);
+  if (to === 'paid' || to === 'partially_paid') {
+    const bal = await invoiceOutstanding(q, invoiceId);
+    const settled = bal.outstanding <= 1e-9;
+    if (!(bal.allocated > 0) || settled !== (to === 'paid')) {
+      throw svcError(409, 'invoice_status_from_payments', `Invoice ${existing.invoice_number || invoiceId} becomes ${to} only from recorded payments`,
+        { status: to, allocated: bal.allocated, outstanding: bal.outstanding });
+    }
   }
 
   const sets = ['status = $1', 'updated_at = $2'];
@@ -344,6 +368,7 @@ async function allocatePayment(q, {
   const payment = (await q('SELECT * FROM payments WHERE id = $1', [payment_id])).rows[0];
   if (!payment) throw svcError(404, 'record_not_found', `Payment #${payment_id} not found`);
   if (payment.voided_at) throw svcError(409, 'invalid_state', `Payment #${payment_id} is void and cannot be allocated`);
+  const sameProject = (projectId) => payment.project_id == null || projectId == null || Number(payment.project_id) === Number(projectId);
 
   const existing = (await q(
     'SELECT * FROM payment_allocations WHERE payment_id = $1 AND voided_at IS NULL',
@@ -364,6 +389,7 @@ async function allocatePayment(q, {
     if (!(amount > 0)) throw svcError(400, 'invalid_input', 'Allocation amounts must be positive');
     if (a.target_type === 'supplier_invoice') {
       if (!a.supplier_invoice_id) throw svcError(400, 'invalid_input', 'Supplier invoice ID is required');
+      if (payment.direction === 'ar') throw svcError(400, 'invalid_input', 'A client payment cannot settle a supplier invoice');
       const bal = await supplierInvoiceOutstanding(q, a.supplier_invoice_id);
       const key = `supplier:${a.supplier_invoice_id}`;
       const planned = round2((plannedByTarget.get(key) || 0) + amount);
@@ -376,6 +402,14 @@ async function allocatePayment(q, {
       if (!a.invoice_id) throw svcError(400, 'invalid_input', 'Invoice ID is required');
       const inv = (await q('SELECT * FROM invoices WHERE id = $1', [a.invoice_id])).rows[0];
       if (!inv) throw svcError(404, 'record_not_found', `Invoice #${a.invoice_id} not found`);
+      if (payment.direction === 'ap') throw svcError(400, 'invalid_input', 'A supplier payment cannot settle a client invoice');
+      if (!sameProject(inv.project_id)) throw svcError(400, 'invalid_input', 'Payment and invoice belong to different projects');
+      // Only an issued invoice has a balance to settle: a draft was never posted and a void one was reversed.
+      if (TERMINAL_STATUSES.has(inv.status)) throw svcError(409, 'invalid_state', 'Invoice is not payable');
+      if (!ISSUED_FAMILY_STATUSES.has(inv.status) && inv.status !== 'paid') {
+        throw svcError(409, 'invoice_not_issued', `Invoice ${inv.invoice_number || inv.id} is not issued (${inv.status}); it cannot receive a payment`,
+          { invoice_id: inv.id, status: inv.status, invoice_number: inv.invoice_number || null });
+      }
       const bal = await invoiceOutstanding(q, a.invoice_id);
       const key = `client:${a.invoice_id}`;
       const planned = round2((plannedByTarget.get(key) || 0) + amount);
@@ -755,6 +789,7 @@ module.exports = {
   taxAmountFor,
   createClientValuation,
   transitionInvoice,
+  assertNoLivePayments,
   computeLifecycleStatus,
   invoiceOutstanding,
   supplierInvoiceOutstanding,

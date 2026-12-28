@@ -43,7 +43,7 @@ export function errorCodeToTranslationKey(code, status) {
 // instead of a missing key.
 export const SNAKE_CASE_ERROR_CODES = new Set([
   'invoice_not_found', 'invoice_posted', 'void_reason_required', 'invoice_already_terminal',
-  'invoice_has_live_payments', 'invoice_not_issued', 'payment_not_found', 'payment_already_void',
+  'invoice_has_live_payments', 'invoice_not_issued', 'invoice_status_from_payments', 'payment_not_found', 'payment_already_void',
   'maker_checker_violation', 'retention_source_reserved', 'retention_reference_required',
   'retention_reference_ambiguous', 'retention_reference_not_found', 'retention_release_exceeds_balance',
   'retention_release_amount_invalid', 'retention_release_not_found', 'retention_release_not_pending',
