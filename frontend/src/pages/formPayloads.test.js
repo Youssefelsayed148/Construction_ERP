@@ -1,0 +1,63 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import Items from './Items';
+import Assets from './Assets';
+import AgentActivity from './AgentActivity';
+
+// Create/edit bodies must match the route schemas, which refuse empty strings and nulls for unset fields.
+jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ t: (key) => key, locale: 'en' }) }));
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('form payloads', () => {
+  let container; let root; let previousFetch; let rows;
+  beforeEach(() => {
+    previousFetch = global.fetch; rows = {};
+    window.localStorage.setItem('token', 'test-token');
+    global.fetch = jest.fn(async (url) => ({
+      ok: true, status: 200, headers: new Headers(),
+      json: async () => ({ success: true, data: rows[String(url).split('/api')[1].split('?')[0]] || [] }),
+    }));
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+  });
+  afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; window.localStorage.clear(); });
+
+  const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const render = async (page) => { await act(async () => { root.render(<MemoryRouter>{page}</MemoryRouter>); }); await flush(); };
+  const click = async (node) => { await act(async () => { node.click(); }); await flush(); };
+  const type = async (node, value) => act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'value').set.call(node, value);
+    node.dispatchEvent(new Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  });
+  const posted = () => JSON.parse(global.fetch.mock.calls.find(([, o]) => o?.method === 'POST')[1].body);
+  const save = () => click(container.querySelector('.modal-footer .btn-primary'));
+
+  test('a new item without a sub-category omits it', async () => {
+    await render(<Items />);
+    await click(container.querySelector('button.btn-primary'));
+    const inputs = [...container.querySelectorAll('.modal input.form-input:not([disabled])')];
+    await type(inputs[0], 'Sand'); await type(inputs[1], 'رمل');
+    await save();
+    expect(posted()).toEqual({ category: 'raw_material', unit: 'piece', name_en: 'Sand', name_ar: 'رمل', description: '', is_active: true });
+  });
+
+  test('a new asset with blank amounts and purchase date sends none of them', async () => {
+    await render(<Assets />);
+    await click(container.querySelector('button.btn-primary'));
+    const inputs = [...container.querySelectorAll('.modal input.form-input:not([disabled])')];
+    await type(inputs[0], 'Crane'); await type(inputs[1], 'رافعة');
+    await save();
+    const body = posted();
+    expect(body).not.toHaveProperty('purchase_cost');
+    expect(body).not.toHaveProperty('hourly_rate');
+    expect(body).not.toHaveProperty('daily_rate');
+    expect(body).toMatchObject({ name_en: 'Crane', purchase_date: null, current_project_id: null });
+  });
+
+  test('an agent decision without a comment sends an empty string', async () => {
+    rows['/agent/requests'] = [{ id: 3, tool: 'x', requesting_user_id: 1, required_approver_role: 'owner' }];
+    await render(<AgentActivity />);
+    await click([...container.querySelectorAll('button')].find((button) => button.textContent.includes('agents.system.reject')));
+    expect(posted()).toEqual({ decision: 'reject', comment: '' });
+  });
+});
