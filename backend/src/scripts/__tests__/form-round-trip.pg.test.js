@@ -75,6 +75,14 @@ describePg('form round trips (real PostgreSQL)', () => {
     expect((await call('POST', '/maintenance', { ...body, interval_value: 2 })).status).toBe(201);
   });
 
+  test('optional maintenance values may be emptied on an existing reminder', async () => {
+    const asset = await row("INSERT INTO assets (code,name,name_en,asset_type,status) VALUES ($1,'c','c','equipment','active') RETURNING id", [`C${tag}`]);
+    const made = await call('POST', '/maintenance', { asset_id: asset.id, project_id: projectId, title: 'Grease', scheduled_date: '2027-03-10', next_due_date: '2027-04-10', estimated_cost: 50, description: 'x' });
+    const cleared = await call('PUT', `/maintenance/${made.body.data.id}`, { next_due_date: null, estimated_cost: null, estimated_hours: null, actual_cost: null, interval_value: null, description: '' });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data).toMatchObject({ next_due_date: null, estimated_cost: null, description: '' });
+  });
+
   test('a delegation covers its first and its last day', async () => {
     const other = await row("INSERT INTO users (name,email,password,role,is_active) VALUES ('Delegate',$1,'x','coo',true) RETURNING id", [`delegate-${tag}@test.invalid`]);
     await db.query("INSERT INTO delegations (delegate_from_user_id,delegate_user_id,module_scope,valid_from,valid_to,is_active) VALUES ($1,$2,'*','2027-03-10','2027-03-12',true)", [userId, other.id]);

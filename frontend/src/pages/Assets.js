@@ -263,8 +263,8 @@ function AssetModal({ readOnly, asset, locale, t, onClose, onSave }) {
     try {
       const url = isEdit ? `${API_URL}/assets/${asset.id}` : `${API_URL}/assets`;
       const method = isEdit ? 'PUT' : 'POST';
-      // Both routes refuse null amounts and an empty date: a blank amount is left out.
-      const amount = (value) => (value === '' ? undefined : Number(value));
+      // A blank amount is left out of a new asset; on an existing one it clears the stored amount.
+      const amount = (value) => (value === '' ? (isEdit ? null : undefined) : Number(value));
       // A new asset starts active; a state the update route does not know is left as it is.
       const { status, ...fields } = form;
       const payload = {

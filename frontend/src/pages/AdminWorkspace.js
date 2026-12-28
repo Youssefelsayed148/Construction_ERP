@@ -21,6 +21,8 @@ const field = (name, type = 'text', required = false, options) => ({ name, type,
 const lookup = (name, source, required = false) => ({ name, type: 'lookup', required, source });
 // The write routes refuse unknown fields: createOnly is rejected by the update route, editOnly by the create route.
 const createOnly = item => ({ ...item, createOnly: true });
+// Fields whose update route accepts an empty value, so emptying them on an edit is saved.
+const clearable = (names, fields) => fields.map(item => (names.includes(item.name) ? { ...item, clearable: true } : item));
 const editOnly = item => ({ ...item, editOnly: true });
 
 // `module` is the policy module the area's API is judged under. `roles` are the roles named for the area (either
@@ -30,7 +32,7 @@ export const ADMIN_AREAS = {
   organizations: {
     title: 'organizations', module: 'organizations', roles: ['owner', 'admin', 'owner_ceo', 'coo'],
     list: '/organizations', create: '/organizations', update: id => `/organizations/${id}`, deactivate: id => `/organizations/${id}/deactivate`, deactivateMethod: 'POST',
-    fields: [createOnly(field('code', 'text', true)), createOnly(field('org_type', 'select', true, ['client', 'supplier', 'subcontractor', 'consultant', 'other'])), field('name_en', 'text', true), field('name_ar', 'text', true), field('contact_person'), field('email', 'email'), field('phone'), field('city')],
+    fields: clearable(['contact_person', 'email', 'phone', 'city'], [createOnly(field('code', 'text', true)), createOnly(field('org_type', 'select', true, ['client', 'supplier', 'subcontractor', 'consultant', 'other'])), field('name_en', 'text', true), field('name_ar', 'text', true), field('contact_person'), field('email', 'email'), field('phone'), field('city')]),
     columns: ['code', 'name_en', 'org_type', 'status'],
   },
   users: {
@@ -57,7 +59,7 @@ export const ADMIN_AREAS = {
   variations: {
     title: 'variations', module: 'commercial', roles: ['owner', 'admin', 'project_manager', 'engineer'], manage: ['create', 'edit', 'approve'],
     list: params => `/commercial/variations/${encodeURIComponent(params.get('project_id') || '')}`, create: '/commercial/variations', update: id => `/commercial/variations/${id}`,
-    fields: [createOnly(lookup('project_id', 'project', true)), field('title', 'text', true), field('description', 'textarea'), field('cause', 'select', false, ['client_instruction', 'design_change', 'site_condition', 'regulatory', 'omission', 'contractor_request', 'force_majeure', 'other']), field('responsibility', 'select', false, ['client', 'contractor', 'third_party', 'shared']), field('time_impact_days', 'number'), editOnly(field('recommended_amount', 'number'))],
+    fields: clearable(['description', 'time_impact_days', 'recommended_amount'], [createOnly(lookup('project_id', 'project', true)), field('title', 'text', true), field('description', 'textarea'), field('cause', 'select', false, ['client_instruction', 'design_change', 'site_condition', 'regulatory', 'omission', 'contractor_request', 'force_majeure', 'other']), field('responsibility', 'select', false, ['client', 'contractor', 'third_party', 'shared']), field('time_impact_days', 'number'), editOnly(field('recommended_amount', 'number'))]),
     columns: ['variation_number', 'title', 'status', 'recommended_amount', 'created_at'], projectScoped: true,
   },
   sla: {
@@ -84,26 +86,26 @@ export const ADMIN_AREAS = {
   'materials-recipes': {
     title: 'materialsRecipes', module: 'materials', roles: ['owner', 'admin', 'storekeeper', 'purchasing_mgr', 'project_manager'], manage: ['create', 'edit'],
     list: '/materials/recipes', create: '/materials/recipes', update: id => `/materials/recipes/${id}`,
-    fields: [createOnly(lookup('project_id', 'project')), lookup('boq_item_id', 'boqItem'), field('activity_type', 'select', false, ['concrete_pour', 'blockwork', 'plastering', 'steel_fixing', 'formwork', 'finishing', 'earthworks', 'other']), field('code'), field('name', 'text', true), field('name_en'), field('name_ar'), field('output_description'), field('output_unit'), field('notes', 'textarea'), editOnly(field('is_active', 'checkbox')), field('lines', 'recipeLines')],
+    fields: clearable(['boq_item_id', 'activity_type', 'code', 'name_en', 'name_ar', 'output_description', 'output_unit', 'notes'], [createOnly(lookup('project_id', 'project')), lookup('boq_item_id', 'boqItem'), field('activity_type', 'select', false, ['concrete_pour', 'blockwork', 'plastering', 'steel_fixing', 'formwork', 'finishing', 'earthworks', 'other']), field('code'), field('name', 'text', true), field('name_en'), field('name_ar'), field('output_description'), field('output_unit'), field('notes', 'textarea'), editOnly(field('is_active', 'checkbox')), field('lines', 'recipeLines')]),
     columns: ['code', 'name', 'activity_type', 'output_unit', 'is_active'], projectScoped: true,
   },
   maintenance: {
     title: 'maintenance', module: 'maintenance', roles: ['owner', 'admin', 'project_manager', 'site_engineer'], manage: ['create', 'edit'],
     list: '/maintenance', create: '/maintenance', update: id => `/maintenance/${id}`,
-    fields: [createOnly(lookup('project_id', 'project', true)), createOnly(lookup('asset_id', 'asset', true)), field('title', 'text', true), field('description', 'textarea'), field('maintenance_type'), field('priority'), field('scheduled_date', 'date', true), field('next_due_date', 'date'), field('interval_value', 'number'), field('interval_unit'), field('estimated_hours', 'number'), field('estimated_cost', 'number'), field('assigned_tech'), editOnly(field('status', 'select', false, ['scheduled', 'in_progress', 'completed', 'overdue', 'cancelled'])), editOnly(field('actual_hours', 'number')), editOnly(field('actual_cost', 'number')), editOnly(field('completion_date', 'date')), editOnly(field('completion_notes', 'textarea'))],
+    fields: clearable(['description', 'maintenance_type', 'next_due_date', 'interval_value', 'interval_unit', 'estimated_hours', 'estimated_cost', 'assigned_tech', 'actual_hours', 'actual_cost', 'completion_date', 'completion_notes'], [createOnly(lookup('project_id', 'project', true)), createOnly(lookup('asset_id', 'asset', true)), field('title', 'text', true), field('description', 'textarea'), field('maintenance_type'), field('priority'), field('scheduled_date', 'date', true), field('next_due_date', 'date'), field('interval_value', 'number'), field('interval_unit'), field('estimated_hours', 'number'), field('estimated_cost', 'number'), field('assigned_tech'), editOnly(field('status', 'select', false, ['scheduled', 'in_progress', 'completed', 'overdue', 'cancelled'])), editOnly(field('actual_hours', 'number')), editOnly(field('actual_cost', 'number')), editOnly(field('completion_date', 'date')), editOnly(field('completion_notes', 'textarea'))]),
     columns: ['title', 'asset_name', 'status', 'scheduled_date', 'next_due_date'], projectScoped: true,
   },
   'cost-codes': {
     title: 'costCodes', module: 'costing', roles: ['owner', 'admin'],
     list: '/costing/codes', create: '/costing/codes', update: id => `/costing/codes/${id}`,
-    fields: [field('code', 'text', true), field('name', 'text', true), field('name_en'), field('name_ar'), lookup('parent_id', 'costCode'), field('level', 'number'), field('type', 'select', false, ['material', 'labour', 'equipment', 'subcontract', 'overhead', 'other'])],
+    fields: clearable(['name_en', 'name_ar', 'parent_id'], [field('code', 'text', true), field('name', 'text', true), field('name_en'), field('name_ar'), lookup('parent_id', 'costCode'), field('level', 'number'), field('type', 'select', false, ['material', 'labour', 'equipment', 'subcontract', 'overhead', 'other'])]),
     columns: ['code', 'name', 'type', 'level'],
   },
   'commercial-contracts': {
     title: 'commercialContracts', module: 'commercial', roles: ['owner', 'admin', 'project_manager', 'engineer'], manage: ['create', 'edit'],
     list: params => `/commercial/contracts/${encodeURIComponent(params.get('project_id') || '')}`,
     create: '/commercial/contracts', update: id => `/commercial/contracts/${id}`,
-    fields: [createOnly(lookup('project_id', 'project', true)), createOnly(lookup('client_id', 'client')), field('title', 'text'), createOnly(field('original_value', 'number', true)), field('retention_percent', 'number'), field('advance_percent', 'number'), field('advance_amount', 'number'), createOnly(field('contract_date', 'date')), createOnly(field('start_date', 'date')), field('end_date', 'date'), editOnly(field('status', 'select', false, ['active', 'closed', 'terminated'])), field('notes', 'textarea')],
+    fields: clearable(['title', 'advance_amount', 'end_date', 'notes'], [createOnly(lookup('project_id', 'project', true)), createOnly(lookup('client_id', 'client')), field('title', 'text'), createOnly(field('original_value', 'number', true)), field('retention_percent', 'number'), field('advance_percent', 'number'), field('advance_amount', 'number'), createOnly(field('contract_date', 'date')), createOnly(field('start_date', 'date')), field('end_date', 'date'), editOnly(field('status', 'select', false, ['active', 'closed', 'terminated'])), field('notes', 'textarea')]),
     columns: ['contract_number', 'title', 'original_value', 'retention_percent', 'status'], projectScoped: true,
   },
   'subcontractor-contracts': {
@@ -259,7 +261,10 @@ export default function AdminWorkspace() {
       if (['number', 'lookup'].includes(item.type) && payload[item.name] !== '') payload[item.name] = Number(payload[item.name]);
       if (item.type === 'checkbox') payload[item.name] = Boolean(payload[item.name]);
       if (payload[item.name] === '') {
-        if (item.required) payload[item.name] = null;
+        // Emptying a stored value clears it: '' for words, null for everything else.
+        const stored = editing?.[item.name];
+        if (item.clearable && stored !== undefined && stored !== null && stored !== '') payload[item.name] = ['text', 'textarea', 'email'].includes(item.type) ? '' : null;
+        else if (item.required) payload[item.name] = null;
         else delete payload[item.name];
       }
     });

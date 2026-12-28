@@ -68,10 +68,10 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
       title: Joi.string(), description: Joi.string().allow(''), priority: Joi.string(),
       maintenance_type: Joi.string().allow(''), interval_value: Joi.number().integer().allow(null),
       interval_unit: Joi.string().allow(''),
-      scheduled_date: Joi.date().iso(), next_due_date: Joi.date().iso(),
-      estimated_hours: Joi.number(), estimated_cost: Joi.number(),
+      scheduled_date: Joi.date().iso(), next_due_date: Joi.date().iso().allow(null),
+      estimated_hours: Joi.number().allow(null), estimated_cost: Joi.number().allow(null),
       assigned_tech: Joi.string().allow(''), status: Joi.string().valid('scheduled', 'in_progress', 'completed', 'cancelled'),
-      actual_hours: Joi.number(), actual_cost: Joi.number(),
+      actual_hours: Joi.number().allow(null), actual_cost: Joi.number().allow(null),
       completion_date: Joi.date().iso().allow(null), completion_notes: Joi.string().allow(''),
     }).min(1);
     const { error, value } = schema.validate(req.body);
