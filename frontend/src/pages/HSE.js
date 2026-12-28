@@ -1,6 +1,8 @@
 import { formatDate as sharedDate } from '../utils/formatters';
 import { translateEnum } from '../i18n/enums';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { ApiError, apiFetch, apiResponseJson } from '../services/apiClient';
+import { errorMessage } from '../utils/errorMessage';
+import TextEntryDialog from '../components/common/TextEntryDialog';
 // Phase 20 — HSE workspace: dashboard, permits, incidents, near misses,
 // JSA/risk assessments, inspections, inductions, toolbox talks, PPE,
 // equipment inspections, emergency drills. Every tab renders an explicit
@@ -20,7 +22,11 @@ const headers = () => {
 };
 
 const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
+  if (!r.ok) return r.json().then(e => {
+    // A typed server error keeps its code, so the caller can localize it or react to it.
+    if (e.error_code) throw new ApiError({ status: r.status, code: e.error_code, message: e.error, params: e.error_params });
+    throw new Error(e.error || 'Request failed');
+  });
   return apiResponseJson(r);
 });
 
@@ -129,6 +135,7 @@ function PermitsTab({ projectId, locale, t }) {
   const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/permits?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ permit_type: 'work', title: '', description: '', valid_from: '', valid_to: '', conditions: '' });
+  const [overrideTarget, setOverrideTarget] = useState(null);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -136,7 +143,9 @@ function PermitsTab({ projectId, locale, t }) {
       await fetchApi(`${API_URL}/hse/permits`, { method: 'POST', body: JSON.stringify({
         project_id: Number(projectId), permit_type: form.permit_type, title: form.title,
         description: form.description, conditions: form.conditions,
-        valid_from: form.valid_from || null, valid_to: form.valid_to || null,
+        valid_from: form.valid_from || null,
+        // The form has a date only: the permit is valid through the end of that day, not until its midnight.
+        valid_to: form.valid_to ? new Date(`${form.valid_to}T23:59:59`).toISOString() : null,
       }) });
       setShowModal(false); setForm({ permit_type: 'work', title: '', description: '', valid_from: '', valid_to: '', conditions: '' });
       reload();
@@ -147,7 +156,20 @@ function PermitsTab({ projectId, locale, t }) {
     try {
       await fetchApi(`${API_URL}/hse/permits/${permit.id}/${path}`, { method: 'POST', body: JSON.stringify(body) });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) {
+      // Own request, or both stages by one person: top management may continue with a written reason.
+      if (err.code === 'override_reason_required') { setOverrideTarget({ permit, path, body }); return; }
+      alert(errorMessage(err, t));
+    }
+  };
+
+  const submitOverride = async (comment) => {
+    const { permit, path, body } = overrideTarget;
+    try {
+      await fetchApi(`${API_URL}/hse/permits/${permit.id}/${path}`, { method: 'POST', body: JSON.stringify({ ...body, comment }) });
+    } catch (err) { throw new Error(errorMessage(err, t)); }
+    setOverrideTarget(null);
+    reload();
   };
 
   return (
@@ -223,6 +245,7 @@ function PermitsTab({ projectId, locale, t }) {
           </table>
         </div>
       )}
+      <TextEntryDialog open={Boolean(overrideTarget)} title={t('common.dialogs.overrideReasonTitle')} label={t('errors.override_reason_required')} multiline onSubmit={submitOverride} onCancel={() => setOverrideTarget(null)} />
       <LoadMore loadedCount={rows.length} totalCount={totalCount} loading={loadingMore} t={t} onLoadMore={loadMore} />
     </div>
   );

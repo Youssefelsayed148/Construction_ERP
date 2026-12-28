@@ -123,6 +123,14 @@ describe('permit to work', () => {
     expect(reopened.status).toBe('pending_approval');
   });
 
+  test('the status transition can neither approve, reject nor activate a permit under approval', async () => {
+    const permit = await hseEngine.createPermit(q, { project_id: 1, permit_type: 'work', title: 'Trenching' }, SITE);
+    await hseEngine.submitPermit(q, permit.id, SITE);
+    await expect(hseEngine.transitionPermit(q, permit.id, 'approved', ENGINEER)).rejects.toMatchObject({ status: 409, error_code: 'invalid_state' });
+    await hseEngine.permitStageDecision(q, permit.id, ENGINEER, 'approve');
+    await expect(hseEngine.transitionPermit(q, permit.id, 'active', ENGINEER)).rejects.toMatchObject({ status: 409, error_code: 'invalid_state' });
+  });
+
   test('active permits suspend, resume, and close; illegal jumps are refused', async () => {
     const permit = await hseEngine.createPermit(q, { project_id: 1, permit_type: 'work', title: 'Scaffold' }, SITE);
     await hseEngine.submitPermit(q, permit.id, SITE);
@@ -134,10 +142,11 @@ describe('permit to work', () => {
   });
 
   test('the expiry sweep expires permits past valid_to', async () => {
-    const permit = await hseEngine.createPermit(q, { project_id: 1, permit_type: 'work', title: 'Grinding', valid_to: new Date(Date.now() - 86400000).toISOString() }, SITE);
+    const permit = await hseEngine.createPermit(q, { project_id: 1, permit_type: 'work', title: 'Grinding' }, SITE);
     await hseEngine.submitPermit(q, permit.id, SITE);
     await hseEngine.permitStageDecision(q, permit.id, ENGINEER, 'approve');
     await hseEngine.permitStageDecision(q, permit.id, PM, 'approve');
+    await q('UPDATE permits SET valid_to = $1 WHERE id = $2', [new Date(Date.now() - 86400000).toISOString(), permit.id]);
     const n = await hseEngine.expireOverduePermits(q);
     expect(n).toBeGreaterThanOrEqual(1);
     const status = (await q('SELECT status FROM permits WHERE id = $1', [permit.id])).rows[0].status;

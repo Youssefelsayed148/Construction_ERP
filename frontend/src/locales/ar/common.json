@@ -138,6 +138,7 @@
     "approvalNotesLabel": "ملاحظات (اختياري)",
     "resolveNcrTitle": "إغلاق حالة عدم المطابقة",
     "resolveNcrLabel": "ملاحظات الحل",
+    "overrideReasonTitle": "تجاوز إداري",
     "submittalResponseTitle": "الرد على الاعتماد",
     "reasonNotesLabel": "السبب أو الملاحظات (اختياري)",
     "closeInstructionTitle": "إغلاق تعليمات المهندس",

@@ -18,7 +18,7 @@ const { query } = require('../config/database');
 const { queryPaginated } = require('../utils/pagination');
 const { authenticate, authorize } = require('../middleware/auth');
 const { auditedTransaction } = require('../utils/auditedTransaction');
-const { auditedMutation } = require('../utils/auditedMutation');
+const { auditedMutation, rowSnapshot } = require('../utils/auditedMutation');
 const hseEngine = require('../services/hseEngine');
 const { renderDocument } = require('../utils/procurementPdf');
 const { routeFail } = require('../utils/typedRoute');
@@ -315,11 +315,17 @@ router.post('/permits/:id/decision', authenticate, authorize(), async (req, res)
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
-    const permit = await auditedTransaction((q) => hseEngine.permitStageDecision(q, req.params.id, req.user, value.decision, { comment: value.comment }), (result) => ({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'update', module: 'hse', description: `${result.permit_number} — ${value.decision}`, entityId: result.id, entityType: 'permit' }));
-    res.json({ success: true, data: permit });
+    const out = await auditedMutation(req, { action: 'decision', module: 'hse', entityType: 'permit' }, async (q) => {
+      const before = await rowSnapshot(q, 'permits', req.params.id);
+      const permit = await hseEngine.permitStageDecision(q, req.params.id, req.user, value.decision, { comment: value.comment });
+      const reason = permit.decision.override ? ` (override of ${permit.decision.override}: ${value.comment.trim()})` : '';
+      return { data: permit, entityId: permit.id, projectId: permit.project_id, before, after: permit, oldStatus: before.status, newStatus: permit.status, description: `${permit.permit_number} — ${value.decision}${reason}` };
+    });
+    res.json({ success: true, data: out.data });
   } catch (error) { routeFail(res, error, 'hse.POST /permits/:id/decision', req); }
 });
 
+// Suspend / resume / close, and resubmission of a rejected permit. Approving, rejecting and activating go through /decision.
 router.post('/permits/:id/status', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
