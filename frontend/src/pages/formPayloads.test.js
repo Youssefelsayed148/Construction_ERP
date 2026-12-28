@@ -5,6 +5,7 @@ import Items from './Items';
 import Assets from './Assets';
 import AgentActivity from './AgentActivity';
 import ProjectDetail from './ProjectDetail';
+import QHSE from './QHSE';
 
 // Create/edit bodies must match the route schemas, which refuse empty strings and nulls for unset fields.
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ t: (key) => key, locale: 'en' }) }));
@@ -70,5 +71,15 @@ describe('form payloads', () => {
     await save();
     const body = JSON.parse(global.fetch.mock.calls.find(([, o]) => o?.method === 'PUT')[1].body);
     expect(body).toMatchObject({ start_date: null, expected_completion: null, client_id: null, project_manager_id: null });
+  });
+
+  test('a quality test with a cleared date omits the date', async () => {
+    await render(<QHSE />);
+    await click([...container.querySelectorAll('button')].find((button) => button.textContent.includes('qhse.system.logTest')));
+    await type(container.querySelector('.modal input.form-input'), 'Slump');
+    await type(container.querySelector('.modal input[type="date"]'), '');
+    await save();
+    expect(posted()).not.toHaveProperty('test_date');
+    expect(posted()).toMatchObject({ test_type: 'Slump', result: 'pending' });
   });
 });

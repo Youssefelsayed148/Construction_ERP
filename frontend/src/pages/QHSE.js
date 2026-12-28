@@ -251,7 +251,7 @@ function TestModal({ projectId, locale, t, onClose, onSave }) {
     setSaving(true); setError('');
     try {
       const res = await fetchApi(`${API_URL}/qhse/quality-tests`, {
-        method: 'POST', body: JSON.stringify({ ...form, project_id: Number(projectId) }),
+        method: 'POST', body: JSON.stringify({ ...form, test_date: form.test_date || undefined, project_id: Number(projectId) }),
       });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
@@ -591,7 +591,7 @@ function InspectionModal({ projectId, locale, t, onClose, onSave }) {
     e.preventDefault();
     setSaving(true); setError('');
     try {
-      const body = { ...form, project_id: Number(projectId), checklist_items: checklist };
+      const body = { ...form, inspection_date: form.inspection_date || undefined, project_id: Number(projectId), checklist_items: checklist };
       const res = await fetchApi(`${API_URL}/qhse/inspections`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
@@ -762,7 +762,7 @@ function IncidentModal({ projectId, locale, t, onClose, onSave }) {
     setSaving(true); setError('');
     try {
       const res = await fetchApi(`${API_URL}/qhse/incidents`, {
-        method: 'POST', body: JSON.stringify({ ...form, project_id: Number(projectId) }),
+        method: 'POST', body: JSON.stringify({ ...form, incident_date: form.incident_date || undefined, project_id: Number(projectId) }),
       });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
