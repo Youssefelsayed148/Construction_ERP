@@ -3276,6 +3276,6 @@ Checks on the merged code (private throwaway PostgreSQL 17, no Docker):
 | Real-database suites, all 131 files | 131 passed, 0 failed |
 | Backend mock suite / frontend suite | 1421/1421 and 656/656 |
 | `lint:guards`, `i18n:check`, `i18n:parity`, `lint:api`, production build | all pass |
-| `npm audit --omit=dev` | backend 0; frontend still fails, every direct finding comes from the build tool `react-scripts` |
+| `npm audit --omit=dev` | backend 0; frontend 0 after `react-scripts` (build tool, not shipped) moved to devDependencies, same versions |
 | Browser walk, 48 roles, every tab | no crash, no broken number |
 | Upgrade rehearsal from 69dccde (live version) with staging data | preflight 0 problems; 7 applied, 152 already there, second run 0; row counts unchanged; `smoke:staging` passes |
