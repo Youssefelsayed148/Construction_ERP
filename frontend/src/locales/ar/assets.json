@@ -27,7 +27,9 @@
     "purchaseCost": "تكلفة الشراء",
     "location": "الموقع",
     "inYardUnassigned": "في المخزن (غير مخصصة)",
-    "operatorRequired": "تحتاج مشغل"
+    "operatorRequired": "تحتاج مشغل",
+    "repair": "تحت الإصلاح",
+    "outOfService": "خارج الخدمة"
   },
   "inactiveProject": "مشروع غير نشط"
 }

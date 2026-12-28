@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../i18n/LocaleContext';
 import Deliveries from './Deliveries';
 
@@ -12,10 +13,10 @@ const RECEIVING = { purchase_orders: [ORDER], warehouses: [{ id: 2, name: 'Site 
 const reply = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 
 describe('Deliveries', () => {
-  let container; let root; let previousFetch; let routes;
+  let container; let root; let previousFetch; let routes; let path;
   const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   const render = async (locale = 'en') => {
-    await act(async () => root.render(<LocaleProvider initialLocale={locale}><Deliveries /></LocaleProvider>));
+    await act(async () => root.render(<MemoryRouter initialEntries={[path]}><LocaleProvider initialLocale={locale}><Deliveries /></LocaleProvider></MemoryRouter>));
     await flush();
   };
   const change = (element, value) => act(async () => {
@@ -28,7 +29,7 @@ describe('Deliveries', () => {
   const fill = async () => { await change(container.querySelector('input[type="number"]'), '3'); await change(container.querySelector('form select'), '2'); };
 
   beforeEach(() => {
-    localStorage.clear(); previousFetch = window.fetch;
+    localStorage.clear(); previousFetch = window.fetch; path = '/deliveries';
     routes = {
       projects: async () => reply({ success: true, data: [{ id: 5, code: 'P5', name_en: 'Tower', name_ar: 'البرج' }, { id: 6, code: 'P6', name_en: 'Villa' }] }),
       receiving: async () => reply({ success: true, data: RECEIVING }, 200, { 'X-Total-Count': '1' }),
@@ -86,6 +87,31 @@ describe('Deliveries', () => {
     await render(); await choose('5'); await choose('6');
     await act(async () => slow()); await flush();
     expect(container.textContent).not.toContain('PO-9');
+  });
+
+  test('opens the project of the link, else the only one, else the one used last on this device', async () => {
+    path = '/deliveries?project=5';
+    await render(); await flush();
+    expect(container.querySelector('tr[data-item-id="1"]').textContent).toContain('DLV-1');
+    expect(localStorage.getItem('deliveriesProject')).toBe('5');
+    act(() => root.unmount()); root = createRoot(container); path = '/deliveries';
+    await render(); await flush();
+    expect(container.querySelector('select').value).toBe('5');
+    act(() => root.unmount()); root = createRoot(container); localStorage.clear();
+    routes.projects = async () => reply({ success: true, data: [{ id: 6, code: 'P6', name_en: 'Villa' }] });
+    await render(); await flush();
+    expect(container.querySelector('select').value).toBe('6');
+  });
+
+  test('the only warehouse is already chosen, and a disabled button says what is missing', async () => {
+    await render(); await choose();
+    expect(container.querySelector('form select').value).toBe('2');
+    expect(container.querySelector('.form-hint').textContent).toContain('enter at least one received quantity');
+    const input = container.querySelector('input[type="number"]');
+    expect(input.inputMode || input.getAttribute('inputmode')).toBe('decimal');
+    await change(input, '3');
+    expect(submitButton().disabled).toBe(false);
+    expect(container.querySelector('.form-hint')).toBeNull();
   });
 
   test('is Arabic in an Arabic session', async () => {

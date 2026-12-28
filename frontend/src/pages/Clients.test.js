@@ -48,10 +48,11 @@ describe('Clients screen', () => {
     expect(container.textContent).toContain('No clients found. Add your first client.');
   });
 
-  test('falls back to the empty state (not a crash) when the list request rejects', async () => {
+  test('says that the list failed to load, not that there are no clients, when the request rejects', async () => {
     global.fetch = jest.fn().mockRejectedValue(new Error('Database unavailable'));
     render(); await flush();
-    expect(container.textContent).toContain('No clients found. Add your first client.');
+    expect(container.querySelector('[role="alert"]').textContent).toContain('Cannot reach the server');
+    expect(container.textContent).not.toContain('No clients found');
     expect(container.querySelector('.spinner')).toBe(null); // loading cleared
   });
 

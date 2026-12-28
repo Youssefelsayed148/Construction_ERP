@@ -5,10 +5,11 @@ import { useLocale } from '../hooks/useLocale';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { errorMessage } from '../utils/errorMessage';
 import { useToast } from '../components/common/Toast';
-import { can } from '../utils/access';
+import { can, mayLoad } from '../utils/access';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
-import { Plus, Send, Edit, Trash2, DollarSign, Filter, X } from 'lucide-react';
+import { ErrorState } from '../components/common/States';
+import { Plus, Send, Edit, Eye, Trash2, DollarSign, Filter, X } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -37,6 +38,10 @@ const categories = ['materials', 'labor', 'equipment', 'fuel', 'maintenance', 't
 
 function Expenses() {
   const { t, locale } = useLocale();
+  const user = authService.getCurrentUser();
+  const mayCreate = mayLoad(user, 'expenses', 'create');
+  const mayEdit = mayLoad(user, 'expenses', 'edit');
+  const mayDelete = mayLoad(user, 'expenses', 'delete');
   const { showToast } = useToast();
   const maySubmit = can(authService.getCurrentUser(), 'approvals', 'create');
   const [sending, setSending] = useState(null);
@@ -52,6 +57,7 @@ function Expenses() {
   const expensesLength = useRef(0);
   expensesLength.current = expenses.length;
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -70,6 +76,7 @@ function Expenses() {
 
   const loadExpenses = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       if (selectedCategory) params.append('category', selectedCategory);
@@ -81,7 +88,7 @@ function Expenses() {
         setExpenses(current => append ? [...current, ...(res.data || [])] : (res.data || []));
         setTotalCount(res.totalCount ?? null);
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [selectedCategory, searchQuery]);
 
@@ -119,10 +126,10 @@ function Expenses() {
           <h1>{t('expenses.title')}</h1>
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('expenses.system.expenseLedger')}</p>
         </div>
-        <button className="btn btn-primary" onClick={() => { setEditingExpense(null); loadProjects(); setShowModal(true); }}>
+        {mayCreate && <button className="btn btn-primary" onClick={() => { setEditingExpense(null); loadProjects(); setShowModal(true); }}>
           <Plus size={16} />
           {t('expenses.system.addExpense')}
-        </button>
+        </button>}
       </div>
 
       <div className="level-line" />
@@ -146,7 +153,7 @@ function Expenses() {
       </div>
 
       {/* Category filter */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
+      <div className="filter-chips">
         <button
           className={`btn ${!selectedCategory ? 'btn-primary' : ''}`}
           style={{ padding: '6px 16px', fontSize: '13px' }}
@@ -168,28 +175,30 @@ function Expenses() {
 
       {/* Search */}
       <div style={{ marginBottom: '20px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'var(--color-surface)', padding: '10px 16px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-surface-raised)', maxWidth: '400px' }}>
+        <div className="search-box">
           <Filter size={16} style={{ color: 'var(--color-text-secondary)' }} />
           <input
             className="form-input"
-            style={{ background: 'transparent', border: 'none', padding: '0', flex: 1 }}
+            enterKeyHint="search"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder={t('expenses.system.searchExpenses')}
+            aria-label={t('expenses.system.searchExpenses')}
           />
           {searchQuery && (
-            <button onClick={() => setSearchQuery('')} style={{ background: 'none', border: 'none', color: 'var(--color-text-secondary)', cursor: 'pointer' }}>
+            <button type="button" className="search-clear" aria-label={t('navigation.mobile.clearSearch')} onClick={() => setSearchQuery('')}>
               <X size={16} />
             </button>
           )}
         </div>
       </div>
 
+      {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadExpenses()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
           <span className="spinner" />
         </div>
-      ) : expenses.length === 0 ? (
+      ) : expenses.length === 0 ? !loadError && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <DollarSign size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
@@ -198,32 +207,32 @@ function Expenses() {
         </div>
       ) : (
         <div className="table-container">
-          <table className="table">
+          <table className="table table-cards" role="table">
             <thead>
-              <tr>
-                <th>{t('common.category')}</th>
-                <th>{t('common.description')}</th>
-                <th>{t('expenses.system.amount')}</th>
-                <th>{t('expenses.system.date')}</th>
-                <th>{t('common.status')}</th>
-                <th>{t('expenses.system.project')}</th>
-                <th>{t('common.actions')}</th>
+              <tr role="row">
+                <th role="columnheader">{t('common.category')}</th>
+                <th role="columnheader">{t('common.description')}</th>
+                <th role="columnheader">{t('expenses.system.amount')}</th>
+                <th role="columnheader">{t('expenses.system.date')}</th>
+                <th role="columnheader">{t('common.status')}</th>
+                <th role="columnheader">{t('expenses.system.project')}</th>
+                <th role="columnheader">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody>
               {expenses.map(e => (
-                <tr key={e.id}>
-                  <td style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>
+                <tr role="row" key={e.id} data-item-id={e.id}>
+                  <td role="cell" data-label={t('common.category')} style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>
                     {categoryLabel(e.category)}
                   </td>
-                  <td>{e.description}</td>
-                  <td style={{ fontFamily: 'monospace', color: 'var(--color-danger)' }}>
+                  <td role="cell" className="cell-title">{e.description}</td>
+                  <td role="cell" data-label={t('expenses.system.amount')} style={{ fontFamily: 'monospace', color: 'var(--color-danger)' }}>
                     {formatCurrency(e.amount)}
                   </td>
-                  <td style={{ fontFamily: 'monospace', fontSize: '13px', color: 'var(--color-text-secondary)' }}>
+                  <td role="cell" data-label={t('expenses.system.date')} style={{ fontFamily: 'monospace', fontSize: '13px', color: 'var(--color-text-secondary)' }}>
                     {formatDate(e.date || e.created_at)}
                   </td>
-                  <td>
+                  <td role="cell" data-label={t('common.status')}>
                     <span className={`badge ${e.status === 'approved' ? 'badge-success' : e.status === 'rejected' ? 'badge-danger' : 'badge-warning'}`}>
                       {e.status === 'approved'
                         ? (t('expenses.system.approved'))
@@ -232,22 +241,22 @@ function Expenses() {
                           : (t('expenses.system.pending'))}
                     </span>
                   </td>
-                  <td style={{ fontFamily: 'monospace', fontSize: '13px', color: 'var(--color-accent)' }}>
+                  <td role="cell" data-label={t('expenses.system.project')} style={{ fontFamily: 'monospace', fontSize: '13px', color: 'var(--color-accent)' }}>
                     {e.project_id ? `${localizedName(e, locale, 'project_name')} (${e.project_code})` : '-'}
                   </td>
-                  <td>
+                  <td role="cell" className="cell-actions">
                     <div style={{ display: 'flex', gap: '6px' }}>
                       {maySubmit && (e.status || 'pending') === 'pending' && (
                         <button className="btn" style={{ padding: '6px 10px' }} disabled={sending === e.id} onClick={() => sendForApproval(e.id)} aria-label={t('common.actionsMenu.sendForApproval')} title={t('common.actionsMenu.sendForApproval')}>
                           <Send size={14} />
                         </button>
                       )}
-                      <button className="btn" style={{ padding: '6px 10px' }} onClick={() => { setEditingExpense(e); loadProjects(); setShowModal(true); }}>
-                        <Edit size={14} />
+                      <button className="btn" style={{ padding: '6px 10px' }} title={t(mayEdit ? 'common.edit' : 'common.view')} aria-label={t(mayEdit ? 'common.edit' : 'common.view')} onClick={() => { setEditingExpense(e); loadProjects(); setShowModal(true); }}>
+                        {mayEdit ? <Edit size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                       </button>
-                      <button className="btn btn-danger" style={{ padding: '6px 10px' }} onClick={() => handleDelete(e.id)}>
-                        <Trash2 size={14} />
-                      </button>
+                      {mayDelete && <button className="btn btn-danger" style={{ padding: '6px 10px' }} title={t('common.delete')} aria-label={t('common.delete')} onClick={() => handleDelete(e.id)}>
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>}
                     </div>
                   </td>
                 </tr>
@@ -259,6 +268,7 @@ function Expenses() {
 
       <LoadMore loadedCount={expenses.length} totalCount={totalCount} loading={loadingMore} t={t} onLoadMore={() => loadExpenses({ append: true })} />
       {showModal && <ExpenseModal
+        readOnly={Boolean(editingExpense) && !mayEdit}
         expense={editingExpense}
         locale={locale}
         t={t}
@@ -271,7 +281,7 @@ function Expenses() {
   );
 }
 
-function ExpenseModal({ expense, locale, t, projects, onClose, onSave }) {
+function ExpenseModal({ readOnly, expense, locale, t, projects, onClose, onSave }) {
   const isEdit = !!expense;
   const [form, setForm] = useState({
     category: expense?.category || 'materials',
@@ -311,38 +321,38 @@ function ExpenseModal({ expense, locale, t, projects, onClose, onSave }) {
               ? (t('expenses.system.editExpense'))
               : (t('expenses.system.addNewExpense'))}
           </h3>
-          <button className="modal-close" onClick={onClose}>&times;</button>
+          <button type="button" className="modal-close" aria-label={t('common.close')} onClick={onClose}>&times;</button>
         </div>
         <div className="modal-body">
-          <form onSubmit={handleSubmit}>
+          <form id="expense-form" onSubmit={handleSubmit}><fieldset className="plain-fieldset" disabled={readOnly}>
             <div className="modal-form" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div className="form-group">
-                <label className="form-label">{t('common.category')} *</label>
-                <select className="form-select" value={form.category} onChange={e => handleChange('category', e.target.value)}>
+                <label className="form-label" htmlFor="expense-category">{t('common.category')} *</label>
+                <select id="expense-category" className="form-select" value={form.category} onChange={e => handleChange('category', e.target.value)}>
                   {categories.map(c => <option key={c} value={c}>{CATEGORY_LABELS[locale]?.[c] || c}</option>)}
                 </select>
               </div>
 
               <div className="form-group">
-                <label className="form-label">{t('common.description')} *</label>
-                <input className="form-input" value={form.description} onChange={e => handleChange('description', e.target.value)} required />
+                <label className="form-label" htmlFor="expense-description">{t('common.description')} *</label>
+                <input id="expense-description" className="form-input" value={form.description} onChange={e => handleChange('description', e.target.value)} required />
               </div>
 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
-                  <label className="form-label">{t('expenses.system.amountEgp')} *</label>
-                  <input className="form-input" type="number" step="0.01" min="0" value={form.amount} onChange={e => handleChange('amount', e.target.value)} required />
+                  <label className="form-label" htmlFor="expense-amount">{t('expenses.system.amountEgp')} *</label>
+                  <input id="expense-amount" className="form-input" type="number" inputMode="decimal" step="0.01" min="0.01" value={form.amount} onChange={e => handleChange('amount', e.target.value)} required />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">{t('expenses.system.date')} *</label>
-                  <input className="form-input" type="date" value={form.date} onChange={e => handleChange('date', e.target.value)} required />
+                  <label className="form-label" htmlFor="expense-date">{t('expenses.system.date')} *</label>
+                  <input id="expense-date" className="form-input" type="date" value={form.date} onChange={e => handleChange('date', e.target.value)} required />
                 </div>
               </div>
 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
-                  <label className="form-label">{t('expenses.system.projectOptional')}</label>
-                  <select className="form-select" value={form.project_id} onChange={e => handleChange('project_id', e.target.value)}>
+                  <label className="form-label" htmlFor="expense-project-id">{t('expenses.system.projectOptional')}</label>
+                  <select id="expense-project-id" className="form-select" value={form.project_id} onChange={e => handleChange('project_id', e.target.value)}>
                     <option value="">-- {t('expenses.system.noProject')} --</option>
                     {projects.map(p => (
                       <option key={p.id} value={p.id}>{localizedName(p, locale)} ({p.code})</option>
@@ -350,25 +360,25 @@ function ExpenseModal({ expense, locale, t, projects, onClose, onSave }) {
                   </select>
                 </div>
                 <div className="form-group">
-                  <label className="form-label">{t('expenses.system.paidBy')}</label>
-                  <input className="form-input" value={form.paid_by} onChange={e => handleChange('paid_by', e.target.value)} />
+                  <label className="form-label" htmlFor="expense-paid-by">{t('expenses.system.paidBy')}</label>
+                  <input id="expense-paid-by" className="form-input" value={form.paid_by} onChange={e => handleChange('paid_by', e.target.value)} />
                 </div>
               </div>
 
               <div className="form-group">
-                <label className="form-label">{t('expenses.system.notes')}</label>
-                <textarea className="form-textarea" value={form.notes} onChange={e => handleChange('notes', e.target.value)} />
+                <label className="form-label" htmlFor="expense-notes">{t('expenses.system.notes')}</label>
+                <textarea id="expense-notes" className="form-textarea" value={form.notes} onChange={e => handleChange('notes', e.target.value)} />
               </div>
 
               {error && <div className="alert alert-danger">{error}</div>}
             </div>
-          </form>
+          </fieldset></form>
         </div>
         <div className="modal-footer">
-          <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
-          <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
+          <button className="btn" onClick={onClose}>{t(readOnly ? 'common.close' : 'common.cancel')}</button>
+          {!readOnly && <button type="submit" form="expense-form" className="btn btn-primary" disabled={saving}>
             {saving ? <span className="spinner" /> : t('common.save')}
-          </button>
+          </button>}
         </div>
       </div>
     </div>

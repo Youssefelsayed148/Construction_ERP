@@ -53,7 +53,8 @@
     "number": "Delivery",
     "order": "Order",
     "supplier": "Supplier",
-    "warehouseName": "Warehouse"
+    "warehouseName": "Warehouse",
+    "toRecord": "To record the delivery, enter at least one received quantity and choose the warehouse."
   },
   "reservations": {
     "title": "Stock reservations",
@@ -74,5 +75,17 @@
     "createdAt": "Created",
     "footnote": "A reservation reserves availability until it is released or expires.",
     "empty": "No stock reservations match this filter."
+  },
+  "stockDocuments": "Issue and return stock",
+  "units": {
+    "ton": "Ton",
+    "m3": "m³",
+    "m2": "m²",
+    "piece": "Piece",
+    "linear_m": "Linear meter",
+    "bag": "Bag",
+    "liter": "Liter",
+    "set": "Set",
+    "lot": "Lot"
   }
 }
