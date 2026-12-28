@@ -1,0 +1,2 @@
+# Run on Linux servers: keep LF line endings on every checkout.
+*.sh text eol=lf

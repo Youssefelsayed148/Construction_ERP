@@ -22,9 +22,10 @@ function assertSafeRehearsalTarget(env = process.env) {
 }
 
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { cwd: repoRoot, encoding: 'utf8', windowsHide: true, ...options });
+  const { okStatuses = [0], ...spawnOptions } = options;
+  const result = spawnSync(command, args, { cwd: repoRoot, encoding: 'utf8', windowsHide: true, ...spawnOptions });
   if (result.error) throw result.error;
-  if (result.status !== 0) {
+  if (!okStatuses.includes(result.status)) {
     const detail = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
     throw new Error(`${command} ${args[0] || ''} failed (exit ${result.status})${detail ? `: ${detail}` : ''}`);
   }
@@ -128,7 +129,8 @@ async function main(argv = process.argv.slice(2)) {
     if (/\b(failed|violations?: [1-9]\d*)\b/i.test(reconciliation)) throw new Error('Database reconciliation reported failures');
     console.log(reconciliation.trim());
     console.log('RECONCILE_OK');
-    run(process.execPath, ['src/scripts/data-cleaning-report.js', '--json'], { cwd: backendRoot, env: restoredEnv, stdio: 'inherit' });
+    // Exit 2 = old rows break a NOT VALID constraint: a data-cleaning task, not a failed backup or restore.
+    run(process.execPath, ['src/scripts/data-cleaning-report.js', '--json'], { cwd: backendRoot, env: restoredEnv, stdio: 'inherit', okStatuses: [0, 2] });
     console.log(`BACKUP_RESTORE_REHEARSAL_OK backup_dir=${backupDir}`);
   } finally {
     await pool.end();
@@ -142,4 +144,4 @@ if (require.main === module) main().catch((error) => {
   process.exitCode = 1;
 });
 
-module.exports = { assertSafeRehearsalTarget, summarizeDifferences, snapshot };
+module.exports = { assertSafeRehearsalTarget, summarizeDifferences, snapshot, run };
