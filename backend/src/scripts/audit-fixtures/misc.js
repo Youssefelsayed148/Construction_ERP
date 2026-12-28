@@ -29,6 +29,11 @@ module.exports = {
     const who = await ctx.actor('project_manager');
     return { params: { id: (await notification(ctx, who.userId)).id }, body: {}, actor: who };
   }),
+  ...group(['POST /api/notifications/read-all'], async ctx => {
+    const who = await ctx.actor('project_manager');
+    await notification(ctx, who.userId);
+    return { body: {}, actor: who };
+  }),
   ...group(['PUT /api/notifications/preferences'], async ctx => ({ body: { event_type: `r02.event.${ctx.n()}`, channel: 'in_app', enabled: false } })),
   ...group(['POST /api/v1/notifications/:id/read'], async ctx => {
     const who = await ctx.actor('project_manager');

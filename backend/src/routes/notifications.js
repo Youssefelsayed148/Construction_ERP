@@ -8,6 +8,7 @@ const { logActivity } = require('../utils/activity');
 const { auditedMutation } = require('../utils/auditedMutation');
 const Joi = require('joi');
 const { typedFail, routeFail } = require('../utils/typedRoute');
+const entityLinks = require('../services/entityLinks');
 const { NOTIFY_RULES, PATTERN_RULES } = require('../services/eventDispatcher');
 
 // GET /api/notifications/rules — read-only admin view of the code-defined
@@ -40,7 +41,8 @@ router.get('/', authenticate, authorize(), async (req, res) => {
       orderBy: [{ column: 'created_at', direction: 'DESC' }, { column: 'id', direction: 'DESC' }],
     });
     const count = await notificationService.unreadCount(req.user.id);
-    res.json({ success: true, data: page.rows, unread: count });
+    const data = await entityLinks.linkNotifications(query, page.rows, req.user.id);
+    res.json({ success: true, data, unread: count });
   } catch (e) {
     console.error('Error listing notifications:', e);
     return routeFail(res, e, 'NOTIFICATIONS', req);
@@ -59,6 +61,18 @@ router.post('/:id/read', authenticate, authorize(), async (req, res) => {
   } catch (e) {
     return routeFail(res, e, 'NOTIFICATIONS', req);
   }
+});
+
+// POST /api/notifications/read-all — every unread notification of the caller, nobody else's.
+router.post('/read-all', authenticate, authorize(), async (req, res) => {
+  try {
+    const out = await auditedMutation(req, { action: 'read_all', module: 'notifications', entityType: 'notification' }, async (q) => {
+      const data = await notificationService.markAllRead(req.user.id, { query: q });
+      if (!data.updated) return { data, skipAudit: true };
+      return { data, entityId: null, after: { status: 'read', updated: data.updated }, newStatus: 'read', description: `Marked ${data.updated} notification(s) read` };
+    });
+    res.json({ success: true, data: out.data });
+  } catch (e) { return routeFail(res, e, 'NOTIFICATIONS', req); }
 });
 
 // GET /api/notifications/deliveries — delivery status for the signed-in user.

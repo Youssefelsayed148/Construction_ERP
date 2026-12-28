@@ -31,7 +31,7 @@ describe('action overrides', () => {
   const MOUNT_FILES = {
     approvals: 'approvals', commercial: 'commercial', consultant: 'consultant', 'client-portal': 'client', docs: 'doccontrol', 'finance-ledger': 'financeLedger', handover: 'handover',
     procurement: 'procurement', projects: 'projects', qhse: 'qhse', subcontractors: 'subcontractors', 'work-orders': 'workorders', reports: 'reports',
-    invoices: 'invoices', quantities: 'quantities', items: 'items', payments: 'payments', suppliers: 'suppliers', inventory: 'inventory', materials: 'materials', notifications: 'notifications',
+    invoices: 'invoices', quantities: 'quantities', items: 'items', payments: 'payments', suppliers: 'suppliers', inventory: 'inventory', materials: 'materials', notifications: 'notifications', actions: 'actions',
   };
 
   test('every override matches a real route with that method', () => {
@@ -55,6 +55,11 @@ describe('action overrides', () => {
     // a user's own notification feed: mark-read / retry are edits, since no canonical role holds notifications.create
     expect(act('notifications', 'POST', '/:id/read')).toBe('edit');
     expect(act('notifications', 'POST', '/deliveries/:id/retry')).toBe('edit');
+    expect(act('notifications', 'POST', '/read-all')).toBe('edit');
+    expect(act('actions', 'POST', '/:id/acknowledge')).toBe('respond');
+    expect(act('actions', 'POST', '/:id/complete')).toBe('respond');
+    expect(act('actions', 'POST', '/:id/delegate')).toBe('create');
+    expect(act('actions', 'POST', '/')).toBe('create');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'approved' })).toBe('approve');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'rejected' })).toBe('reject');
     expect(act('consultant', 'POST', '/variations/:id/recommendation', null, { decision: 'approve' })).toBe('approve');

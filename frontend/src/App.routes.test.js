@@ -27,7 +27,8 @@ describe('route guard', () => {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
     }
   };
-  const calls = () => window.fetch.mock.calls.map(([url]) => String(url)).filter((url) => !url.includes('/auth/me'));
+  // The bell in the top bar reads the user's own notifications on every page.
+  const calls = () => window.fetch.mock.calls.map(([url]) => String(url)).filter((url) => !url.includes('/auth/me') && !url.includes('/notifications?'));
 
   beforeEach(() => {
     localStorage.clear(); me = null;

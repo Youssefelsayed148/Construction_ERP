@@ -200,6 +200,12 @@ const MODULE_OVERRIDES = Object.freeze({
   'workflow-templates': [
     [/.*/, 'approvals'],
   ],
+  // The search box of the top bar belongs to every signed-in internal user. notifications:view is the one grant all
+  // internal roles hold (viewer included) and no portal role does, so no new permission is needed; what each caller
+  // finds is decided per record type from that module's own view grant (services/globalSearch.js).
+  search: [
+    [/.*/, 'notifications'],
+  ],
 });
 
 // [mount module, METHOD, route path pattern, action | (req) => action]
@@ -217,6 +223,9 @@ const ACTION_OVERRIDES = Object.freeze([
   // A user's own notification feed: marking read / retrying a delivery is an edit of their own record, not a
   // 'create' (no canonical role holds notifications.create, so POST's default would 403 every one of them).
   ['notifications', 'POST', /^\/(?:deliveries\/)?:id\/(?:read|retry)$/, 'edit'],
+  ['notifications', 'POST', /^\/read-all$/, 'edit'],
+  // Answering a task handed to you is not raising one; actionService checks whose task it is.
+  ['actions', 'POST', /^\/:id\/(?:acknowledge|complete)$/, 'respond'],
   ['approvals', 'PUT', /^\/:id\/approve$/, 'approve'],
   // Phase 3.5: progress columns are derived; setting one by hand is a distinct permission, not 'edit'.
   ['projects', 'PUT', /^\/:id$/, (req) => (req.body && req.body.completion_percentage != null ? 'override_progress' : 'edit')],
