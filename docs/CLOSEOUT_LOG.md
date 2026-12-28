@@ -3223,6 +3223,26 @@ supplier invoices is an owner decision (below). `.env.docker.example` now lists 
 OPEN DECISION: who approves supplier invoices? Today procurement_manager / owner_ceo / coo / project_manager. Giving finance_manager the same
 `procurement.approve` would also let it approve PRs and POs (same action), so a finer split needs a code change, not just a grant.
 
+# 2026-11-02 - Live role testing and DEMO data (partial)
+
+- Harness `e2e/role-testing/` (API-only seeding as real roles; backup `test-run/pre-e2e-20261102-005336.dump`). Results: `TEST_REPORT.md`, `results.json`.
+- Seed 536 PASS / 23 FAIL / 28 FINDING; forbidden actions 105/105; value-visibility probes 180/180. Access matrix invalid (all 401) and UI pass not run - recorded NOT RUN, not claimed passed.
+- Fixes: wizard date + participant legacy ids; qaqc/hse/consultant engines accept canonical roles and throw typed errors; consultant routes accept canonical roles; migrations 0085 (quantities review/approve grants), 0086 (handover project_manager grants).
+- Gates (lint, backend suites, pg suites) were NOT run in this session; do not treat the fixes as gate-verified.
+
+# 2026-11-02 - Role testing follow-up: masking, SoD, gates
+
+- valueMasking (default-deny) in authorize(); quantities self-approval blocked; NCR/incident audit+events; PR-rejected notification; migration 0087; credential files gitignored.
+- Gates: lint:guards ok, i18n:parity ok, lint:api ok, i18n:check NOT RUN (typescript missing); backend mock 93/93 (1344 tests); real-PG 103/103 on a throwaway PG16 after fixing 3 fixtures (self-approval) and 1 expired hard-coded RFQ date.
+- Live: access matrix 1745 PASS/3 scope-adjusted, UI 38/38, forbidden 105/105, visibility baseline 9 leaks (pre-fix). Rebuild of the live backend was blocked, so the new code is NOT live. See TEST_REPORT.md.
+
+# 2026-11-02 - Owner decisions: masking scope, CEO/COO view, consultant_reviewer, participants endpoint
+- valueMasking now covers 14 mounts (HR salaries, payroll, finance-ledger, finance, payments, expenses, dashboard, project budgets added); frontend formatter hidden marker; dashboard empty state for unassigned accounts (EN/AR keys).
+- Migrations 0088 (accountant_ap flag, over-granted), 0089 (CEO/COO view; consultant_reviewer approve/reject), 0090 (revokes the 0088 grant: ONE row delete, flagged for review). 0087 locations/work-order create.
+- Consultant engine: canonical roles accepted and project assignment enforced for the whole consultant family.
+- POST /api/projects/:id/participants with legacy portal ids; real-PG suite added.
+- Gates: see TEST_REPORT.md (targeted suites re-run; full suites not re-run after the last changes; i18n:check and frontend page tests not runnable here).
+
 # 2026-12-28 - Hardening phases 0-8: final checks (Claude Code)
 
 Private throwaway PostgreSQL 17 on 127.0.0.1 (no Docker), one fresh migrated database per suite.
@@ -3240,3 +3260,22 @@ Private throwaway PostgreSQL 17 on 127.0.0.1 (no Docker), one fresh migrated dat
 | Launch rehearsal from 3f3ca62 with staging and pilot data | preflight 0 problems; 7 migrations applied, second run 0; row counts unchanged; reconcile ok; `smoke:staging` passes before and after; second first-owner refused; restored copy equal in every table |
 
 NOT RUN: Docker images, GitHub checks, PostgreSQL 16, real e-mail or WhatsApp sending, the preflight against the VPS data.
+
+# 2026-12-28 - Merge of the 9 server commits (69dccde) and the live role move (Claude Code)
+
+- The server commits are the version live today; its migrations 0085-0090 are applied there and stay as they are. The hardening migrations were renumbered 0091-0097 (they had never run outside throwaway databases).
+- Where both sides fixed the same thing, the hardening version was kept (no self-approval, written reason to step in). Kept from the server: value masking, typed consultant errors, NCR and incident alerts, project participants, no review of one's own measurement, dashboard empty state, proxy network alias.
+- Masking hid the figures of two roles that decide on them: the contracts manager (subcontracts, contracts, BOQ) and the AP accountant (invoices). Both are allowed by role now.
+- New `npm run roles:move` (preview, all rows or none, `--undo`), and the Users screen keeps project limits when a role changes.
+- GitHub: the runs on 3f3ca62 and 69dccde failed. Causes: browser tests looked for Chromium in another folder (install step fixed), `POST /api/projects/:id/participants` had no audit fixture (added), production dependency audits.
+
+Checks on the merged code (private throwaway PostgreSQL 17, no Docker):
+
+| Check | Result |
+|---|---|
+| Real-database suites, all 131 files | 131 passed, 0 failed |
+| Backend mock suite / frontend suite | 1421/1421 and 656/656 |
+| `lint:guards`, `i18n:check`, `i18n:parity`, `lint:api`, production build | all pass |
+| `npm audit --omit=dev` | backend 0; frontend still fails, every direct finding comes from the build tool `react-scripts` |
+| Browser walk, 48 roles, every tab | no crash, no broken number |
+| Upgrade rehearsal from 69dccde (live version) with staging data | preflight 0 problems; 7 applied, 152 already there, second run 0; row counts unchanged; `smoke:staging` passes |

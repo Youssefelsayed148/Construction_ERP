@@ -3,7 +3,7 @@
 // Read-only. One line per user for the owner to decide each person's new role: current role, suggested role,
 // permissions gained and lost, and a note. Nothing is changed (it runs in a READ ONLY transaction).
 //   npm run report:legacy-roles [-- --csv users.csv] [--json out.json] [--seats-csv seats.csv]
-// users.csv has an empty "decision" column and the full permission lists; it opens in Excel.
+// users.csv has empty "decision" and "projects" columns (npm run roles:move applies them) and the full permission lists; it opens in Excel.
 require('dotenv').config();
 const fs = require('fs');
 const { pool } = require('../config/database');
@@ -73,11 +73,11 @@ const byModule = (pairs) => {
 };
 
 function usersToCsv(rows) {
-  const head = ['user_id', 'name', 'is_active', 'current_role', 'suggested_role', 'decision', 'gained_count', 'lost_count',
+  const head = ['user_id', 'name', 'is_active', 'current_role', 'suggested_role', 'decision', 'projects', 'gained_count', 'lost_count',
     'permissions_gained', 'permissions_lost', 'note'];
   // A leading = + - @ would be run as a formula by a spreadsheet.
   const esc = (v) => `"${String(v ?? '').replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""')}"`;
-  const lines = rows.map((r) => [r.user_id, r.name, r.is_active, r.current_role, r.suggested_role, '', r.gained_count,
+  const lines = rows.map((r) => [r.user_id, r.name, r.is_active, r.current_role, r.suggested_role, '', '', r.gained_count,
     r.lost_count, r.gained.join(' '), r.lost.join(' '), r.note].map(esc).join(','));
   return `\uFEFF${[head.join(','), ...lines].join('\r\n')}\r\n`;    // BOM: Excel reads Arabic names correctly
 }

@@ -115,7 +115,7 @@ describePg('controlled document revisions (real PostgreSQL)', () => {
     expect((await versions(id))[1]).toMatchObject({ file_url: `/uploads/${v1}`, status: 'current', is_current: false });
   });
 
-  test('migration 0085 lists an upload that never took effect as pending, changes nothing else, and is repeatable', async () => {
+  test('migration 0091 lists an upload that never took effect as pending, changes nothing else, and is repeatable', async () => {
     const [v1, v2, single] = [file('a'), file('b'), file('c')];
     const id = await create(v1);
     await decide(id, 'approve');
@@ -124,7 +124,7 @@ describePg('controlled document revisions (real PostgreSQL)', () => {
     // What the old upload route left behind: still approved, v1 superseded, v2 current but not served.
     await db.query("UPDATE document_versions SET is_current = false, status = 'superseded', superseded_at = NOW() WHERE document_id = $1", [id]);
     await db.query("INSERT INTO document_versions (document_id, version_no, file_url, is_current, status) VALUES ($1, 2, $2, true, 'current')", [id, `/uploads/${v2}`]);
-    const sql = require('fs').readFileSync(require('path').join(__dirname, '../../migrations/0085_permit_step_and_approved_revision.sql'), 'utf8');
+    const sql = require('fs').readFileSync(require('path').join(__dirname, '../../migrations/0091_permit_step_and_approved_revision.sql'), 'utf8');
     await db.query(sql);
     await db.query(sql);
     expect(await listed(id)).toMatchObject({ status: 'approved', file_url: `/uploads/${v1}`, approved_version_no: 1, pending_version_no: 2 });

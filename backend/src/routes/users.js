@@ -9,7 +9,7 @@ const authLockout = require('../services/authLockout');
 const { logActivity } = require('../utils/activity');
 const { queryPaginated } = require('../utils/pagination');
 const { routeFail } = require('../utils/typedRoute');
-const { isExternalPortalRole } = require('../services/portalFamily');
+const { moveSeats } = require('../services/roleMove');
 const { OWNER_LEVEL_ROLES, isOwnerLevel, mayAdministerRole } = require('../services/accountAuthority');
 
 // GET /api/users - list all users (owner/admin)
@@ -97,7 +97,7 @@ async function accessChangeGuard(q, req, current, { newRole, deactivating }) {
 
 // PUT /api/users/:id
 // A role change is an access change: in one transaction it updates users.role, replaces the user's grants
-// for the old role (user_project_roles, company-wide and per-project) with the new role's, and bumps
+// for the old role with the new role's on the same projects (services/roleMove.js), and bumps
 // token_version so sessions issued under the old role stop working. Explicit grants of other roles are kept.
 // External roles (consultant, client, subcontractor, supplier) are project-bound: they get no company-wide row.
 router.put('/:id', authenticate, authorize('owner', 'admin'), async (req, res) => {
@@ -144,19 +144,7 @@ router.put('/:id', authenticate, authorize('owner', 'admin'), async (req, res) =
       );
 
       if (roleChanging) {
-        await q(
-          'DELETE FROM user_project_roles WHERE user_id = $1 AND role_id IN (SELECT id FROM roles WHERE key = $2)',
-          [id, current.role]
-        );
-        if (!isExternalPortalRole(value.role)) {
-          await q(
-            `INSERT INTO user_project_roles (user_id, project_id, role_id, granted_by)
-             SELECT $1, NULL, r.id, $3 FROM roles r
-              WHERE r.key = $2
-                AND NOT EXISTS (SELECT 1 FROM user_project_roles x WHERE x.user_id = $1 AND x.project_id IS NULL AND x.role_id = r.id)`,
-            [id, value.role, req.user.id]
-          );
-        }
+        await moveSeats(q, { userId: id, from: [current.role], to: value.role, grantedBy: req.user.id });
         await policy.recordAuditEvent({
           entity: 'user', entityId: Number(id), action: 'role_change',
           before: { role: current.role }, after: { role: value.role }, userId: req.user.id,

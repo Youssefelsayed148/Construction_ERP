@@ -211,6 +211,7 @@ const ACTION_OVERRIDES = Object.freeze([
   // The RFI and submittal chains have internal steps too; consultantEngine decides which role takes which step.
   ['consultant', 'POST', /^\/(?:rfis\/:id\/(?:response|close)|submittals\/:id\/response)$/, 'respond'],
   ['consultant', 'GET', /^\/(?:rfis\/:id\/responses|submittals\/:id\/revisions)$/, 'respond'],
+  ['consultant', 'POST', /^\/observations\/:id\/comments$/, (req) => (req.user && req.user.role === 'consultant_reviewer' ? 'submit' : 'create')],
   ['client-portal', 'POST', /^\/variations\/:id\/response$/, (req) => req.body?.decision === 'reject' ? 'reject' : 'approve'],
   ['client-portal', 'POST', /^\/documents\/:id\/acknowledgement$/, 'approve'],
   // A user's own notification feed: marking read / retrying a delivery is an edit of their own record, not a
@@ -292,6 +293,8 @@ const ACTION_OVERRIDES = Object.freeze([
   ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
   ['reports', 'GET', /^\/export\//, 'export'],
   ['reports', 'GET', /^\/scheduled\/:id\/latest$/, 'view'],
+  // Reviewing (approving / rejecting) a measurement is not the same permission as recording one.
+  ['quantities', 'POST', /^\/measurements\/:id\/review$/, 'approve'],
 ]);
 
 function routePathOf(req) {

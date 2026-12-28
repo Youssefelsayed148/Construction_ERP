@@ -21,6 +21,7 @@ function Dashboard() {
   const [overview, setOverview] = useState(null);
   const [roleDash, setRoleDash] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [noAccess, setNoAccess] = useState(false);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -42,6 +43,8 @@ function Dashboard() {
         if (financeRes?.success) setFinanceSummary(financeRes.data);
         if (overviewRes?.success) setOverview(overviewRes.data);
         if (roleRes?.success) setRoleDash(roleRes.data);
+        // every dashboard call refused (no assignment): show an empty state, not zeroed cards
+        setNoAccess(![statsRes?.success, alertsRes?.success, financeRes?.success, overviewRes?.success, roleRes?.success].some(Boolean));
       })
       .finally(() => setLoading(false));
   }, []);
@@ -107,10 +110,10 @@ function Dashboard() {
     {
       to: '/invoices', module: 'finance', icon: DollarSign, label: t('dashboard.system.finance'),
       metrics: [
-        { label: t('dashboard.system.collected'), value: formatCurrency(mods.finance.revenue_collected) },
-        { label: t('dashboard.system.expenses'), value: formatCurrency(mods.finance.total_expenses) },
-        { label: t('dashboard.system.outstanding2'), value: formatCurrency(mods.finance.outstanding) },
-        { label: t('dashboard.system.overdueInv'), value: mods.finance.overdue_invoices, warn: mods.finance.overdue_invoices > 0 },
+        { label: t('dashboard.system.collected'), value: formatCurrency(mods.finance?.revenue_collected) },
+        { label: t('dashboard.system.expenses'), value: formatCurrency(mods.finance?.total_expenses) },
+        { label: t('dashboard.system.outstanding2'), value: formatCurrency(mods.finance?.outstanding) },
+        { label: t('dashboard.system.overdueInv'), value: mods.finance?.overdue_invoices, warn: mods.finance?.overdue_invoices > 0 },
       ],
     },
     {
@@ -125,8 +128,8 @@ function Dashboard() {
     {
       to: '/expenses', module: 'expenses', icon: DollarSign, label: t('common.nav.expenses'),
       metrics: [
-        { label: t('dashboard.system.thisMonth'), value: formatCurrency(mods.expenses.month_total) },
-        { label: t('dashboard.system.pending'), value: mods.expenses.pending, warn: mods.expenses.pending > 0 },
+        { label: t('dashboard.system.thisMonth'), value: formatCurrency(mods.expenses?.month_total) },
+        { label: t('dashboard.system.pending'), value: mods.expenses?.pending, warn: mods.expenses?.pending > 0 },
       ],
     },
     {
@@ -197,6 +200,11 @@ function Dashboard() {
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>
           <span className="spinner" />
+        </div>
+      ) : noAccess ? (
+        <div className="empty-state" role="status" style={{ textAlign: 'center', padding: '60px 16px' }}>
+          <h2>{t('dashboard.noAccessTitle')}</h2>
+          <p style={{ color: 'var(--color-text-secondary)' }}>{t('dashboard.noAccessBody')}</p>
         </div>
       ) : (
         <>

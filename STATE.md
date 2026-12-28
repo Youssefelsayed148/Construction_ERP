@@ -1,6 +1,6 @@
-# 2026-12-28 - Hardening: roles, approvals, notifications, tabs, finance, stock, launch (Claude Code) - CODE COMPLETE, NOT PUSHED, NOT DEPLOYED
+# 2026-12-28 - Hardening: roles, approvals, notifications, tabs, finance, stock, launch (Claude Code) - CODE COMPLETE, NOT DEPLOYED
 
-Branch `closeout/batch-a-to-6`, local commits only (origin is still at 3f3ca62; backup branch `backup/pre-hardening-2026-12-28`).
+Branch `closeout/batch-a-to-6`, merged with the 9 commits made on the server (69dccde, live today). Local backups: `backup/pre-hardening-2026-12-28`, `backup/pre-server-merge-2026-12-28`.
 Owner approved phases 0-8 on 2026-12-28. Role table and approval chains: `docs/ROLES_AND_APPROVALS.md`. Launch steps: `docs/LAUNCH_CHECKLIST.md`.
 
 ## Done
@@ -12,11 +12,11 @@ Owner approved phases 0-8 on 2026-12-28. Role table and approval chains: `docs/R
 - [x] Phase 6: broken screens repaired; decisions are taken in My Actions.
 - [x] Phase 7: invoice status, payment matching, supplier invoice checks, payroll order (draft, approved, paid, posted), stock controls, price-free Deliveries screen.
 - [x] Phase 8 (code and rehearsal): preflight, first owner, temporary passwords, backup and restore, rehearsal on throwaway databases.
-- [x] Migrations 0085-0091 (7, consecutive). 0086 must run before the new backend serves traffic (the `migrate` service already runs first).
+- [x] Migrations 0091-0097 (7; 0085-0090 came from the server and are applied there). 0092 must run before the new backend serves traffic (the `migrate` service already runs first).
 
 ## Not done
-- Not pushed, so GitHub checks have not run. Not deployed. Not run in Docker, nor on PostgreSQL 16 (production); all runs here used PostgreSQL 17.
-- Users are still on the old roles, which open almost everything including payroll. Moving them needs explicit authorization and a list of who gets which role.
+- Not deployed. Not run in Docker, nor on PostgreSQL 16 (production); all runs here used PostgreSQL 17.
+- Users on old roles still open almost everything including payroll. `npm run roles:move` moves them on the live system from the owner's sheet (preview, all-or-nothing, undo): `docs/LAUNCH_CHECKLIST.md` steps 16-21. It has not been run on the server.
 
 ## Decisions needed from the owner
 1. Approval limits in EGP per role.
@@ -36,7 +36,7 @@ Owner approved phases 0-8 on 2026-12-28. Role table and approval chains: `docs/R
 - Personal API tokens that use webhooks must be issued again with `webhooks:*`.
 
 ## Next
-Owner decisions above, then push (with approval) so the GitHub checks run, then follow `docs/LAUNCH_CHECKLIST.md`.
+Owner decisions above, then follow `docs/LAUNCH_CHECKLIST.md`.
 
 ## Last session
 2026-12-28, Claude Code. Stopped after the final checks and the launch rehearsal; exact commands and results are in `docs/CLOSEOUT_LOG.md`.
@@ -2323,3 +2323,17 @@ R2b.17 committed `5e4b086`; STATE updated after commit. Next: remaining CRUD, sc
 - Three requested API comparisons: A `INV-0006` plain invoice EGP 1,200 + receipt: `JE-00016` Dr/Cr 1,200; delta 0 before/after receipt. B `INV-0010` valuation/retention: defect above; delta +900 after receipt. C `INV-0008` draft valuation EGP 1,500 via transition endpoint: no JE while draft/approved (expected delta +1,500), `JE-00020` Dr/Cr 1,500 at issued, delta 0 after issue and receipt. Supplemental full payment-certificate control `INV-0007` posted gross 1,000 with net AR 900/retention 100 and delta 0; separate draft-receipt control `INV-0009` also omitted the invoice JE. Five invoices and five receipts total, including the two controls; no cleanup.
 - Approval limits: GET HTTP 200 / 35 enabled rows (full role/action matrix in `docs/CLOSEOUT_LOG.md`). Above EGP 1M for `issue_purchase_order`: `owner` and `admin`, both 1B EGP. Distinct owner account approved pending request #1 for PO-00012 / EGP 1.1M; decision HTTP 200, execution HTTP 200 and `executed`. This starts PO workflow 9; the PO remains draft pending that workflow. No approval-limit rows changed; no approval-gap defect.
 - Local scratch command results: `run-f-readonly.js` 0; corrected AR observer `run-f-ar-resume.js` 0; `run-f-ar-retention.js` 0; corrected overdue reproduction `run-f-ar-overdue.js` 0; approval execution/readbacks `run-f-approval.js`, `run-f-approval-readback.js`, `run-f-final-readback.js`, `run-f-inv5-audit.js` all 0. An initial observer SQL aggregation failed and was corrected; no product-code failure. No test suite, build, full closeout gate, or Docker test stage was run. No push, production/deployment action, pilot/clone contact, reset, or source-code change.
+
+## 2026-11-02 - Role testing stop point
+Done: DEMO seed (project 6), forbidden + visibility probes, fixes + migrations 0085/0086 (committed). Blocker: access-matrix run returned 401 for all calls (session/login), UI pass never ran; earlier session was stopped by process overload. Evidence: e2e/role-testing/out/access-results.json, TEST_REPORT.md. Next: run access.js and ui.js once, serially, with a login delay; run gates; decide open items.
+
+## 2026-11-02 - Stop point (role testing follow-up)
+Blocker: rebuilding/restarting the live backend container was denied by the production-deploy guard, so migration 0087 and the masking/SoD/notification code are not live. Evidence: TEST_REPORT.md, results.json. Next action: owner approves the backend rebuild, then re-run visibility.js and the failed seed steps; decide the open policy items.
+
+## 2026-11-02 - Stop point (owner decisions batch)
+Done: masking scope widened, CEO/COO view, consultant_reviewer review-only, participants endpoint, seeds re-run, leak probe 0 leaks, targeted checks 24/24. Live backend rebuilt (0087-0090 applied).
+Pending: (1) frontend image rebuild so the hidden-value pass and dashboard empty state go live; (2) full frontend + full PG suite on a machine with deps (i18n:check needs typescript; page tests need react-router-dom); (3) masking decision for procurement/inventory/assets/legal etc. (list in TEST_REPORT.md); (4) review migration 0090 (one-row delete); (5) push is left to the owner.
+
+## 2026-11-02 - Stop point (after the dashboard fix)
+Done: masking leaf-only fix deployed (backend recreated with alias `construction-erp-backend`), UI pass 38/38, contract test 40/40, targeted checks 24/24, leak probe 0 leaks.
+Pending (owner): (1) frontend build + recreate together (steps 3+4) so the committed nginx.conf (unique backend alias) replaces the runtime nginx patch; (2) masking decisions for procurement/inventory/assets/legal/clients/suppliers/organizations/approvals/reports; (3) full frontend + PG + mock suites on a machine with deps (i18n:check needs typescript); (4) review migration 0090 (one-row delete); (5) consultant/subcontractor/testing-lab pilot accounts have no organization link; (6) push of the last commits (the auto-mode guard blocked the token push).

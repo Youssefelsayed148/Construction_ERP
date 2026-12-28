@@ -8,6 +8,7 @@
     "migrate": "node src/scripts/run-all-migrations.js",
     "reconcile": "node src/scripts/reconcile-database.js",
     "report:access": "node src/scripts/access-snapshot.js",
+    "roles:move": "node src/scripts/move-user-roles.js",
     "report:legacy-roles": "node src/scripts/legacy-role-dry-run.js",
     "preflight": "node src/scripts/preflight.js",
     "admin:create": "node src/scripts/create-first-owner.js",

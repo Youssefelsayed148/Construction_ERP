@@ -52,8 +52,12 @@ The Traefik configuration is not part of this repository, so it could not be che
 | # | Who | Step | Command or action | Expected result |
 |---|-----|------|-------------------|-----------------|
 | 16 | Operator | Produce the role sheet (read only). | `dc exec -T backend npm run report:legacy-roles -- --csv /tmp/users.csv` then `dc cp backend:/tmp/users.csv ./users.csv` | One row per user. |
-| 17 | Owner | Write each person's new role in the `decision` column. Nothing changes by doing this; the role switch is a separate, not yet built step (`docs/LEGACY_ROLE_SWITCH.md`). | Spreadsheet. | Every active user has a decision. Keep the file private. |
-| 18 | Owner + Operator | Optional: turn on e-mail. | Set `NOTIFICATION_EMAIL_PROVIDER=smtp`, `NOTIFICATION_LIVE_SEND_ENABLED=true` and the `SMTP_*` values in `.env.docker`, then `dc up -d backend`. | A test notification arrives. To undo: set the second flag to `false` and run the same command. |
+| 17 | Owner | In the sheet, write each person's new role in `decision`. To limit someone to certain projects, write the project ids or codes in `projects`, separated by spaces. An empty decision leaves the person as they are. | Spreadsheet, saved as CSV. | Every active user has a decision. The file holds staff names: keep it private. |
+| 18 | Operator | Preview the move. `<owner id>` is the owner's `user_id` in the sheet. | `dc cp ./users.csv backend:/tmp/users.csv` then `dc exec -T backend npm run roles:move -- --file /tmp/users.csv --by <owner id>` | Every move is listed and "Nothing was changed". Read each WARNING: people still on an old role, people who will see every project, approval steps nobody holds. |
+| 19 | Owner + Operator | Back up, then move everyone at a quiet hour. All rows change or none does. | `sh backend/src/scripts/backup-daily.sh`, then the command of step 18 with `--apply` | "N users moved" and the undo command: write it down. People sign in again with the same password. |
+| 20 | Owner | Ask one person per role to sign in and open their usual screens. | `docs/ROLES_AND_APPROVALS.md` lists what each role sees. | If something is wrong, change that person in the Users screen, or run the undo command to put everyone back. |
+| 21 | Operator | Delete the sheet from the server and the container. | `rm users.csv` and `dc exec -T backend rm /tmp/users.csv` | Gone. |
+| 22 | Owner + Operator | Optional: turn on e-mail. | Set `NOTIFICATION_EMAIL_PROVIDER=smtp`, `NOTIFICATION_LIVE_SEND_ENABLED=true` and the `SMTP_*` values in `.env.docker`, then `dc up -d backend`. | A test notification arrives. To undo: set the second flag to `false` and run the same command. |
 
 ## Rollback
 

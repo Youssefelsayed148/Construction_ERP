@@ -176,5 +176,6 @@
   "approval_chain_required": "This record is approved through its approval steps. Send it for approval first.",
   "approval_record_not_open": "This record has already been decided.",
   "action_needs_decision": "Approve or reject this step instead of completing it.",
-  "payroll_finance_only": "Only finance can mark payroll as paid or post it."
+  "payroll_finance_only": "Only finance can mark payroll as paid or post it.",
+  "self_approval_forbidden": "You cannot approve or reject a measurement you recorded yourself."
 }
