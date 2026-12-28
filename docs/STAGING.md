@@ -192,7 +192,25 @@ never logged or printed by this app):
   live send, same fail-closed rule as `SMTP_HOST`.
 - `SMTP_FROM_NAME` — optional display name paired with `SMTP_FROM_ADDRESS`.
 
-This pilot/staging compose keeps `NOTIFICATION_LIVE_SEND_ENABLED: "false"`, so
-no SMTP env vars above need to be set here at all, and no notification email
-ever leaves this environment.
+`docker-compose.yml` passes all of these from the env file to the backend and defaults to e-mail off
+(`NOTIFICATION_EMAIL_PROVIDER=off`, `NOTIFICATION_LIVE_SEND_ENABLED=false`, empty `SMTP_*`), so the pilot sends
+nothing unless someone edits the env file. To enable e-mail on a real installation, set the two flags and the
+`SMTP_*` values in `.env.docker`, then recreate the backend (`up -d backend`). `docker-compose.demo.yml` keeps
+e-mail switched off and cannot be enabled from an env file.
+
+## Trusted proxies (`TRUST_PROXY`)
+
+`TRUST_PROXY` is the number of reverse proxies between the browser and the API. It decides which address is taken
+as the client address, used by the sign-in rate limit and the audit trail. Compose defaults to `1`.
+
+| Setup | Value |
+|---|---|
+| Browser -> bundled nginx -> API (local pilot) | `1` |
+| Browser -> Traefik -> bundled nginx -> API (the pilot VPS) | `2` |
+| A further proxy or CDN in front of Traefik, with Traefik configured to trust its forwarded headers | `3` |
+
+Too low: every user appears to come from the proxy, so all users share one sign-in limit
+(`AUTH_RATE_LIMIT_PER_15_MIN`). Too high: a client can send a forged `X-Forwarded-For` and choose the address
+the limit sees. After changing it, recreate the backend, make a change in the application from two different networks and check that
+`audit_events.ip_address` shows their public addresses.
 

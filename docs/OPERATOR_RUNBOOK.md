@@ -49,6 +49,20 @@ The Compose stack is three services (`docker-compose.yml`): `db` (Postgres 16, p
 `127.0.0.1:${DB_PORT:-55440}`), `migrate` (runs `npm run migrate` once and exits), and `backend` + `frontend`
 (frontend published on `127.0.0.1:8090`, proxying `/api` to the backend).
 
+### First owner account (new installation)
+
+A Compose installation starts with no users. After the stack is healthy, create the first owner once:
+
+```bash
+docker compose --env-file .env.docker exec backend npm run admin:create
+```
+
+It asks for name, e-mail and password (at least 12 characters, typed twice, not shown). There is no default
+password. For a run without a terminal, set `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the shell and pass
+them through with `exec -T -e ADMIN_NAME -e ADMIN_EMAIL -e ADMIN_PASSWORD`; never write them into an env file.
+The command refuses when an active owner already exists and never changes an existing account. The creation is
+recorded in `audit_events` (`first_owner_created`).
+
 ## 2. Environment variables (names only — no values)
 
 Grouped by concern; derived from `backend/src/config/`, `.env.example`, `docker-compose.yml`, and every
@@ -152,11 +166,63 @@ Before upgrading a real database, `docs/MIGRATIONS.md`'s own procedure is:
 
 ## 4. Backup / restore
 
-Mechanism: `pg_dump -Fc` / `pg_restore`, exactly as in section 3 above and as automated by
-`npm --prefix backend run backup:rehearse`. Operational framing (schedule, retention, off-host copy
-location): **not yet decided — operator to define.** `docs/STAGING.md`'s own rehearsal section only says
-"retain or remove the printed temp backup bundle according to the local pilot's data-retention needs," which
-is not a schedule. No cron/retention policy for backups exists anywhere in this repo.
+Two shell scripts for the Docker Compose installation, run on the server from the project folder:
+
+| Script | What it does |
+|---|---|
+| `backend/src/scripts/backup-daily.sh` | `pg_dump -Fc` of the database plus a `tar.gz` of the uploads volume, checks both can be read, writes checksums. |
+| `backend/src/scripts/backup-restore.sh <folder> --replace-data` | Verifies checksums, stops the backend, keeps the current database as `<db>_before_<time>`, restores the dump, copies the files back. Leaves the application stopped. |
+
+Status: the script logic was run against a throwaway PostgreSQL 17 with a stand-in for the `docker` command
+(backup, restore, failed restore, damaged backup). It has **not** been run against real containers or the server.
+
+### Daily backup
+
+```bash
+sh backend/src/scripts/backup-daily.sh          # ends with BACKUP_OK <folder>
+```
+
+Schedule it with cron (`crontab -e`), for example at 01:30 every night, keeping 30 days:
+
+```cron
+30 1 * * * cd /path/to/Construction_ERP && KEEP_DAYS=30 sh backend/src/scripts/backup-daily.sh >>"$HOME/erp-backup.log" 2>&1
+```
+
+Settings: `ENV_FILE` (default `.env.docker`), `BACKUP_DIR` (default `$HOME/erp-backups`), `KEEP_DAYS` (empty
+keeps everything). If the installation uses its own Compose project name or override file, set
+`COMPOSE_PROJECT_NAME` / `COMPOSE_FILE` in the same line, or the script will not find the running containers.
+
+Still the owner's job: copy the backup folders to a second machine or storage (a copy on the same server does not
+survive losing the server), and keep a copy of `.env.docker` somewhere safe and separate. Without its
+`WEBHOOK_ENCRYPTION_KEY` the stored webhook secrets cannot be read after a restore.
+
+### Restore
+
+```bash
+sh backend/src/scripts/backup-restore.sh "$HOME/erp-backups/<UTC time>" --replace-data   # ends with RESTORE_OK
+docker compose --env-file .env.docker up -d
+curl -fsS http://127.0.0.1:8090/api/health
+```
+
+Everything entered after the backup is not in the restored database; it is still in `<db>_before_<time>`. Remove
+that database only after the restored system is confirmed. If the restore fails, the script puts the previous
+database back and keeps the partial one as `<db>_failed_<time>`.
+
+### Roll back an upgrade
+
+Migrations only go forward, so going back means the previous program version **and** the backup taken before the
+upgrade. Note the running commit (`git rev-parse HEAD`) and take a backup before every upgrade. To go back:
+
+1. Restore that backup with the command above (do this first: older versions do not have the script).
+2. `git checkout <previous commit>`
+3. `docker compose --env-file .env.docker up -d --build`
+4. Check `/api/health`, sign in, open a recent project and an uploaded file.
+
+### Local pilot rehearsal
+
+`npm --prefix backend run backup:rehearse` restores a dump of the local staging pilot into a temporary database
+and compares row counts and sequences (`docs/STAGING.md` "Backup and restore rehearsal"). It is guarded to
+`APP_ENV=staging`, a staging/test database name and a loopback host, so it does not run against production.
 
 ## 5. Health checks
 
