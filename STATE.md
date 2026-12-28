@@ -1,5 +1,13 @@
 # 2026-12-28 - Daily-work UI: My Work, menu, phone layout, screen health (Claude Code) - STOPPED PART-WAY, PUSHED, NOT DEPLOYED
 
+## Continuation session (cloud), progress
+- [x] 1. Failing tests settled. The two Playwright specs were stale: commit aa7d2f0 turned project tabs into links and made `/site` open on "Today". Specs now follow the links (4/4 pass, desktop and mobile). Real bug from the same change fixed: the dashboard "no site report" alert now opens `/site?tab=reports`. `api-connections`: failure reproduced on 8e5b152 (16 calls not worked out); fixed by 54649e4, passes now, no change needed.
+- [ ] 2. Related tests of the merged project pages
+- [ ] 3. ui/forms review, merge, findings triage
+- [ ] 4. Accountants' project list
+- [ ] 5. Screens by role, EN/AR, desktop/phone
+- [ ] 6. Documents and final report
+
 ## START HERE to continue (locally or in a remote session)
 1. Check out `feature/daily-work-ui` from GitHub; everything below is on it. No pull request is open. The unfinished form work is on `ui/forms` (17 files plus the live form runner in `frontend/e2e/`), not merged.
 2. Read this section and `docs/FORM_CHECK_FINDINGS.md`, then ask the owner which item under "Next" to start. The owner set all of them aside for later.

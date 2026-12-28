@@ -273,7 +273,7 @@ function Dashboard() {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {(alerts.stale_site_reports || []).map((p) => (
-                  <Link key={`sr-${p.id}`} to={`/projects/${p.id}/site`} style={{ textDecoration: 'none' }}>
+                  <Link key={`sr-${p.id}`} to={`/projects/${p.id}/site?tab=reports`} style={{ textDecoration: 'none' }}>
                     <div style={rowStyle}>
                       <CalendarDays size={14} style={{ color: 'var(--color-warning)', flexShrink: 0 }} />
                       <span style={{ color: 'var(--color-text-primary)' }}>

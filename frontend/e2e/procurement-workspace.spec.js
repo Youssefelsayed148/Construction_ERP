@@ -41,7 +41,8 @@ test('project procurement creates and submits a purchase request', async ({ page
   });
 
   await page.goto('/projects/1/operations');
-  await page.getByRole('tab', { name: 'Procurement' }).click();
+  // Project sections are links; Procurement is the first section of the Commercial page.
+  await page.getByRole('link', { name: 'Procurement', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'New purchase request' })).toBeVisible();
   await page.locator('#pr-title').fill('Cement for foundation');
   await page.locator('#pr-description').fill('Supply cement for the first foundation pour');
@@ -63,5 +64,5 @@ test('project procurement creates and submits a purchase request', async ({ page
   await expect(page.getByRole('cell', { name: 'submitted' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Submit' })).toHaveCount(0);
   expect(requestSubmitted).toBe(true);
-  expect(page.url()).toMatch(/\/projects\/1\/operations$/);
+  expect(page.url()).toMatch(/\/projects\/1\/operations\?tab=procurement$/);
 });

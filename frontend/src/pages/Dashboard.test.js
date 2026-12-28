@@ -70,6 +70,13 @@ describe('dashboard that could not be loaded completely', () => {
     expect(container.querySelector('[aria-labelledby="projects-at-risk"] a').getAttribute('href')).toBe('/projects/5');
     expect(container.querySelector('[aria-labelledby="projects-at-risk"]').textContent).toContain('P-5 - برج');
   });
+  test('the missing site report alert opens the daily reports, not the day summary', async () => {
+    global.fetch = jest.fn(async (url) => new Response(JSON.stringify({ success: true, data: String(url).includes('alerts')
+      ? { stale_site_reports: [{ id: 5, name: 'Tower' }] } : {} }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await act(async () => root.render(<Dashboard />));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('a[href^="/projects/5/site"]').getAttribute('href')).toBe('/projects/5/site?tab=reports');
+  });
   test('a section the role may not see is not an error', async () => {
     await show(403);
     expect(container.querySelector('[role="alert"]')).toBeNull();
