@@ -330,6 +330,19 @@ function computeLifecycleStatus(invoice, totalPaid, now = new Date()) {
   return invoice.status;
 }
 
+// The same rule in SQL, so a list can be filtered by the status it shows. `alias` is the invoices table; `paidSql` its
+// live payments total. lifecycle-status-sql.pg.test.js holds the two to the same answer.
+function lifecycleStatusSql(alias, paidSql) {
+  const net = `(COALESCE(${alias}.net_amount, ${alias}.amount, 0) - COALESCE(${alias}.credited_amount, 0))`;
+  const list = (statuses) => [...statuses].map((status) => `'${status}'`).join(', ');
+  return `(CASE WHEN ${alias}.status NOT IN (${list(ISSUED_FAMILY_STATUSES)}) OR ${alias}.status IN ('credited', 'void', 'cancelled') THEN ${alias}.status
+    WHEN ${paidSql} >= ${net} AND ${net} > 0 THEN 'paid'
+    WHEN ${alias}.due_date < NOW() AND ${paidSql} < ${net} THEN 'overdue'
+    WHEN ${paidSql} > 0 THEN 'partially_paid'
+    WHEN ${alias}.status IN (${list(MONEY_SUB_STATUSES)}) THEN 'issued'
+    ELSE ${alias}.status END)`;
+}
+
 // ---------------------------------------------------------------------------
 // Allocations — the hard invariant layer
 // ---------------------------------------------------------------------------
@@ -816,6 +829,7 @@ module.exports = {
   transitionInvoice,
   assertNoLivePayments,
   computeLifecycleStatus,
+  lifecycleStatusSql,
   invoiceOutstanding,
   supplierInvoiceOutstanding,
   allocatePayment,

@@ -43,13 +43,11 @@ describe('Invoice edit payload', () => {
     expect([...row.querySelectorAll('[data-label]')].map((cell) => cell.dataset.label)).toContain('finance.system.remaining');
   });
 
-  test('/invoices?status=overdue lists what the API reports as overdue; another filter replaces it', async () => {
+  test('/invoices?status=overdue asks the API for the overdue invoices; another filter replaces it', async () => {
     path = '/invoices?status=overdue';
-    const rows = [{ id: 1, invoice_number: 'INV-1', amount: '10', status: 'sent' }, { id: 2, invoice_number: 'INV-2', amount: '10', status: 'overdue' }, { id: 3, invoice_number: 'INV-3', amount: '10', status: 'overdue' }];
-    global.fetch = jest.fn(async (url) => {
-      const offset = Number(new URL(String(url), 'http://x').searchParams.get('offset'));
-      return { ok: true, status: 200, headers: new Headers({ 'X-Total-Count': '3' }), json: async () => ({ success: true, data: /\/invoices\?/.test(String(url)) ? (offset ? rows.slice(2) : rows.slice(0, 2)) : [] }) };
-    });
+    const rows = [{ id: 2, invoice_number: 'INV-2', amount: '10', status: 'overdue' }, { id: 3, invoice_number: 'INV-3', amount: '10', status: 'overdue' }];
+    global.fetch = jest.fn(async (url) => ({ ok: true, status: 200, headers: new Headers({ 'X-Total-Count': '2' }),
+      json: async () => ({ success: true, data: /\/invoices\?/.test(String(url)) && String(url).includes('status=overdue') ? rows : [] }) }));
     await act(async () => { root.render(<MemoryRouter initialEntries={[path]}><Invoices /></MemoryRouter>); });
     await flush();
     expect([...container.querySelectorAll('tr[data-item-id]')].map((row) => row.dataset.itemId)).toEqual(['2', '3']);

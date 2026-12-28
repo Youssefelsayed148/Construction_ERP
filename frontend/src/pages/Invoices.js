@@ -21,12 +21,12 @@ const headers = () => {
 const fetchApi = (url, options) => apiBody(url, { headers: headers(), ...options });
 
 const STATUS_LABELS = {
-  en: { all: 'All', draft: 'Draft', sent: 'Sent', partially_paid: 'Partially Paid', paid: 'Paid', overdue: 'Overdue', void: 'Void' },
-  ar: { all: 'الكل', draft: 'مسودة', sent: 'مرسلة', partially_paid: 'مدفوعة جزئياً', paid: 'مدفوعة بالكامل', overdue: 'متأخرة', void: 'ملغاة' }
+  en: { all: 'All', draft: 'Draft', sent: 'Sent', partially_paid: 'Partially Paid', paid: 'Paid', overdue: 'Overdue', void: 'Void', issued: 'Sent', approved: 'Approved', credited: 'Credited' },
+  ar: { all: 'الكل', draft: 'مسودة', sent: 'مرسلة', partially_paid: 'مدفوعة جزئياً', paid: 'مدفوعة بالكامل', overdue: 'متأخرة', void: 'ملغاة', issued: 'مرسلة', approved: 'معتمدة', credited: 'مسوّاة بإشعار دائن' }
 };
 
 const STATUS_BADGE = {
-  draft: 'badge-info', sent: 'badge-warning', partially_paid: 'badge-warning', paid: 'badge-success', overdue: 'badge-danger', void: 'badge-danger'
+  draft: 'badge-info', sent: 'badge-warning', partially_paid: 'badge-warning', paid: 'badge-success', overdue: 'badge-danger', void: 'badge-danger', issued: 'badge-warning', approved: 'badge-info', credited: 'badge-info'
 };
 
 const PAYMENT_METHOD_LABELS = {
@@ -96,28 +96,13 @@ function Invoices() {
     if (append) setLoadingMore(true); else setLoading(true);
     setLoadError(null);
     try {
-      // "Overdue" is worked out from the due date when an invoice is read; the API's status filter only knows the stored
-      // status. So the overdue list reads every page and keeps the invoices the API reports as overdue.
-      const overdue = statusFilter === 'overdue';
-      const page = (offset) => {
-        const search = new URLSearchParams();
-        if (statusFilter && !overdue) search.append('status', statusFilter);
-        if (searchQuery) search.append('search', searchQuery);
-        search.append('limit', '200');
-        search.append('offset', String(offset));
-        return fetchApi(`${API_URL}/invoices?${search}`);
-      };
-      const res = await page(append ? invoicesLength.current : 0);
-      if (res.success && overdue) {
-        const all = [...(res.data || [])];
-        while (all.length < (res.totalCount ?? 0)) {
-          const more = (await page(all.length)).data || [];
-          if (!more.length) break;
-          all.push(...more);
-        }
-        setInvoices(all.filter((invoice) => invoice.status === 'overdue'));
-        setTotalCount(null);
-      } else if (res.success) {
+      const search = new URLSearchParams();
+      if (statusFilter) search.append('status', statusFilter);
+      if (searchQuery) search.append('search', searchQuery);
+      search.append('limit', '200');
+      search.append('offset', String(append ? invoicesLength.current : 0));
+      const res = await fetchApi(`${API_URL}/invoices?${search}`);
+      if (res.success) {
         setInvoices(current => append ? [...current, ...(res.data || [])] : (res.data || []));
         setTotalCount(res.totalCount ?? null);
       }

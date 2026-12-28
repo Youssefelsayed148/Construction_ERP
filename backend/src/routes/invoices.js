@@ -1,6 +1,6 @@
 const { authorizedProjectId, authorizeProjectPayload } = require('../services/authorizedProject');
 const express = require('express');
-const { createInvoiceRecord, writeAuditEvent, computeLifecycleStatus, transitionInvoice, assertNoLivePayments } = require('../services/financeEngine');
+const { createInvoiceRecord, writeAuditEvent, computeLifecycleStatus, lifecycleStatusSql, transitionInvoice, assertNoLivePayments } = require('../services/financeEngine');
 const { reasonFrom } = require('../utils/reason');
 const glPosting = require('../services/glPosting');
 const journal = require('../utils/journal');
@@ -22,13 +22,18 @@ function displayStatus(invoice, totalPaid) {
   return computeLifecycleStatus(invoice, totalPaid);
 }
 
+const PAID_SQL = 'COALESCE((SELECT SUM(pm.amount) FROM payments pm WHERE pm.invoice_id = i.id AND pm.voided_at IS NULL), 0)';
+// The status shown is worked out on reading, so the filter works it out too: a past-due invoice is found under "overdue"
+// although it is still stored as sent. "Sent" covers both names of an issued invoice.
+const SHOWN_STATUS_SQL = lifecycleStatusSql('i', PAID_SQL);
+
 router.get('/', authenticate, authorize(), async (req, res) => {
   try {
     const { project_id, client_id, status, search } = req.query;
     let conditions = []; let params = []; let idx = 1;
     if (project_id) { conditions.push(`i.project_id = $${idx++}`); params.push(parseInt(project_id)); }
     if (client_id) { conditions.push(`i.client_id = $${idx++}`); params.push(parseInt(client_id)); }
-    if (status && INVOICE_STATUSES.includes(status)) { conditions.push(`i.status = $${idx++}`); params.push(status); }
+    if (status && INVOICE_STATUSES.includes(status)) { conditions.push(`${SHOWN_STATUS_SQL} = ANY($${idx++})`); params.push(status === 'sent' ? ['sent', 'issued'] : [status]); }
     if (search) { conditions.push(`(i.invoice_number ILIKE $${idx} OR i.description ILIKE $${idx})`); params.push(`%${search}%`); idx++; }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
