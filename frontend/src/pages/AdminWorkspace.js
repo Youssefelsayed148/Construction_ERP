@@ -176,6 +176,7 @@ export default function AdminWorkspace() {
   const [slaDetails, setSlaDetails] = useState(null);
   const [voidTarget, setVoidTarget] = useState(null);
   const [voidReason, setVoidReason] = useState('');
+  const [actingDocument, setActingDocument] = useState(false);
   const [stepTemplate, setStepTemplate] = useState(null);
   const [stepEdits, setStepEdits] = useState({});
   const [projectId, setProjectId] = useState(() => new URLSearchParams(location.search).get('project_id') || '');
@@ -310,6 +311,7 @@ export default function AdminWorkspace() {
 
   const documentAction = async (row, action) => {
     const params = new URLSearchParams(location.search);
+    setActingDocument(true);
     try {
       await parseResponse(await request(apiUrl(config[action](row.id, params)), {
         method: 'POST', body: action === 'void' ? JSON.stringify({ reason: voidReason.trim() }) : '{}',
@@ -318,6 +320,7 @@ export default function AdminWorkspace() {
       setVoidTarget(null); setVoidReason('');
       refresh();
     } catch (error) { setLoadError(error); }
+    finally { setActingDocument(false); }
   };
 
   const showSla = async row => {
@@ -453,7 +456,7 @@ export default function AdminWorkspace() {
         {rows.map(row => <tr key={row.id}>{columns.map(key => <td key={key}>{row[key] == null ? '—' : ['status', 'role'].includes(key) ? translateEnum(t, key, row[key]) : typeof row[key] === 'object' ? JSON.stringify(row[key]) : String(row[key])}</td>)}<td className="admin-row-actions">
           {config.detail && <button type="button" className="btn btn-sm" onClick={() => showSla(row)}>{t('admin.actions.viewSla')}</button>}
           {config.update && !showingAlerts && <button type="button" className="btn btn-sm" onClick={() => editRow(row)}>{t('common.edit')}</button>}
-          {config.post && row.status === 'draft' && <button type="button" className="btn btn-sm" onClick={() => documentAction(row, 'post')}>{t('admin.actions.post')}</button>}
+          {config.post && row.status === 'draft' && <button type="button" className="btn btn-sm" disabled={actingDocument} onClick={() => documentAction(row, 'post')}>{t('admin.actions.post')}</button>}
           {config.void && row.status !== 'voided' && row.status !== 'posted' && <button type="button" className="btn btn-sm" onClick={() => setVoidTarget(row)}>{t('admin.actions.void')}</button>}
           {config.rotate && <button type="button" className="btn btn-sm" onClick={() => rotateSecret(row)}>{t('admin.actions.rotateSecret')}</button>}
           {config.deactivate && !showingAlerts && !(area === 'replenishment' && row.rule_key === 'replenishment_policy:default') && row.is_active !== false && row.status !== 'inactive' && !row.revoked_at && <button type="button" className="btn btn-sm" onClick={() => deactivate(row)}>{t('admin.actions.deactivate')}</button>}

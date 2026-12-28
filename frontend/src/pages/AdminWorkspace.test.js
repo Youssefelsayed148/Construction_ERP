@@ -361,4 +361,15 @@ describe('R5 administrative workspaces', () => {
     const put = window.fetch.mock.calls.find(([, options = {}]) => options.method === 'PUT');
     expect(JSON.parse(put[1].body)).toEqual({ lines: [{ material_id: 3, quantity: '5.000' }] });
   });
+
+  test('posting an inventory document cannot be clicked again while it runs', async () => {
+    window.fetch.mockImplementation((url, options = {}) => ((options.method || 'GET') === 'GET'
+      ? Promise.resolve(response(200, { success: true, data: [{ id: 41, status: 'draft' }] }))
+      : new Promise(() => {})));
+    ({ container, root } = mount('/admin/inventory-documents'));
+    await act(async () => Promise.resolve());
+    const post = [...container.querySelectorAll('button')].find(button => button.textContent === 'admin.actions.post');
+    await act(async () => post.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(post.disabled).toBe(true);
+  });
 });
