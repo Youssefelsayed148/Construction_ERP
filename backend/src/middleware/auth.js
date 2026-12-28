@@ -3,9 +3,11 @@ const policy = require('../services/policy');
 const tokens = require('../services/tokens');
 const projectReadScope = require('../services/projectReadScope');
 const { roleMatches } = require('../services/roles');
+const { portalFamily } = require('../services/portalFamily');
 const { databaseErrorDiagnostic } = require('../utils/databaseResilience');
 
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+// Portal path per family (services/portalFamily.js), so legacy and canonical external roles are confined alike.
 const EXTERNAL_PORTAL_PATHS = {
   consultant: '/api/consultant',
   client: '/api/client-portal',
@@ -14,8 +16,9 @@ const EXTERNAL_PORTAL_PATHS = {
 };
 
 function externalPortalAllowed(req) {
-  const prefix = EXTERNAL_PORTAL_PATHS[req.user?.role];
-  if (!prefix) return true;
+  const family = portalFamily(req.user?.role);
+  if (!family) return true;
+  const prefix = EXTERNAL_PORTAL_PATHS[family];
   const path = String(req.originalUrl || '').split('?')[0];
   if (path === prefix || path.startsWith(prefix + '/')) return true;
   return path === '/api/documents/upload' && req.method === 'POST';
@@ -59,6 +62,9 @@ function filterScopedPayload(value, allowedProjectIds) {
 // endpoint that issues the token (POST /api/users/preview/:role).
 const createPreviewToken = ({ user, role, scopedProjectIds = [] }) => tokens.signPreview({ user, role, scopedProjectIds });
 
+// An account on a temporary password (admin reset) can only choose its own, or sign out everywhere.
+const PASSWORD_CHANGE_PATHS = new Set(['/api/auth/change-password', '/api/auth/logout-all']);
+
 const authenticate = async (req, res, next) => {
   // v1 and MCP authenticate the bearer themselves (typed, scoped, revocation-checked) and then
   // run the internal handler chain. Only server code can set this flag; a request header cannot.
@@ -83,7 +89,7 @@ const authenticate = async (req, res, next) => {
     }
 
     const result = await query(
-      'SELECT id, email, name, role, department, is_active, token_version FROM users WHERE id = $1',
+      'SELECT id, email, name, role, department, is_active, token_version, must_change_password FROM users WHERE id = $1',
       [decoded.userId]
     );
     const user = result.rows[0];
@@ -98,6 +104,10 @@ const authenticate = async (req, res, next) => {
 
     if ((decoded.tv || 0) !== (user.token_version || 0)) {
       return res.status(401).json({ success: false, error: 'Session expired' });
+    }
+
+    if (user.must_change_password && !PASSWORD_CHANGE_PATHS.has(String(req.originalUrl || '').split('?')[0])) {
+      return res.status(403).json({ success: false, error: 'Choose your own password before continuing', error_code: 'password_change_required', error_params: {} });
     }
 
     req.user = {

@@ -22,6 +22,7 @@
 'use strict';
 
 const { query } = require('../config/database');
+const { PORTAL_FAMILY_BY_ROLE } = require('./portalFamily');
 
 // Legacy role lists preserved for the fallback path (see middleware/auth.js).
 const INTERNAL_ROLES = new Set([
@@ -39,7 +40,7 @@ const INTERNAL_ROLES = new Set([
   'site_supervisor',
 ]);
 
-const EXTERNAL_ROLES = new Set(['consultant', 'client', 'subcontractor', 'supplier']);
+const EXTERNAL_ROLES = new Set(Object.keys(PORTAL_FAMILY_BY_ROLE));
 
 const METHOD_ACTIONS = {
   GET: 'view',

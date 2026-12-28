@@ -40,6 +40,7 @@ import AgentActivity from './pages/AgentActivity';
 import ProjectOperations from './pages/ProjectOperations';
 import Settings from './pages/Settings';
 import AdminWorkspace from './pages/AdminWorkspace';
+import ChangePassword from './pages/ChangePassword';
 import { authService } from './services/api';
 import { useAuth } from './store/AuthContext';
 import './styles/index.css';
@@ -47,7 +48,10 @@ import './styles/portal.css';
 
 function ProtectedRoute({ children }) {
   const isAuthenticated = authService.isAuthenticated();
+  const { pathname } = useLocation();
   if (!isAuthenticated) return <Navigate to="/login" replace />;
+  // After an administrator's reset the API refuses everything until the user picks their own password.
+  if (authService.getCurrentUser()?.must_change_password && pathname !== '/account/password') return <Navigate to="/account/password" replace />;
   return children;
 }
 
@@ -134,6 +138,8 @@ function App() {
             <Route path="units" element={<UnitsSales />} />
           </Route>
           <Route path="settings" element={<Settings />} />
+          {/* Every role, portal users included: reached from the sidebar footer. */}
+          <Route path="account/password" element={<ChangePassword />} />
           <Route path="admin/:area" element={<AdminWorkspace />} />
           {/* Phase 27 — Agent Activity (owner/admin; backend enforces) */}
           <Route path="agent-activity" element={<AgentActivity />} />

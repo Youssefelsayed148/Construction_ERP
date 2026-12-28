@@ -263,7 +263,7 @@ async function provisionRoleAssignments(client, project, teamMembers, grantedBy)
       if (u.rows[0]) userId = u.rows[0].id;
     }
     if (userId == null) continue;
-    await teamService.assignTeamMember(q, { project_id: project.id, user_id: userId, role_key: roleKey, granted_by: grantedBy });
+    await teamService.assignTeamMember(q, { project_id: project.id, user_id: userId, role_key: roleKey, granted_by: grantedBy, new_project: true });
     seated++;
   }
   return seated;

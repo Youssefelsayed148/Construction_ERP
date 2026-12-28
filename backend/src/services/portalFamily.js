@@ -28,4 +28,15 @@ function portalFamily(role) {
 
 const isExternalPortalRole = (role) => portalFamily(role) !== null;
 
-module.exports = { PORTAL_FAMILY_BY_ROLE, portalFamily, isExternalPortalRole };
+// Who decides when a rule or workflow step names the family itself (its legacy key or organization type). The
+// read-only members are left out: client_reviewer and pmc_manager observe, testing_lab and the subcontractor's site
+// engineer report.
+const PORTAL_DECIDERS = Object.freeze({
+  client: ['client', 'client_executive'],
+  consultant: ['consultant', 'consultant_coordinator', 'consultant_reviewer'],
+  subcontractor: ['subcontractor', 'subcontractor_manager'],
+  supplier: ['supplier', 'supplier_sales'],
+});
+const portalDeciders = (family) => (Object.prototype.hasOwnProperty.call(PORTAL_DECIDERS, family) ? PORTAL_DECIDERS[family] : null);
+
+module.exports = { PORTAL_FAMILY_BY_ROLE, PORTAL_DECIDERS, portalFamily, isExternalPortalRole, portalDeciders };

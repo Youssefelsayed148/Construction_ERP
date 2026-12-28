@@ -27,6 +27,7 @@ const approvalActors = require('./approvalActors');
 const notificationService = require('./notificationService');
 const { TOP_ROLES } = require('./roles');
 const { fireEvent } = require('../utils/activity');
+const { portalDeciders } = require('./portalFamily');
 
 // Mirrors the legacy map (kept in one place: the migration seeds it into the
 // legacy template's step conditions; the engine reads it from there).
@@ -145,7 +146,7 @@ function allowedRolesFor(step, context) {
     return (conditions.module_roles && conditions.module_roles[context.module_name]) || [];
   }
   if (step.resolver_type === 'role') return [step.resolver_value].filter(Boolean);
-  if (step.resolver_type === 'organization_type') return [step.resolver_value].filter(Boolean);
+  if (step.resolver_type === 'organization_type') return portalDeciders(step.resolver_value) || [step.resolver_value].filter(Boolean);
   return [];
 }
 

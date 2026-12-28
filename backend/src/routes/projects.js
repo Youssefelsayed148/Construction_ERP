@@ -201,6 +201,8 @@ const wizardCreate = async (req, res) => {
     });
     res.status(201).json({ success: true, data: result.project, counts: result.counts, steps: result.steps });
   } catch (e) {
+    // A refused team seat is the caller's input, not a provisioning failure: keep its own status and code.
+    if (['team_role_privileged', 'team_self_assignment', 'team_role_account_mismatch'].includes(e.error_code)) return routeFail(res, e, 'PROJECTS', req);
     console.error('Wizard provisioning failed:', e);
     res.status(500).json({ success: false, error: `Provisioning failed, rolled back: ${e.message}`, error_code: 'project_provisioning_rolled_back', error_params: {} });
   }

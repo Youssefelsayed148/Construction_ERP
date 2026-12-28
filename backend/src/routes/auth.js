@@ -11,6 +11,7 @@ const passwords = require('../services/passwords');
 const authLockout = require('../services/authLockout');
 const { routeFail } = require('../utils/typedRoute');
 const { isExternalPortalRole } = require('../services/portalFamily');
+const { mayAdministerRole } = require('../services/accountAuthority');
 
 // POST /api/auth/register
 router.post('/register', authenticate, authorize('owner', 'admin'), async (req, res) => {
@@ -18,7 +19,7 @@ router.post('/register', authenticate, authorize('owner', 'admin'), async (req, 
     const schema = Joi.object({
       name: Joi.string().required(),
       email: Joi.string().email().required(),
-      password: Joi.string().min(12).required(),
+      password: Joi.string().min(passwords.MIN_LENGTH).required(),
       // Any key in `roles`; new accounts default to the least-privilege role, not a working role.
       role: Joi.string().pattern(/^[a-z][a-z0-9_]*$/).default('viewer'),
       department: Joi.string().optional(),
@@ -34,8 +35,8 @@ router.post('/register', authenticate, authorize('owner', 'admin'), async (req, 
     }
     const knownRole = await query('SELECT 1 FROM roles WHERE key = $1', [value.role]);
     if (knownRole.rows.length === 0) return res.status(400).json({ success: false, error: `Unknown role: ${value.role}` });
-    if (value.role === 'owner' && req.user.role !== 'owner') {
-      return res.status(403).json({ success: false, error: 'Only an owner can create an owner' });
+    if (!mayAdministerRole(req.user.role, value.role)) {
+      return res.status(403).json({ success: false, error: 'Only an owner or the CEO can create an owner, CEO, admin or COO account', error_code: 'user_owner_level_required', error_params: {} });
     }
 
     const hashedPassword = await passwords.hashPassword(value.password);
@@ -84,7 +85,7 @@ router.post('/login', async (req, res) => {
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
 
     const result = await query(
-      'SELECT id, name, email, password, role, department, module_permissions, is_active, token_version FROM users WHERE email = $1',
+      'SELECT id, name, email, password, role, department, module_permissions, is_active, token_version, must_change_password FROM users WHERE email = $1',
       [value.email]
     );
     const user = result.rows[0];
@@ -135,6 +136,7 @@ router.post('/login', async (req, res) => {
           module_permissions: user.module_permissions,
           policy_modules: policyModules,
           policy_permissions: policyPermissions,
+          must_change_password: Boolean(user.must_change_password),
         }
       }
     });
@@ -158,32 +160,41 @@ router.get('/me', authenticate, authorize(), async (req, res) => {
   });
 });
 
-// POST /api/auth/change-password
-router.post('/change-password', authenticate, authorize(), async (req, res) => {
+// POST /api/auth/change-password — self-service for every signed-in account, whatever its role (portal users too).
+// It changes only req.user.id and needs the current password; authenticate already refuses preview sessions.
+router.post('/change-password', authenticate, authorizeSelfSession(), async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword || newPassword.length < 12) {
-      return res.status(400).json({ success: false, error: 'Current password and new password (min 12 chars) required' });
+    const { currentPassword, newPassword } = req.body || {};
+    const refuse = (error_code, error, error_params = {}) => res.status(400).json({ success: false, error, error_code, error_params });
+    if (!currentPassword || !passwords.isAcceptable(newPassword)) {
+      return refuse('password_too_short', `Current password and new password (min ${passwords.MIN_LENGTH} chars) required`, { min: passwords.MIN_LENGTH });
     }
 
-    const result = await query('SELECT password FROM users WHERE id = $1', [req.user.id]);
-    const valid = await passwords.verifyPassword(currentPassword, result.rows[0].password);
-    if (!valid) return res.status(400).json({ success: false, error: 'Current password is incorrect' });
+    const account = (await query('SELECT password, must_change_password FROM users WHERE id = $1', [req.user.id])).rows[0];
+    const valid = await passwords.verifyPassword(currentPassword, account.password);
+    if (!valid) return refuse('password_current_incorrect', 'Current password is incorrect');
+    if (account.must_change_password && newPassword === currentPassword) {
+      return refuse('password_unchanged', 'Choose a password different from the temporary one');
+    }
 
     const hashed = await passwords.hashPassword(newPassword);
     // Bumping token_version signs the user out everywhere; the response carries a fresh session token.
     const updated = await transaction(async (client) => {
       const q = client.query.bind(client);
       const changed = await q(
-        'UPDATE users SET password = $1, token_version = token_version + 1, updated_at = NOW() WHERE id = $2 RETURNING token_version',
-        [hashed, req.user.id]
+        `UPDATE users SET password = $1, must_change_password = false, token_version = token_version + 1, updated_at = NOW()
+          WHERE id = $2 AND token_version = $3 RETURNING token_version`,
+        [hashed, req.user.id, req.user.token_version]
       );
+      // An administrator reset the password (or the user signed out everywhere) in the meantime: that one wins.
+      if (!changed.rows.length) return null;
       await logActivity({
         userId: req.user.id, userName: req.user.name, userRole: req.user.role,
         action: 'password_change', module: 'auth', description: `User ${req.user.name} changed their password`,
       }, { query: q });
       return changed;
     });
+    if (!updated) return res.status(401).json({ success: false, error: 'Session expired' });
 
     res.json({
       success: true, message: 'Password changed successfully',

@@ -31,6 +31,7 @@ const { query, transaction } = require('../config/database');
 
 const tokens = require('./tokens');
 const passwords = require('./passwords');
+const authLockout = require('./authLockout');
 
 const ISSUER = tokens.ISSUER;
 const AUDIENCE = tokens.KINDS.v1.audience;
@@ -120,17 +121,30 @@ function parseScopeParam(scopeParam) {
   return parts;
 }
 
+// An account on a temporary password (admin reset) must choose its own in the app first.
+function assertOwnPassword(user) {
+  if (user.must_change_password) {
+    throw Object.assign(new Error('Choose your own password before continuing'), { code: 'password_change_required', status: 403 });
+  }
+}
+
 async function issueForPassword(body) {
   const { error, value } = passwordSchema.validate(body);
   if (error) throw Object.assign(new Error(error.details[0].message), { code: 'invalid_request', status: 400 });
 
   const u = (await query(
-    'SELECT id, name, email, password, role, is_active, token_version FROM users WHERE email = $1',
+    'SELECT id, name, email, password, role, is_active, token_version, must_change_password FROM users WHERE email = $1',
     [value.username]
   )).rows[0];
-  if (!u || !u.is_active || !(await passwords.verifyPassword(value.password, u.password))) {
+  // Same lockout and single generic denial as POST /api/auth/login: this grant must not be a way around them.
+  const emailKey = value.username.trim().toLowerCase();
+  const attempt = await authLockout.getAttempt(query, emailKey);
+  const validPassword = await passwords.verifyPassword(value.password, u && u.is_active && u.password ? u.password : passwords.DUMMY_HASH);
+  if (!u || !u.is_active || !validPassword || authLockout.isLocked(attempt)) {
+    if (!authLockout.isLocked(attempt)) await authLockout.recordFailure(query, emailKey);
     throw Object.assign(new Error('Invalid user credentials'), { code: 'invalid_grant', status: 401 });
   }
+  assertOwnPassword(u);
 
   const requested = parseScopeParam(value.scope);
   if (requested && requested.some((s) => !validScope(s))) {
@@ -144,6 +158,7 @@ async function issueForPassword(body) {
   const upgradedPassword = passwords.needsRehash(u.password) ? await passwords.hashPassword(value.password) : null;
   await transaction(async (client) => {
     const q = client.query.bind(client);
+    await authLockout.clearAttempt(q, emailKey);
     if (upgradedPassword) await q('UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2', [upgradedPassword, u.id]);
     await auditIssuance({ subject: `user:${u.id}`, kind: 'password', scopes: granted, userId: u.id }, q);
   });
@@ -279,7 +294,7 @@ async function auditIssuance({ subject, kind, scopes, userId }, q = query) {
 //   { type: 'v1', user, scopes, serviceAccountId }
 //   { type: 'preview', user, previewRole, scopes: null, readOnly: true }
 // Throws { code, message, status } on any failure. Refresh tokens are not accepted here.
-const USER_SQL = 'SELECT id, email, name, role, department, is_active, token_version FROM users WHERE id = $1';
+const USER_SQL = 'SELECT id, email, name, role, department, is_active, token_version, must_change_password FROM users WHERE id = $1';
 const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, department: u.department, token_version: u.token_version });
 
 async function verifyToken(rawToken) {
@@ -297,6 +312,7 @@ async function verifyToken(rawToken) {
   if (!u) throw Object.assign(new Error('User not found'), { code: 'invalid_grant', status: 401 });
   if (!u.is_active) throw Object.assign(new Error('Account is disabled'), { code: 'invalid_grant', status: 401 });
 
+  if (decoded.serviceAccountId == null) assertOwnPassword(u);
   if (decoded.kind === 'v1') {
     if (decoded.serviceAccountId != null) {
       const acct = (await query('SELECT id, is_active FROM service_accounts WHERE id = $1', [decoded.serviceAccountId])).rows[0];

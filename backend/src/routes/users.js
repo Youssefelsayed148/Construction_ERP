@@ -4,10 +4,13 @@ const Joi = require('joi');
 const { query, transaction } = require('../config/database');
 const { authenticate, authorize, createPreviewToken } = require('../middleware/auth');
 const policy = require('../services/policy');
+const passwords = require('../services/passwords');
+const authLockout = require('../services/authLockout');
 const { logActivity } = require('../utils/activity');
 const { queryPaginated } = require('../utils/pagination');
 const { routeFail } = require('../utils/typedRoute');
 const { isExternalPortalRole } = require('../services/portalFamily');
+const { OWNER_LEVEL_ROLES, isOwnerLevel, mayAdministerRole } = require('../services/accountAuthority');
 
 // GET /api/users - list all users (owner/admin)
 router.get('/', authenticate, authorize('owner', 'admin'), async (req, res) => {
@@ -67,27 +70,27 @@ router.get('/:id', authenticate, authorize('owner', 'admin'), async (req, res) =
   }
 });
 
-// Guards shared by PUT and DELETE. Returns { status, error } or null.
+// Guards shared by PUT and DELETE. Returns { status, error, error_code } or null.
 //  - nobody changes their own role (no self-promotion, no self-lockout);
-//  - only an owner changes an admin's or an owner's role, grants owner, or deactivates an owner;
-//  - the last active owner can be neither demoted nor deactivated.
+//  - only owner/owner_ceo change or deactivate an owner, owner_ceo, admin or coo account, or grant one of those
+//    roles (own name/department excepted);
+//  - the last active owner-level account (owner or owner_ceo) can be neither demoted nor deactivated.
 async function accessChangeGuard(q, req, current, { newRole, deactivating }) {
   const roleChanging = newRole !== undefined && newRole !== current.role;
-  const isOwner = req.user.role === 'owner';
-  if (roleChanging && Number(current.id) === Number(req.user.id)) {
-    return { status: 403, error: 'You cannot change your own role' };
+  const isSelf = Number(current.id) === Number(req.user.id);
+  if (roleChanging && isSelf) {
+    return { status: 403, error: 'You cannot change your own role', error_code: 'user_own_role_change' };
   }
-  if (roleChanging && (current.role === 'admin' || current.role === 'owner' || newRole === 'owner') && !isOwner) {
-    return { status: 403, error: 'Only an owner can change an admin or owner role or grant the owner role' };
+  const touchesAccount = !isSelf || deactivating;
+  if ((touchesAccount && !mayAdministerRole(req.user.role, current.role))
+    || (roleChanging && !mayAdministerRole(req.user.role, newRole))) {
+    return { status: 403, error: 'Only an owner or the CEO can change an owner, CEO, admin or COO account or grant those roles', error_code: 'user_owner_level_required' };
   }
-  if (deactivating && current.role === 'owner' && !isOwner) {
-    return { status: 403, error: 'Only an owner can deactivate an owner' };
-  }
-  if (current.role === 'owner' && current.is_active && (deactivating || roleChanging)) {
+  if (isOwnerLevel(current.role) && current.is_active && (deactivating || (roleChanging && !isOwnerLevel(newRole)))) {
     const others = (await q(
-      "SELECT id FROM users WHERE role = 'owner' AND is_active = true AND id <> $1 FOR UPDATE", [current.id]
+      'SELECT id FROM users WHERE role = ANY($2::text[]) AND is_active = true AND id <> $1 FOR UPDATE', [current.id, OWNER_LEVEL_ROLES]
     )).rows;
-    if (others.length === 0) return { status: 409, error: 'The last active owner cannot be demoted or deactivated' };
+    if (others.length === 0) return { status: 409, error: 'The last active owner cannot be demoted or deactivated', error_code: 'user_last_owner' };
   }
   return null;
 }
@@ -166,7 +169,7 @@ router.put('/:id', authenticate, authorize('owner', 'admin'), async (req, res) =
       }, { query: q });
       return { row: updated.rows[0] };
     });
-    if (outcome.error) return res.status(outcome.status).json({ success: false, error: outcome.error });
+    if (outcome.error) return res.status(outcome.status).json({ success: false, error: outcome.error, ...(outcome.error_code ? { error_code: outcome.error_code, error_params: {} } : {}) });
 
     res.json({ success: true, data: outcome.row });
   } catch (error) {
@@ -191,11 +194,51 @@ router.delete('/:id', authenticate, authorize('owner', 'admin'), async (req, res
       }, { query: q });
       return { name: current.name };
     });
-    if (outcome.error) return res.status(outcome.status).json({ success: false, error: outcome.error });
+    if (outcome.error) return res.status(outcome.status).json({ success: false, error: outcome.error, ...(outcome.error_code ? { error_code: outcome.error_code, error_params: {} } : {}) });
 
     res.json({ success: true, message: 'User deactivated' });
   } catch (error) {
     routeFail(res, error, 'users.DELETE /:id', req);
+  }
+});
+
+// POST /api/users/:id/reset-password — an administrator sets a temporary password for someone who lost theirs.
+// In one transaction: every session and delegated token of the account ends (token_version), a login lock is lifted,
+// and the account must choose its own password at the next sign-in. The password is never logged or returned.
+router.post('/:id/reset-password', authenticate, authorize('owner', 'admin', 'owner_ceo', 'coo'), async (req, res) => {
+  const refuse = (status, error_code, error, error_params = {}) => res.status(status).json({ success: false, error, error_code, error_params });
+  try {
+    const requested = Number(req.params.id);
+    const id = Number.isInteger(requested) && requested > 0 && requested <= 2147483647 ? requested : null;
+    if (id === Number(req.user.id)) return refuse(400, 'user_self_password_reset', 'Change your own password with your current one');
+    const temporary = (req.body || {}).temporary_password;
+    if (!passwords.isAcceptable(temporary)) {
+      return refuse(400, 'password_too_short', `A temporary password of at least ${passwords.MIN_LENGTH} characters is required`, { min: passwords.MIN_LENGTH });
+    }
+    const hashed = await passwords.hashPassword(temporary);
+    const outcome = await transaction(async (client) => {
+      const q = (text, params) => client.query(text, params);
+      const target = id && (await q('SELECT id, name, email, role FROM users WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!target) return [404, 'user_not_found', 'User not found'];
+      if (!mayAdministerRole(req.user.role, target.role)) {
+        return [403, 'user_owner_level_required', 'Only an owner or the CEO can reset the password of an owner, CEO, admin or COO account'];
+      }
+      await q('UPDATE users SET password = $1, must_change_password = true, token_version = token_version + 1, updated_at = NOW() WHERE id = $2', [hashed, id]);
+      await authLockout.clearAttempt(q, target.email.trim().toLowerCase());
+      await policy.recordAuditEvent({
+        entity: 'user', entityId: id, action: 'password_reset', before: null, after: { must_change_password: true }, userId: req.user.id,
+      }, { query: q });
+      await logActivity({
+        userId: req.user.id, userName: req.user.name, userRole: req.user.role,
+        action: 'password_reset', module: 'users', description: `Set a temporary password for user ${target.name}`,
+        entityId: id, entityType: 'user',
+      }, { query: q });
+      return null;
+    });
+    if (outcome) return refuse(...outcome);
+    res.json({ success: true, data: { id, must_change_password: true } });
+  } catch (error) {
+    routeFail(res, error, 'users.POST /:id/reset-password', req);
   }
 });
 

@@ -26,7 +26,8 @@ export const ADMIN_AREAS = {
     columns: ['code', 'name_en', 'org_type', 'status'],
   },
   users: {
-    title: 'users', module: 'users', roles: ['owner', 'admin'], list: '/users', update: id => `/users/${id}`, deactivate: id => `/users/${id}`, deactivateMethod: 'DELETE',
+    title: 'users', module: 'users', roles: ['owner', 'admin', 'owner_ceo', 'coo'], list: '/users', update: id => `/users/${id}`, deactivate: id => `/users/${id}`, deactivateMethod: 'DELETE', deactivateAction: 'delete',
+    resetPassword: id => `/users/${id}/reset-password`,
     fields: [field('name', 'text', true), field('role', 'select', true, roleOptions), field('department'), field('is_active', 'checkbox')],
     columns: ['name', 'email', 'role', 'is_active'],
   },
@@ -156,6 +157,13 @@ export function canAccessAdminArea(user, area) {
   return true;
 }
 
+// The CEO and COO edit users but hold no users.delete grant: they are not offered a button the API refuses.
+function mayDeactivate(user, config) {
+  const grants = user?.policy_permissions;
+  return !config.deactivateAction || !Array.isArray(grants) || grants.some(grant =>
+    (grant.module === '*' || grant.module === config.module) && (grant.action === '*' || grant.action === config.deactivateAction));
+}
+
 export default function AdminWorkspace() {
   const { area } = useParams();
   const config = ADMIN_AREAS[area];
@@ -177,6 +185,8 @@ export default function AdminWorkspace() {
   const [voidTarget, setVoidTarget] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [actingDocument, setActingDocument] = useState(false);
+  const [resetTarget, setResetTarget] = useState(null);
+  const [temporaryPassword, setTemporaryPassword] = useState('');
   const [stepTemplate, setStepTemplate] = useState(null);
   const [stepEdits, setStepEdits] = useState({});
   const [projectId, setProjectId] = useState(() => new URLSearchParams(location.search).get('project_id') || '');
@@ -213,7 +223,7 @@ export default function AdminWorkspace() {
   }, [area, config, location.search, request, user]);
 
   useEffect(() => { paging.current = { offset: 0, total: null }; setRows([]); refresh(); }, [refresh]);
-  useEffect(() => { setOneTimeSecret(''); setSlaDetails(null); setVoidTarget(null); setStepTemplate(null); setStepEdits({}); }, [area]);
+  useEffect(() => { setOneTimeSecret(''); setSlaDetails(null); setVoidTarget(null); setStepTemplate(null); setStepEdits({}); setResetTarget(null); setTemporaryPassword(''); }, [area]);
 
   const save = useCallback(async values => {
     const payload = { ...values };
@@ -321,6 +331,15 @@ export default function AdminWorkspace() {
       refresh();
     } catch (error) { setLoadError(error); }
     finally { setActingDocument(false); }
+  };
+
+  const resetPassword = async event => {
+    event.preventDefault();
+    try {
+      await parseResponse(await request(apiUrl(config.resetPassword(resetTarget.id)), { method: 'POST', body: JSON.stringify({ temporary_password: temporaryPassword }) }));
+      setLoadError(null); setNotice(t('admin.messages.passwordReset'));
+      setResetTarget(null); setTemporaryPassword('');
+    } catch (error) { setLoadError(error); }
   };
 
   const showSla = async row => {
@@ -440,6 +459,11 @@ export default function AdminWorkspace() {
         <FormField id="admin-void-reason" label={t('admin.fields.reason')} required value={voidReason} onChange={event => setVoidReason(event.target.value)} />
         <div className="form-actions"><button type="button" className="btn" onClick={() => setVoidTarget(null)}>{t('common.cancel')}</button><button type="submit" className="btn btn-primary" disabled={!voidReason.trim()}>{t('admin.actions.confirmVoid')}</button></div>
       </form>}
+      {resetTarget && <form className="card" onSubmit={resetPassword}>
+        <h2>{t('admin.users.resetTitle', { name: resetTarget.name })}</h2>
+        <FormField id="admin-temporary-password" label={t('admin.fields.temporary_password')} hint={t('admin.users.resetHint')} type="text" dir="ltr" autoComplete="off" minLength={12} required value={temporaryPassword} onChange={event => setTemporaryPassword(event.target.value)} />
+        <div className="form-actions"><button type="button" className="btn" onClick={() => { setResetTarget(null); setTemporaryPassword(''); }}>{t('common.cancel')}</button><button type="submit" className="btn btn-primary" disabled={temporaryPassword.length < 12}>{t('admin.actions.confirmReset')}</button></div>
+      </form>}
       {config.fields.length > 0 && !showingAlerts && (config.create || (editing && config.update)) && <form onSubmit={form.submit} className="card admin-form">
         <h2>{t(formTitleKey)}</h2>
         {config.fields.filter(item => editing || !item.editOnly).map(item => {
@@ -459,7 +483,8 @@ export default function AdminWorkspace() {
           {config.post && row.status === 'draft' && <button type="button" className="btn btn-sm" disabled={actingDocument} onClick={() => documentAction(row, 'post')}>{t('admin.actions.post')}</button>}
           {config.void && row.status !== 'voided' && row.status !== 'posted' && <button type="button" className="btn btn-sm" onClick={() => setVoidTarget(row)}>{t('admin.actions.void')}</button>}
           {config.rotate && <button type="button" className="btn btn-sm" onClick={() => rotateSecret(row)}>{t('admin.actions.rotateSecret')}</button>}
-          {config.deactivate && !showingAlerts && !(area === 'replenishment' && row.rule_key === 'replenishment_policy:default') && row.is_active !== false && row.status !== 'inactive' && !row.revoked_at && <button type="button" className="btn btn-sm" onClick={() => deactivate(row)}>{t('admin.actions.deactivate')}</button>}
+          {config.resetPassword && row.id !== user?.id && <button type="button" className="btn btn-sm" onClick={() => { setTemporaryPassword(''); setResetTarget(row); }}>{t('admin.actions.resetPassword')}</button>}
+          {config.deactivate && mayDeactivate(user, config) && !showingAlerts && !(area === 'replenishment' && row.rule_key === 'replenishment_policy:default') && row.is_active !== false && row.status !== 'inactive' && !row.revoked_at && <button type="button" className="btn btn-sm" onClick={() => deactivate(row)}>{t('admin.actions.deactivate')}</button>}
           {config.stepsDetail && <button type="button" className="btn btn-sm" onClick={() => showSteps(row)}>{t('admin.actions.viewSteps')}</button>}
           {config.toggleActive && <button type="button" className="btn btn-sm" onClick={() => toggleTemplate(row)}>{t(row.is_active === false ? 'admin.actions.activate' : 'admin.actions.deactivate')}</button>}
         </td></tr>)}

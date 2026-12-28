@@ -68,7 +68,7 @@ router.get('/action-center', authenticate, authorize(), async (req, res) => {
   } catch (error) { routeFail(res, error, 'client.GET /action-center', req); }
 });
 
-router.post('/variations/:id/response', authenticate, authorize('client'), async (req, res) => {
+router.post('/variations/:id/response', authenticate, authorize('client', 'client_executive'), async (req, res) => {
   const id = Joi.number().integer().positive().validate(Number(req.params.id));
   if (id.error) return typedFail(res, Object.assign(new Error('Invalid variation id'), { status: 400, error_code: 'invalid_id' }), 'CLIENT_VARIATION_RESPONSE', req);
   const value = typedBody(Joi.object({
@@ -85,7 +85,7 @@ router.post('/variations/:id/response', authenticate, authorize('client'), async
   } catch (error) { return typedFail(res, error, 'CLIENT_VARIATION_RESPONSE', req); }
 });
 
-router.post('/documents/:id/acknowledgement', authenticate, authorize('client'), async (req, res) => {
+router.post('/documents/:id/acknowledgement', authenticate, authorize('client', 'client_executive'), async (req, res) => {
   const id = Joi.number().integer().positive().validate(Number(req.params.id));
   if (id.error) return typedFail(res, Object.assign(new Error('Invalid document id'), { status: 400, error_code: 'invalid_id' }), 'CLIENT_DOCUMENT_ACKNOWLEDGEMENT', req);
   const value = typedBody(Joi.object({ comment: Joi.string().max(4000).allow('', null).optional() }).default({}), req, res);

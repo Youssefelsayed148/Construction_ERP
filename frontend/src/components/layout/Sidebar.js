@@ -6,7 +6,7 @@ import { authService } from '../../services/api';
 import { useLocale } from '../../hooks/useLocale';
 import { translateRole } from '../../i18n/enums';
 import { otherLocale, LOCALE_BADGE } from '../../i18n/config';
-import { LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, LogOut, Globe, HardHat, Bot, Settings as SettingsIcon, Warehouse, Bell, TrendingUp } from 'lucide-react';
+import { LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, KeyRound, LogOut, Globe, HardHat, Bot, Settings as SettingsIcon, Warehouse, Bell, TrendingUp } from 'lucide-react';
 
 // Labels are catalog keys (navigation.items.*), never literal text.
 const mainMenuItems = [
@@ -115,6 +115,10 @@ function Sidebar({ mobileOpen = false, onNavigate }) {
           <span className="user-name-sidebar">{user?.name || t('navigation.user.fallbackName')}</span>
           <span className="user-role-sidebar">{user?.role ? translateRole(t, user.role) : ''}</span>
         </div>
+
+        <NavLink to="/account/password" className="account-password-link" onClick={onNavigate} title={t('navigation.actions.changePassword')} aria-label={t('navigation.actions.changePassword')}>
+          <KeyRound size={18} aria-hidden="true" />
+        </NavLink>
 
         <button onClick={handleLogout} className="logout-btn" title={t('navigation.actions.logout')} aria-label={t('navigation.actions.logout')}>
           <LogOut size={18} aria-hidden="true" />

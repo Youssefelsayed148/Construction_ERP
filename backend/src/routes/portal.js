@@ -373,7 +373,9 @@ router.post('/supplier/purchase-orders/:id/acknowledge', authenticate, authorize
     if (!po) return res.status(404).json({ success: false, error: 'Purchase order not found' });
     const out = await auditedMutation(req, { action: 'acknowledge', module: 'portal', entityType: 'purchase_order' }, async (q) => {
       const row = (await q('UPDATE purchase_orders SET acknowledged_at = NOW() WHERE id = $1 RETURNING *', [po.id])).rows[0];
-      return { data: row, entityId: row.id, projectId: row.project_id, before: po, after: row, description: `Supplier acknowledged PO ${row.order_number || row.id}` };
+      // The row also carries internal purchasing fields (notes, authority ceiling): the supplier gets their own view.
+      const data = { id: row.id, order_number: row.order_number, project_id: row.project_id, status: row.status, total_amount: row.total_amount, acknowledged_at: row.acknowledged_at };
+      return { data, entityId: row.id, projectId: row.project_id, before: po, after: row, description: `Supplier acknowledged PO ${row.order_number || row.id}` };
     });
     res.json({ success: true, data: out.data });
   } catch (error) { routeFail(res, error, 'portal.POST /supplier/purchase-orders/:id/acknowledge', req); }
