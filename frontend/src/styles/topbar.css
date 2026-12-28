@@ -59,6 +59,7 @@
   .topbar-search-open { display: inline-flex; }
   .topbar-search-field { display: none; }
   .topbar-searching { z-index: 1210; }
+  .topbar-searching .topbar-item { visibility: hidden; }
   .topbar-search.is-expanded .topbar-search-field { display: flex; position: fixed; z-index: 1; top: 14px; inset-inline: 8px; padding-inline-end: 0; background: var(--color-surface-raised); }
   .topbar-search-field input, .topbar-filter { font-size: 16px; }
   .topbar-search-close { display: inline-flex; background: none; border: 0; }
