@@ -104,6 +104,7 @@
   "permit_self_approval": "You cannot approve a permit you requested.",
   "permit_same_approver": "The same person cannot decide both the HSE review and the project manager approval.",
   "permit_expired": "This permit is past its validity end and cannot be activated or resumed.",
+  "ncr_self_verification": "You corrected this non-conformance, so someone else must verify and close it.",
   "override_reason_required": "This breaks a separation-of-duties rule. Enter a written reason to override it.",
   "business_rule_violation": "This action cannot be completed in the current state.",
   "internal_error": "The request could not be completed.",

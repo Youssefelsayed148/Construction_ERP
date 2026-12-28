@@ -28,7 +28,7 @@ module.exports = {
   ...group(['POST /api/qhse/punch-items'], async ctx => ({ body: punchBody(ctx), status: 201 })),
   ...group(['POST /api/qhse/punch-items/:id/status'], async ctx => ({ params: { id: (await ctx.api('POST', '/api/qhse/punch-items', punchBody(ctx))).id }, body: { status: 'assigned' } })),
   ...group(['POST /api/qhse/ncrs/:id/status', 'POST /api/v1/ncrs/:id/status'], async ctx => ({ params: { id: (await ncr(ctx)).id }, body: { status: 'in_progress' } })),
-  ...group(['POST /api/qhse/ncrs/:id/verify', 'POST /api/v1/ncrs/:id/verify'], async ctx => { const row = await ncr(ctx); await ctx.api('POST', `/api/qhse/ncrs/${row.id}/status`, { status: 'in_progress' }); return { params: { id: row.id }, body: { verification_notes: 'r02 verified' } }; }),
+  ...group(['POST /api/qhse/ncrs/:id/verify', 'POST /api/v1/ncrs/:id/verify'], async ctx => { const row = await ncr(ctx); await ctx.api('POST', `/api/qhse/ncrs/${row.id}/status`, { status: 'in_progress' }); return { params: { id: row.id }, body: { verification_notes: 'r02 verified', override_reason: 'r02 single audit user' } }; }),
   ...group(['POST /api/qhse/quality-tests'], async ctx => ({ body: { project_id: ctx.pid, test_type: `r02 slump ${ctx.n()}` }, status: 201 })),
   ...group(['PUT /api/qhse/quality-tests/:id'], async ctx => ({ params: { id: (await test(ctx)).id }, body: { result: 'pass' } })),
   ...group(['DELETE /api/qhse/quality-tests/:id'], async ctx => ({ params: { id: (await test(ctx)).id } })),
