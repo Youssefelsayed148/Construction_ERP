@@ -14,9 +14,10 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import WorkPackageSelect from '../components/project/WorkPackageSelect';
 import LoadMore from '../components/common/LoadMore';
 import { Plus, ClipboardCheck, ListChecks, Wrench, PackageCheck, Gauge, ShieldCheck, Download } from 'lucide-react';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-const showError = (error, t) => alert(errorMessage(error, t));
+const showError = (error, t) => notifyError(errorMessage(error, t));
 
 const downloadPdf = async (url, filename) => {
   const res = await apiFetch(url);
@@ -144,16 +145,16 @@ export function ItpTab({ projectId, locale, t }) {
         {can('POST /qhse/itps') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newItp')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <input className="input" required placeholder={t('qhse.certificates.name')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <input className="input" placeholder={t('qhse.system.discipline')} value={form.discipline} onChange={e => setForm({ ...form, discipline: e.target.value })} />
-            <WorkPackageSelect projectId={projectId} value={form.work_package_id} onChange={(v) => setForm({ ...form, work_package_id: v })} />
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('qhse.certificates.name')} *</span><input className="form-input" required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('qhse.system.discipline')}</span><input className="form-input" value={form.discipline} onChange={e => setForm({ ...form, discipline: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('projects.workPackage.label')}</span><WorkPackageSelect projectId={projectId} value={form.work_package_id} onChange={(v) => setForm({ ...form, work_package_id: v })} /></label>
           </div>
-          {locations && <select className="input" value={form.project_location_id} onChange={e => setForm({ ...form, project_location_id: e.target.value })}>
+          {locations && <label className="form-group"><span className="form-label">{t('qhse.system.location2')}</span><select className="form-select" value={form.project_location_id} onChange={e => setForm({ ...form, project_location_id: e.target.value })}>
             <option value="">{t('qhse.system.location')}</option>
             {locations.map(l => <option key={l.id} value={l.id}>{l.name || l.location_name}</option>)}
-          </select>}
+          </select></label>}
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('qhse.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('qhse.system.cancel')}</button>
@@ -295,13 +296,13 @@ export function WirTab({ projectId, locale, t }) {
         {can('POST /qhse/wirs') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newWir')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <WorkPackageSelect projectId={projectId} required value={form.work_package_id} onChange={(v) => setForm({ ...form, work_package_id: v })} />
-          <select className="input" value={form.itp_id} onChange={e => setForm({ ...form, itp_id: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('projects.workPackage.label')} *</span><WorkPackageSelect projectId={projectId} required value={form.work_package_id} onChange={(v) => setForm({ ...form, work_package_id: v })} /></label>
+          <label className="form-group"><span className="form-label">{t('qhse.system.itp2')}</span><select className="form-select" value={form.itp_id} onChange={e => setForm({ ...form, itp_id: e.target.value })}>
             <option value="">{t('qhse.system.itpOptional')}</option>
             {itps.map(i => <option key={i.id} value={i.id}>{i.itp_number} — {i.title}</option>)}
-          </select>
-          <textarea className="input" placeholder={t('qhse.certificates.notes')} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />
+          </select></label>
+          <label className="form-group"><span className="form-label">{t('qhse.certificates.notes')}</span><textarea className="form-textarea" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} /></label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('qhse.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('qhse.system.cancel')}</button>
@@ -414,16 +415,16 @@ export function PunchTab({ projectId, locale, t }) {
         {can('POST /qhse/punch-items') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newPunchItem')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <textarea className="input" required placeholder={t('qhse.system.description')} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <div className="responsive-grid responsive-grid--three" style={{ gap: '10px' }}>
-            <input className="input" placeholder={t('qhse.system.discipline')} value={form.discipline} onChange={e => setForm({ ...form, discipline: e.target.value })} />
-            <select className="input" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('qhse.system.description')} *</span><textarea className="form-textarea" required value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--three" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('qhse.system.discipline')}</span><input className="form-input" value={form.discipline} onChange={e => setForm({ ...form, discipline: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('qhse.system.severity')}</span><select className="form-select" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
               <option value="minor">{t('qhse.system.minor')}</option><option value="major">{t('qhse.system.major')}</option><option value="critical">{t('qhse.system.critical')}</option>
-            </select>
-            <input className="input" type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} />
+            </select></label>
+            <label className="form-group"><span className="form-label">{t('qhse.system.due')}</span><input className="form-input" type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} /></label>
           </div>
-          <input className="input" placeholder={t('qhse.system.verificationAuthority')} value={form.verification_authority} onChange={e => setForm({ ...form, verification_authority: e.target.value })} />
+          <label className="form-group"><span className="form-label">{t('qhse.system.verificationAuthority')}</span><input className="form-input" value={form.verification_authority} onChange={e => setForm({ ...form, verification_authority: e.target.value })} /></label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('qhse.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('qhse.system.cancel')}</button>
@@ -534,11 +535,11 @@ export function CapaTab({ projectId, locale, t }) {
         {can('POST /qhse/actions') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newAction')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <textarea className="input" required placeholder={t('qhse.system.description')} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <input className="input" placeholder={t('qhse.system.assignedRole')} value={form.assigned_role} onChange={e => setForm({ ...form, assigned_role: e.target.value })} />
-            <input className="input" type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} />
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('qhse.system.description')} *</span><textarea className="form-textarea" required value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('qhse.system.assignedRole')}</span><input className="form-input" value={form.assigned_role} onChange={e => setForm({ ...form, assigned_role: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('qhse.system.due')}</span><input className="form-input" type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} /></label>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('qhse.system.save')}</button>
@@ -633,9 +634,9 @@ export function MockUpsTab({ projectId, locale, t }) {
         {can('POST /qhse/mock-ups') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.proposeMockUp')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <input className="input" required placeholder={t('qhse.certificates.name')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
-          <input className="input" placeholder={t('qhse.system.discipline')} value={form.discipline} onChange={e => setForm({ ...form, discipline: e.target.value })} />
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('qhse.certificates.name')} *</span><input className="form-input" required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></label>
+          <label className="form-group"><span className="form-label">{t('qhse.system.discipline')}</span><input className="form-input" value={form.discipline} onChange={e => setForm({ ...form, discipline: e.target.value })} /></label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('qhse.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('qhse.system.cancel')}</button>
@@ -726,17 +727,17 @@ export function CalibrationTab({ projectId, locale, t }) {
         {can('POST /qhse/calibration-records') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.recordCalibration')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <input className="input" required placeholder={t('qhse.system.instrumentName')} value={form.instrument_name} onChange={e => setForm({ ...form, instrument_name: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <input className="input" placeholder={t('qhse.system.serialNo')} value={form.serial_no} onChange={e => setForm({ ...form, serial_no: e.target.value })} />
-            <input className="input" type="date" value={form.next_calibration_date} onChange={e => setForm({ ...form, next_calibration_date: e.target.value })} />
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('qhse.system.instrumentName')} *</span><input className="form-input" required value={form.instrument_name} onChange={e => setForm({ ...form, instrument_name: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('qhse.system.serialNo')}</span><input className="form-input" value={form.serial_no} onChange={e => setForm({ ...form, serial_no: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('qhse.system.nextDue')}</span><input className="form-input" type="date" value={form.next_calibration_date} onChange={e => setForm({ ...form, next_calibration_date: e.target.value })} /></label>
           </div>
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <input className="input" placeholder={t('qhse.system.certificateRef')} value={form.certificate_ref} onChange={e => setForm({ ...form, certificate_ref: e.target.value })} />
-            <select className="input" value={form.result} onChange={e => setForm({ ...form, result: e.target.value })}>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('qhse.system.certificateRef')}</span><input className="form-input" value={form.certificate_ref} onChange={e => setForm({ ...form, certificate_ref: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('qhse.system.result')}</span><select className="form-select" value={form.result} onChange={e => setForm({ ...form, result: e.target.value })}>
               <option value="pass">{t('qhse.system.pass')}</option><option value="fail">{t('qhse.system.fail')}</option>
-            </select>
+            </select></label>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('qhse.system.save')}</button>

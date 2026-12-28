@@ -10,6 +10,8 @@ import { translatePriority, translateStatus } from '../i18n/enums';
 import { formatCurrency, formatDate, formatNumber, localizedName } from '../utils/formatters';
 import { can, mayLoad } from '../utils/access';
 import { roleMatches } from '../utils/roles';
+import { errorMessage } from '../utils/errorMessage';
+import { notifyError } from '../components/common/Toast';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 
@@ -97,7 +99,7 @@ function Record({ value }) {
   const amount = value.amount ?? value.total_amount ?? value.net_certificate;
   const date = value.deadline ?? value.due_date;
   const detail = amount != null ? formatCurrency(amount) : date != null ? formatDate(date) : null;
-  return <div className="portal-record"><span>{value.file_url ? <a href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(value.file_url).catch(error => window.alert(error.message)); }}>{title}</a> : title}</span><span>{detail != null ? detail : ''} {status ? <small className="badge badge-secondary">{status}</small> : null}</span></div>;
+  return <div className="portal-record"><span>{value.file_url ? <a href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(value.file_url).catch(error => notifyError(errorMessage(error, t))); }}>{title}</a> : title}</span><span>{detail != null ? detail : ''} {status ? <small className="badge badge-secondary">{status}</small> : null}</span></div>;
 }
 
 function ConsultantReviews({ rows = [], onDone }) {
@@ -508,7 +510,7 @@ function QuickActions({ kind, data, onDone }) {
   const actionPackages = (data.packages || []).filter((pkg) => subcontractorAction === 'package'
     ? !pkg.acknowledged_at : subcontractorAction === 'quantity' ? Number(pkg.boq_item_id) > 0 : true);
   if (!actions.length) return null;
-  return <div className="portal-actions">{actions.map(([text, fn]) => <button className="btn btn-primary btn-sm" key={text} onClick={() => Promise.resolve(fn()).catch(e => window.alert(e.message))}><Send size={14} /> {text}</button>)}
+  return <div className="portal-actions">{actions.map(([text, fn]) => <button className="btn btn-primary btn-sm" key={text} onClick={() => Promise.resolve(fn()).catch(e => notifyError(errorMessage(e, t)))}><Send size={14} /> {text}</button>)}
     {quickAction && <form className="card portal-observation-form" onSubmit={submitQuickAction}>
       <h2>{t(`portals.quickActions.${quickAction}`)}</h2>
       {quickActionError && <p className="alert alert-danger" role="alert">{quickActionError}</p>}

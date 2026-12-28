@@ -1,6 +1,8 @@
 import { formatDate as sharedDate } from '../utils/formatters';
 import { translateEnum } from '../i18n/enums';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { ApiError, apiFetch, apiResponseJson } from '../services/apiClient';
+import { errorMessage } from '../utils/errorMessage';
+import handoverCatalog from '../locales/en/handover.json';
 // Phase 25 — handover, closeout & warranty workspace: the exact lifecycle,
 // the package checklist with document upload + completion percent, the asset
 // register, and the warranty/DLP claim flow with SLA tracking.
@@ -17,19 +19,24 @@ import { openProtectedFile } from '../components/ProtectedMedia';
 import DocumentUpload from '../components/DocumentUpload';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import { Plus, GitBranch, KeyRound, PackageCheck, CheckCircle, FileText } from 'lucide-react';
+import { notifyError } from '../components/common/Toast';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const API_URL = `${API_BASE_URL}/api`;
-const showError = (error) => alert(error.message);
+const showError = (error, t) => notifyError(errorMessage(error, t));
 
 const fetchApi = (url, options, translate = (key) => key) => apiFetch(url, options).then(r => {
   if (!r.ok) return r.json().catch(() => ({})).then(e => {
-    throw new Error(e.error_code ? translate(`handover.errors.${e.error_code}`) : r.status === 403 ? translate('errors.forbidden') : (e.error || translate('common.states.error')));
+    // Never the server's English text: the handover's own wording for its codes, else the shared one for the code or status.
+    const error = new ApiError({ status: r.status, code: e.error_code });
+    if (handoverCatalog.errors[e.error_code]) error.translationKey = `handover.errors.${e.error_code}`;
+    error.message = translate(error.translationKey);
+    throw error;
   });
   return apiResponseJson(r);
 });
 
-const downloadPdf = (path) => openProtectedFile(path).catch((error) => showError(error));
+const downloadPdf = (path, t) => openProtectedFile(path).catch((error) => showError(error, t));
 
 const fmtDate = sharedDate;
 
@@ -106,7 +113,7 @@ export default function Handover() {
       if (kind === 'claims') setClaims(current => [...current, ...rows]);
       if (kind === 'warranties') setWarranties(current => [...current, ...rows]);
       setListCounts(current => ({ ...current, [kind]: result.totalCount ?? null }));
-    } catch (error) { showError(error); }
+    } catch (error) { showError(error, t); }
     finally { setLoadingMore(false); }
   };
 
@@ -116,7 +123,7 @@ export default function Handover() {
     try {
       await apiCall(`${API_URL}/handover/process/${id}/start`, { method: 'POST', body: '{}' });
       load();
-    } catch (e) { showError(e); }
+    } catch (e) { showError(e, t); }
   };
 
   const advance = async () => {
@@ -128,7 +135,7 @@ export default function Handover() {
     try {
       await apiCall(`${API_URL}/handover/process/${process.id}/transition`, { method: 'POST', body: JSON.stringify({ status: next }) });
       load();
-    } catch (e) { showError(e); }
+    } catch (e) { showError(e, t); }
   };
 
   const createProjectDocument = async (file, projectId, title) => {
@@ -146,12 +153,12 @@ export default function Handover() {
       const document = await createProjectDocument(file, id, item.title);
       await apiCall(`${API_URL}/handover/package/items/${item.id}`, { method: 'PUT', body: JSON.stringify({ project_document_id: document.id, status: 'uploaded' }) });
       setUploadTarget(null); await load();
-    } catch (e) { setUploadError(e.message); }
+    } catch (e) { setUploadError(errorMessage(e, t)); }
   };
   const openAssetDocuments = async (asset) => {
     setAssetDocumentAsset(asset); setAssetDocumentError(''); setAssetDocuments([]);
     try { const result = await apiCall(`${API_URL}/handover/assets/${asset.id}/documents`); setAssetDocuments(result.data || []); }
-    catch (e) { setAssetDocumentError(e.message); }
+    catch (e) { setAssetDocumentError(errorMessage(e, t)); }
   };
   const uploadedAssetDocument = async (asset, file) => {
     setAssetDocumentError('');
@@ -159,12 +166,12 @@ export default function Handover() {
       const document = await createProjectDocument(file, id, file.original_name);
       await apiCall(`${API_URL}/handover/assets/${asset.id}/documents`, { method: 'POST', body: JSON.stringify({ project_document_id: document.id, document_type: 'other' }) });
       await openAssetDocuments(asset);
-    } catch (e) { setAssetDocumentError(e.message); }
+    } catch (e) { setAssetDocumentError(errorMessage(e, t)); }
   };
   const uploadedWarrantyDocument = async (file) => {
     setUploadError('');
     try { const document = await createProjectDocument(file, id, warrantyForm.title || file.original_name); setWarrantyDocumentId(document.id); }
-    catch (e) { setUploadError(e.message); }
+    catch (e) { setUploadError(errorMessage(e, t)); }
   };
   const submitAsset = async (event) => {
     event.preventDefault();
@@ -172,7 +179,7 @@ export default function Handover() {
       await apiCall(`${API_URL}/handover/assets`, { method: 'POST', body: JSON.stringify({ project_id: Number(id), ...assetForm,
         commissioning_date: assetForm.commissioning_date || null, warranty_start: assetForm.warranty_start || null, warranty_end: assetForm.warranty_end || null }) });
       setShowAssetForm(false); setAssetForm({ asset_code: '', name: '', model: '', serial_no: '', commissioning_date: '', warranty_start: '', warranty_end: '' }); await load();
-    } catch (e) { showError(e); }
+    } catch (e) { showError(e, t); }
   };
   const submitWarranty = async (event) => {
     event.preventDefault(); setUploadError('');
@@ -181,11 +188,11 @@ export default function Handover() {
         project_id: Number(id), ...warrantyForm, asset_id: warrantyForm.asset_id ? Number(warrantyForm.asset_id) : null, project_document_id: warrantyDocumentId,
       }) });
       setShowWarrantyForm(false); setWarrantyDocumentId(null); setWarrantyForm({ title: '', issuer: '', asset_id: '', coverage_description: '', start_date: '', end_date: '', notes: '' }); await load();
-    } catch (e) { setUploadError(e.message); }
+    } catch (e) { setUploadError(errorMessage(e, t)); }
   };
   const updateWarrantyStatus = async (warranty, status) => {
     try { await apiCall(`${API_URL}/handover/warranties/${warranty.id}/status`, { method: 'PUT', body: JSON.stringify({ status }) }); await load(); }
-    catch (e) { showError(e); }
+    catch (e) { showError(e, t); }
   };
   const warrantyStatusLabel = (status) => ({
     active: t('handover.warrantyStatuses.active'), expired: t('handover.warrantyStatuses.expired'), void: t('handover.warrantyStatuses.void'),
@@ -195,7 +202,7 @@ export default function Handover() {
     try {
       await apiCall(`${API_URL}/handover/package/items/${item.id}/verify`, { method: 'POST', body: JSON.stringify({ status }) });
       load();
-    } catch (e) { showError(e); }
+    } catch (e) { showError(e, t); }
   };
 
   const raiseAsset = () => { setShowAssetForm(true); };
@@ -207,7 +214,7 @@ export default function Handover() {
       await apiCall(`${API_URL}/handover/claims`, { method: 'POST', body: JSON.stringify({ project_id: Number(id), title, description: title, sla_days: 30 }) });
       setShowClaimForm(false);
       await load();
-    } catch (e) { throw e; }
+    } catch (e) { throw new Error(errorMessage(e, t)); }
   };
 
   const readiness = data?.readiness || { percent: 0, items_total: 0, open_punch_items: 0 };
@@ -269,7 +276,7 @@ export default function Handover() {
                 {packageItems.map((item, idx) => (
                   <tr key={item.id} data-item-id={item.id}>
                     <td>{idx + 1}</td>
-                    <td style={{ fontWeight: 500 }}>{item.title}{item.project_document_title ? <div><button className="btn" onClick={() => openProtectedFile(item.project_document_url).catch((error) => showError(error))}>{item.project_document_title}</button></div> : item.document_url ? <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{t('handover.legacyDocumentUrl')}</div> : null}</td>
+                    <td style={{ fontWeight: 500 }}>{item.title}{item.project_document_title ? <div><button className="btn" onClick={() => openProtectedFile(item.project_document_url).catch((error) => showError(error, t))}>{item.project_document_title}</button></div> : item.document_url ? <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{t('handover.legacyDocumentUrl')}</div> : null}</td>
                     <td><span className={`badge ${STATUS_BADGE[item.status] || 'badge-info'}`}>{translateEnum(t, 'status', item.status)}</span></td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       {can('PUT /handover/package/items/:id') && canFile && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => { setUploadTarget(item); setUploadError(''); }}>{t('handover.uploadEvidence')}</button>}{' '}
@@ -343,22 +350,22 @@ export default function Handover() {
       {data && tab === 'warranties' && (
         <>
           {can('POST /handover/warranties') && <button className="btn btn-primary" style={{ marginBottom: 16 }} onClick={() => { setShowWarrantyForm(true); setUploadError(''); }}><Plus size={16} />{t('handover.newWarranty')}</button>}
-          {showWarrantyForm && <form className="card" onSubmit={submitWarranty} style={{ display: 'grid', gap: 10, maxWidth: 700, marginBottom: 16 }}>
-            <label>{t('handover.warrantyTitle')}<input className="input" required value={warrantyForm.title} onChange={(event) => setWarrantyForm({ ...warrantyForm, title: event.target.value })} /></label>
-            <label>{t('handover.warrantyIssuer')}<input className="input" required value={warrantyForm.issuer} onChange={(event) => setWarrantyForm({ ...warrantyForm, issuer: event.target.value })} /></label>
-            <label>{t('handover.asset')}<select className="input" value={warrantyForm.asset_id} onChange={(event) => setWarrantyForm({ ...warrantyForm, asset_id: event.target.value })}><option value="">{t('handover.noAsset')}</option>{assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.asset_code} · {asset.name}</option>)}</select></label>
-            <label>{t('handover.coverage')}<textarea className="input" value={warrantyForm.coverage_description} onChange={(event) => setWarrantyForm({ ...warrantyForm, coverage_description: event.target.value })} /></label>
-            <div className="responsive-grid responsive-grid--two" style={{ gap: 8 }}>
-              <label>{t('handover.startDate')}<input className="input" type="date" required value={warrantyForm.start_date} onChange={(event) => setWarrantyForm({ ...warrantyForm, start_date: event.target.value })} /></label>
-              <label>{t('handover.endDate')}<input className="input" type="date" min={warrantyForm.start_date || undefined} required value={warrantyForm.end_date} onChange={(event) => setWarrantyForm({ ...warrantyForm, end_date: event.target.value })} /></label>
+          {showWarrantyForm && <form className="card" onSubmit={submitWarranty} style={{ display: 'grid', maxWidth: 700, marginBottom: 16 }}>
+            <label className="form-group"><span className="form-label">{t('handover.warrantyTitle')}</span><input className="form-input" required value={warrantyForm.title} onChange={(event) => setWarrantyForm({ ...warrantyForm, title: event.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('handover.warrantyIssuer')}</span><input className="form-input" required value={warrantyForm.issuer} onChange={(event) => setWarrantyForm({ ...warrantyForm, issuer: event.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('handover.asset')}</span><select className="form-select" value={warrantyForm.asset_id} onChange={(event) => setWarrantyForm({ ...warrantyForm, asset_id: event.target.value })}><option value="">{t('handover.noAsset')}</option>{assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.asset_code} · {asset.name}</option>)}</select></label>
+            <label className="form-group"><span className="form-label">{t('handover.coverage')}</span><textarea className="form-textarea" value={warrantyForm.coverage_description} onChange={(event) => setWarrantyForm({ ...warrantyForm, coverage_description: event.target.value })} /></label>
+            <div className="responsive-grid responsive-grid--two" style={{ columnGap: 8, rowGap: 0 }}>
+              <label className="form-group"><span className="form-label">{t('handover.startDate')}</span><input className="form-input" type="date" required value={warrantyForm.start_date} onChange={(event) => setWarrantyForm({ ...warrantyForm, start_date: event.target.value })} /></label>
+              <label className="form-group"><span className="form-label">{t('handover.endDate')}</span><input className="form-input" type="date" min={warrantyForm.start_date || undefined} required value={warrantyForm.end_date} onChange={(event) => setWarrantyForm({ ...warrantyForm, end_date: event.target.value })} /></label>
             </div>
-            <label>{t('handover.notes')}<input className="input" value={warrantyForm.notes} onChange={(event) => setWarrantyForm({ ...warrantyForm, notes: event.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('handover.notes')}</span><input className="form-input" value={warrantyForm.notes} onChange={(event) => setWarrantyForm({ ...warrantyForm, notes: event.target.value })} /></label>
             {canFile && <DocumentUpload multiple={false} label={t('handover.warrantyDocument')} onUploaded={(file) => file && uploadedWarrantyDocument(file)} />}
             {warrantyDocumentId && <p role="status">{t('handover.documentAttached')}</p>}{uploadError && <p role="alert" className="alert alert-danger">{uploadError}</p>}
             <div><button className="btn btn-primary" type="submit">{t('common.save')}</button> <button className="btn" type="button" onClick={() => { setShowWarrantyForm(false); setWarrantyDocumentId(null); }}>{t('common.cancel')}</button></div>
           </form>}
           {warranties.length === 0 ? <EmptyState icon={FileText} text={t('handover.noWarranties')} /> : <div className="table-container"><table className="table"><thead><tr><th>{t('handover.warrantyNumber')}</th><th>{t('handover.warrantyTitle')}</th><th>{t('handover.asset')}</th><th>{t('handover.warrantyIssuer')}</th><th>{t('handover.startDate')}</th><th>{t('handover.endDate')}</th><th>{t('handover.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-            {warranties.map((warranty) => <tr key={warranty.id} data-item-id={warranty.id}><td>{warranty.warranty_number}</td><td>{warranty.title}{warranty.project_document_title && <div><button className="btn" onClick={() => openProtectedFile(warranty.project_document_url).catch((error) => showError(error))}>{warranty.project_document_title}</button></div>}</td><td>{warranty.asset_code ? `${warranty.asset_code} · ${warranty.asset_name}` : '-'}</td><td>{warranty.issuer}</td><td>{fmtDate(warranty.start_date)}</td><td>{fmtDate(warranty.end_date)}</td><td>{warrantyStatusLabel(warranty.effective_status || warranty.status)}</td><td>{can('PUT /handover/warranties/:id/status') && warranty.status !== 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'void')}>{t('handover.voidWarranty')}</button>}{can('PUT /handover/warranties/:id/status') && warranty.status === 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'active')}>{t('handover.reactivateWarranty')}</button>}</td></tr>)}
+            {warranties.map((warranty) => <tr key={warranty.id} data-item-id={warranty.id}><td>{warranty.warranty_number}</td><td>{warranty.title}{warranty.project_document_title && <div><button className="btn" onClick={() => openProtectedFile(warranty.project_document_url).catch((error) => showError(error, t))}>{warranty.project_document_title}</button></div>}</td><td>{warranty.asset_code ? `${warranty.asset_code} · ${warranty.asset_name}` : '-'}</td><td>{warranty.issuer}</td><td>{fmtDate(warranty.start_date)}</td><td>{fmtDate(warranty.end_date)}</td><td>{warrantyStatusLabel(warranty.effective_status || warranty.status)}</td><td>{can('PUT /handover/warranties/:id/status') && warranty.status !== 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'void')}>{t('handover.voidWarranty')}</button>}{can('PUT /handover/warranties/:id/status') && warranty.status === 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'active')}>{t('handover.reactivateWarranty')}</button>}</td></tr>)}
           </tbody></table></div>}
         </>
       )}
@@ -371,16 +378,16 @@ export default function Handover() {
           onLoadMore={() => loadMore(tab)}
         />
       )}
-      {showAssetForm && <form className="card" onSubmit={submitAsset} style={{ display: 'grid', gap: 10, maxWidth: 620, marginTop: 16 }}>
+      {showAssetForm && <form className="card" onSubmit={submitAsset} style={{ display: 'grid', maxWidth: 620, marginTop: 16 }}>
         <h3>{t('handover.newAsset')}</h3>
-        <label>{t('handover.assetCode')}<input className="input" required value={assetForm.asset_code} onChange={(event) => setAssetForm({ ...assetForm, asset_code: event.target.value })} /></label>
-        <label>{t('handover.assetName')}<input className="input" required value={assetForm.name} onChange={(event) => setAssetForm({ ...assetForm, name: event.target.value })} /></label>
-        <label>{t('handover.model')}<input className="input" value={assetForm.model} onChange={(event) => setAssetForm({ ...assetForm, model: event.target.value })} /></label>
-        <label>{t('handover.serialNumber')}<input className="input" value={assetForm.serial_no} onChange={(event) => setAssetForm({ ...assetForm, serial_no: event.target.value })} /></label>
-        <div className="responsive-grid responsive-grid--three" style={{ gap: 8 }}>
-          <label>{t('handover.commissioningDate')}<input className="input" type="date" value={assetForm.commissioning_date} onChange={(event) => setAssetForm({ ...assetForm, commissioning_date: event.target.value })} /></label>
-          <label>{t('handover.startDate')}<input className="input" type="date" value={assetForm.warranty_start} onChange={(event) => setAssetForm({ ...assetForm, warranty_start: event.target.value })} /></label>
-          <label>{t('handover.endDate')}<input className="input" type="date" value={assetForm.warranty_end} onChange={(event) => setAssetForm({ ...assetForm, warranty_end: event.target.value })} /></label>
+        <label className="form-group"><span className="form-label">{t('handover.assetCode')}</span><input className="form-input" required value={assetForm.asset_code} onChange={(event) => setAssetForm({ ...assetForm, asset_code: event.target.value })} /></label>
+        <label className="form-group"><span className="form-label">{t('handover.assetName')}</span><input className="form-input" required value={assetForm.name} onChange={(event) => setAssetForm({ ...assetForm, name: event.target.value })} /></label>
+        <label className="form-group"><span className="form-label">{t('handover.model')}</span><input className="form-input" value={assetForm.model} onChange={(event) => setAssetForm({ ...assetForm, model: event.target.value })} /></label>
+        <label className="form-group"><span className="form-label">{t('handover.serialNumber')}</span><input className="form-input" value={assetForm.serial_no} onChange={(event) => setAssetForm({ ...assetForm, serial_no: event.target.value })} /></label>
+        <div className="responsive-grid responsive-grid--three" style={{ columnGap: 8, rowGap: 0 }}>
+          <label className="form-group"><span className="form-label">{t('handover.commissioningDate')}</span><input className="form-input" type="date" value={assetForm.commissioning_date} onChange={(event) => setAssetForm({ ...assetForm, commissioning_date: event.target.value })} /></label>
+          <label className="form-group"><span className="form-label">{t('handover.startDate')}</span><input className="form-input" type="date" value={assetForm.warranty_start} onChange={(event) => setAssetForm({ ...assetForm, warranty_start: event.target.value })} /></label>
+          <label className="form-group"><span className="form-label">{t('handover.endDate')}</span><input className="form-input" type="date" value={assetForm.warranty_end} onChange={(event) => setAssetForm({ ...assetForm, warranty_end: event.target.value })} /></label>
         </div>
         <div><button className="btn btn-primary" type="submit">{t('common.save')}</button> <button className="btn" type="button" onClick={() => setShowAssetForm(false)}>{t('common.cancel')}</button></div>
       </form>}
@@ -392,17 +399,17 @@ export default function Handover() {
       {assetDocumentAsset && <div className="card" role="dialog" aria-label={t('handover.assetDocuments')} style={{ marginTop: 16, maxWidth: 720 }}>
         <h3>{assetDocumentAsset.asset_code} · {t('handover.assetDocuments')}</h3>{canFile && can('POST /handover/assets/:id/documents') && <DocumentUpload multiple={false} label={t('handover.uploadAssetDocument')} onUploaded={(file) => file && uploadedAssetDocument(assetDocumentAsset, file)} />}
         {assetDocumentError && <p role="alert" className="alert alert-danger">{assetDocumentError}</p>}
-        {assetDocuments.map((doc) => <div key={doc.id}><button className="btn" onClick={() => openProtectedFile(doc.file_url).catch((error) => showError(error))}>{doc.title}</button></div>)}
+        {assetDocuments.map((doc) => <div key={doc.id}><button className="btn" onClick={() => openProtectedFile(doc.file_url).catch((error) => showError(error, t))}>{doc.title}</button></div>)}
         <button className="btn" onClick={() => setAssetDocumentAsset(null)}>{t('common.cancel')}</button>
       </div>}
       <TextEntryDialog open={showClaimForm} title={t('common.dialogs.handoverClaimTitle')} label={t('common.dialogs.handoverClaimLabel')} onSubmit={createClaim} onCancel={() => setShowClaimForm(false)} />
       <div className="card" style={{ padding: 12, marginTop: 20 }}>
         <h4 style={{ fontSize: 13, marginBottom: 8 }}>{t('handover.system.documents')}</h4>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn" onClick={() => downloadPdf(`/api/handover/checklist/${id}/pdf`)}>{t('handover.system.checklistPdf')}</button>
-          <button className="btn" onClick={() => downloadPdf(`/api/handover/assets/${id}/pdf`)}>{t('handover.system.assetRegisterPdf')}</button>
-          <button className="btn" onClick={() => downloadPdf(`/api/handover/warranty-register/${id}/pdf`)}>{t('handover.system.warrantyRegisterPdf')}</button>
-          <button className="btn" onClick={() => downloadPdf(`/api/handover/certificate/${id}/pdf`)}>{t('handover.system.handoverCertificate')}</button>
+          <button className="btn" onClick={() => downloadPdf(`/api/handover/checklist/${id}/pdf`, t)}>{t('handover.system.checklistPdf')}</button>
+          <button className="btn" onClick={() => downloadPdf(`/api/handover/assets/${id}/pdf`, t)}>{t('handover.system.assetRegisterPdf')}</button>
+          <button className="btn" onClick={() => downloadPdf(`/api/handover/warranty-register/${id}/pdf`, t)}>{t('handover.system.warrantyRegisterPdf')}</button>
+          <button className="btn" onClick={() => downloadPdf(`/api/handover/certificate/${id}/pdf`, t)}>{t('handover.system.handoverCertificate')}</button>
         </div>
       </div>
     </div>

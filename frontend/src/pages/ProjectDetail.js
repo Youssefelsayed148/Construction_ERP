@@ -11,6 +11,7 @@ import { projectCan } from '../utils/projectActions';
 import { ErrorState } from '../components/common/States';
 import { canSeeProjectMoney, mayLoad } from '../utils/access';
 import ProjectCalendars from '../components/project/ProjectCalendars';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -352,7 +353,7 @@ function ProjectDetail() {
                         try {
                           await fetchApi(`${API_URL}/projects/${id}/team/${tm.id}`, { method: 'DELETE' });
                           loadProject();
-                        } catch (e) { alert(errorMessage(e, t)); }
+                        } catch (e) { notifyError(errorMessage(e, t)); }
                       }}>
                         <X size={12} />
                       </button>

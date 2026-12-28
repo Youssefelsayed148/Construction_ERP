@@ -14,6 +14,7 @@ import { useLocale } from '../hooks/useLocale';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
 import { Save, Package } from 'lucide-react';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -27,7 +28,7 @@ function download(url, filename, t) {
     a.download = filename;
     a.click();
     URL.revokeObjectURL(a.href);
-  }).catch(e => alert(errorMessage(e, t)));
+  }).catch(e => notifyError(errorMessage(e, t)));
 }
 
 export default function Reports() {
@@ -127,7 +128,7 @@ export default function Reports() {
         project_id: Number(id), report_key: reportKey, name: `${reportKey} weekly`, frequency: 'weekly', format: 'pdf',
       }) });
       loadScheduled();
-    } catch (e) { alert(errorMessage(e, t)); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   const reportSpec = catalog && (catalog.reports || []).find(r => r.key === reportKey);

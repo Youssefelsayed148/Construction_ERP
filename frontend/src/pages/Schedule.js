@@ -17,6 +17,7 @@ import { FORMAT_LOCALE } from '../i18n/config';
 import LoadMore from '../components/common/LoadMore';
 import useProjectSection from '../components/project/useProjectSection';
 import { Plus, CalendarRange, AlertTriangle, TrendingDown, Download, Flag, Zap, History, Users, DollarSign } from 'lucide-react';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -134,7 +135,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
       setShowModal(false);
       setForm({ name: '', work_package_id: null, planned_start: '', planned_finish: '', original_duration: 0, is_milestone: false });
       load();
-    } catch (err) { alert(errorMessage(err, t)); }
+    } catch (err) { notifyError(errorMessage(err, t)); }
   };
 
   const openBudget = (activity) => {
@@ -169,7 +170,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
     try {
       await fetchApi(API_URL + '/schedule/activities/' + progressActivity.id + '/progress', { method: 'POST', body: JSON.stringify({ percent_complete: Number(progressValue), data_date: progressDate, notes: progressNotes || null }) });
       setProgressActivity(null); load();
-    } catch (err) { alert(errorMessage(err, t)); }
+    } catch (err) { notifyError(errorMessage(err, t)); }
   };
   const openAssignments = async (activity) => {
     setAssignmentActivity(activity); setAssignmentError(''); setAssignmentsFailed(false); setAssignments([]); setResources([]);
@@ -218,7 +219,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16, gap: 8, flexWrap: 'wrap' }}>
         <button className="btn" onClick={async () => {
           const res = await apiFetch(`${API_URL}/schedule/activities/export?project_id=${projectId}`);
-          if (!res.ok) { alert(errorMessage(new ApiError({ status: res.status }), t)); return; }
+          if (!res.ok) { notifyError(errorMessage(new ApiError({ status: res.status }), t)); return; }
           const blob = await res.blob();
           const a = document.createElement('a');
           a.href = URL.createObjectURL(blob); a.download = `schedule-${projectId}.csv`; a.click(); URL.revokeObjectURL(a.href);
@@ -226,17 +227,17 @@ export function ActivitiesTab({ projectId, locale, t }) {
         {can('POST /schedule/activities') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('schedule.system.newActivity')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: 16, display: 'grid', gap: 10, maxWidth: 560 }}>
-          <input className="input" required placeholder={t('schedule.system.activityName')} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: 10 }}>
-            <input className="input" type="date" title={t('schedule.system.plannedStart')} value={form.planned_start} onChange={e => setForm({ ...form, planned_start: e.target.value })} />
-            <input className="input" type="date" title={t('schedule.system.plannedFinish')} value={form.planned_finish} onChange={e => setForm({ ...form, planned_finish: e.target.value })} />
+        <form className="card" onSubmit={submit} style={{ marginBottom: 16, display: 'grid', maxWidth: 560 }}>
+          <label className="form-group"><span className="form-label">{t('schedule.system.activityName')} *</span><input className="form-input" required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: 10, rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('schedule.system.plannedStart')}</span><input className="form-input" type="date" value={form.planned_start} onChange={e => setForm({ ...form, planned_start: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('schedule.system.plannedFinish')}</span><input className="form-input" type="date" value={form.planned_finish} onChange={e => setForm({ ...form, planned_finish: e.target.value })} /></label>
           </div>
-          <div className="responsive-grid responsive-grid--two" style={{ gap: 10 }}>
-            <WorkPackageSelect projectId={projectId} value={form.work_package_id} onChange={(v) => setForm({ ...form, work_package_id: v })} />
-            <input className="input" type="number" min="0" placeholder={t('schedule.system.durationDays')} value={form.original_duration} onChange={e => setForm({ ...form, original_duration: e.target.value })} />
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: 10, rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('projects.workPackage.label')}</span><WorkPackageSelect projectId={projectId} value={form.work_package_id} onChange={(v) => setForm({ ...form, work_package_id: v })} /></label>
+            <label className="form-group"><span className="form-label">{t('schedule.system.durationDays')}</span><input className="form-input" type="number" min="0" value={form.original_duration} onChange={e => setForm({ ...form, original_duration: e.target.value })} /></label>
           </div>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, marginBottom: 16 }}>
             <input type="checkbox" checked={form.is_milestone} onChange={e => setForm({ ...form, is_milestone: e.target.checked })} />
             {t('schedule.system.milestone')}
           </label>
@@ -249,10 +250,10 @@ export function ActivitiesTab({ projectId, locale, t }) {
       {progressActivity && (
         <div className="card" role="dialog" aria-label={t('schedule.progressHistory')} style={{ marginTop: 16, display: 'grid', gap: 10 }}>
           <h3>{progressActivity.activity_code} — {t('schedule.progressHistory')}</h3>
-          {can('POST /schedule/activities/:id/progress') && <form onSubmit={submitProgress} style={{ display: 'grid', gap: 8, maxWidth: 560 }}>
-            <label>{t('schedule.percentComplete')}<input className="input" type="number" min="0" max="100" step="0.01" required value={progressValue} onChange={(event) => setProgressValue(event.target.value)} /></label>
-            <label>{t('schedule.dataDate')}<input className="input" type="date" required value={progressDate} onChange={(event) => setProgressDate(event.target.value)} /></label>
-            <label>{t('schedule.progressNotes')}<textarea className="input" value={progressNotes} onChange={(event) => setProgressNotes(event.target.value)} /></label>
+          {can('POST /schedule/activities/:id/progress') && <form onSubmit={submitProgress} style={{ display: 'grid', maxWidth: 560 }}>
+            <label className="form-group"><span className="form-label">{t('schedule.percentComplete')}</span><input className="form-input" type="number" min="0" max="100" step="0.01" required value={progressValue} onChange={(event) => setProgressValue(event.target.value)} /></label>
+            <label className="form-group"><span className="form-label">{t('schedule.dataDate')}</span><input className="form-input" type="date" required value={progressDate} onChange={(event) => setProgressDate(event.target.value)} /></label>
+            <label className="form-group"><span className="form-label">{t('schedule.progressNotes')}</span><textarea className="form-textarea" value={progressNotes} onChange={(event) => setProgressNotes(event.target.value)} /></label>
             <div><button className="btn btn-primary" type="submit">{t('schedule.recordProgress')}</button> <button className="btn" type="button" onClick={() => setProgressActivity(null)}>{t('common.cancel')}</button></div>
           </form>}
           <h4>{t('schedule.history')}</h4>
@@ -265,15 +266,15 @@ export function ActivitiesTab({ projectId, locale, t }) {
           <h3>{assignmentActivity.activity_code} — {t('schedule.resourceAssignments')}</h3>
           {assignmentError && <p role="alert" className="alert alert-danger">{assignmentError}</p>}
           {assignmentsFailed && <ErrorState onRetry={() => openAssignments(assignmentActivity)} />}
-          {can('POST /schedule/activities/:id/assignments') && !assignmentsFailed && <form onSubmit={submitAssignment} className="responsive-grid responsive-grid--auto-170" style={{ gap: 8 }}>
-            <label>{t('schedule.resource')}<select className="input" required value={assignmentForm.resource} onChange={(event) => setAssignmentForm({ ...assignmentForm, resource: event.target.value })}>
+          {can('POST /schedule/activities/:id/assignments') && !assignmentsFailed && <form onSubmit={submitAssignment} className="responsive-grid responsive-grid--auto-170" style={{ columnGap: 8, rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('schedule.resource')}</span><select className="form-select" required value={assignmentForm.resource} onChange={(event) => setAssignmentForm({ ...assignmentForm, resource: event.target.value })}>
               <option value="">{t('schedule.selectResource')}</option>{resources.map((resource) => <option key={resource.resource_type + ':' + resource.resource_id} value={resource.resource_type + ':' + resource.resource_id}>{resource.name} ({t(resource.resource_type === 'employee' ? 'schedule.employee' : 'schedule.equipment')})</option>)}
             </select></label>
-            <label>{t('schedule.assignedFrom')}<input className="input" type="date" required value={assignmentForm.assigned_from} onChange={(event) => setAssignmentForm({ ...assignmentForm, assigned_from: event.target.value })} /></label>
-            <label>{t('schedule.assignedTo')}<input className="input" type="date" min={assignmentForm.assigned_from || undefined} required value={assignmentForm.assigned_to} onChange={(event) => setAssignmentForm({ ...assignmentForm, assigned_to: event.target.value })} /></label>
-            <label>{t('schedule.allocationPercent')}<input className="input" type="number" min="0.01" max="100" step="0.01" required value={assignmentForm.allocation_percent} onChange={(event) => setAssignmentForm({ ...assignmentForm, allocation_percent: event.target.value })} /></label>
-            <label>{t('schedule.assignmentNotes')}<input className="input" value={assignmentForm.notes} onChange={(event) => setAssignmentForm({ ...assignmentForm, notes: event.target.value })} /></label>
-            <div style={{ alignSelf: 'end' }}><button className="btn btn-primary" disabled={!resources.length} type="submit">{t('schedule.addAssignment')}</button></div>
+            <label className="form-group"><span className="form-label">{t('schedule.assignedFrom')}</span><input className="form-input" type="date" required value={assignmentForm.assigned_from} onChange={(event) => setAssignmentForm({ ...assignmentForm, assigned_from: event.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('schedule.assignedTo')}</span><input className="form-input" type="date" min={assignmentForm.assigned_from || undefined} required value={assignmentForm.assigned_to} onChange={(event) => setAssignmentForm({ ...assignmentForm, assigned_to: event.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('schedule.allocationPercent')}</span><input className="form-input" type="number" min="0.01" max="100" step="0.01" required value={assignmentForm.allocation_percent} onChange={(event) => setAssignmentForm({ ...assignmentForm, allocation_percent: event.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('schedule.assignmentNotes')}</span><input className="form-input" value={assignmentForm.notes} onChange={(event) => setAssignmentForm({ ...assignmentForm, notes: event.target.value })} /></label>
+            <div style={{ alignSelf: 'end', marginBottom: 16 }}><button className="btn btn-primary" disabled={!resources.length} type="submit">{t('schedule.addAssignment')}</button></div>
           </form>}
           {assignments.length ? <div className="table-container"><table className="table"><thead><tr><th>{t('schedule.resource')}</th><th>{t('schedule.assignedFrom')}</th><th>{t('schedule.assignedTo')}</th><th>{t('schedule.allocationPercent')}</th><th>{t('schedule.assignmentStatus')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
             {assignments.map((item) => <tr key={item.id}><td>{item.employee_name || item.asset_name}</td><td>{fmtDate(item.assigned_from)}</td><td>{fmtDate(item.assigned_to)}</td><td>{item.allocation_percent}%</td><td>{assignmentStatusLabel(item.status)}</td><td>{can('PUT /schedule/assignments/:id/status') && ['planned', 'active'].includes(item.status) && <><button className="btn" onClick={() => updateAssignmentStatus(item, item.status === 'planned' ? 'active' : 'completed')}>{t(item.status === 'planned' ? 'schedule.startAssignment' : 'schedule.completeAssignment')}</button> <button className="btn" onClick={() => updateAssignmentStatus(item, 'cancelled')}>{t('schedule.cancelAssignment')}</button></>}</td></tr>)}
@@ -285,8 +286,8 @@ export function ActivitiesTab({ projectId, locale, t }) {
         <div className="card" role="dialog" aria-label={t('schedule.activityBudget')} style={{ marginTop: 16, display: 'grid', gap: 10, maxWidth: 560 }}>
           <h3>{budgetActivity.activity_code} — {t('schedule.activityBudget')}</h3>
           {budgetError && <p role="alert" className="alert alert-danger">{budgetError}</p>}
-          <form onSubmit={submitBudget} style={{ display: 'grid', gap: 8 }}>
-            <label>{t('schedule.budgetAtCompletion')}<input className="input" type="number" min="0" step="0.01" value={budgetCost} onChange={(event) => setBudgetCost(event.target.value)} /></label>
+          <form onSubmit={submitBudget} style={{ display: 'grid' }}>
+            <label className="form-group"><span className="form-label">{t('schedule.budgetAtCompletion')}</span><input className="form-input" type="number" min="0" step="0.01" value={budgetCost} onChange={(event) => setBudgetCost(event.target.value)} /></label>
             <small>{t('schedule.budgetAtCompletionHelp')}</small>
             <div><button className="btn btn-primary" type="submit" disabled={savingBudget}>{savingBudget ? t('common.loading') : t('common.save')}</button> <button className="btn" type="button" disabled={savingBudget} onClick={() => setBudgetActivity(null)}>{t('common.cancel')}</button></div>
           </form>
@@ -464,13 +465,13 @@ function BaselinesTab({ projectId, locale, t }) {
       await fetchApi(`${API_URL}/schedule/baselines`, { method: 'POST', body: JSON.stringify({ project_id: Number(projectId), name: name || 'Baseline' }) });
       setName('');
       load();
-    } catch (err) { alert(errorMessage(err, t)); }
+    } catch (err) { notifyError(errorMessage(err, t)); }
   };
 
   return (
     <div>
-      {can('POST /schedule/baselines') && <form onSubmit={submit} className="card" style={{ display: 'flex', gap: 8, marginBottom: 16, maxWidth: 480 }}>
-        <input className="input" placeholder={t('schedule.system.baselineName')} value={name} onChange={e => setName(e.target.value)} required />
+      {can('POST /schedule/baselines') && <form onSubmit={submit} className="card" style={{ display: 'flex', gap: 8, marginBottom: 16, maxWidth: 480, alignItems: 'flex-end' }}>
+        <label className="form-group" style={{ flex: 1, margin: 0 }}><span className="form-label">{t('schedule.system.baselineName')} *</span><input className="form-input" value={name} onChange={e => setName(e.target.value)} required /></label>
         <button className="btn btn-primary" type="submit">{t('schedule.system.capture')}</button>
       </form>}
       {loadFailed && <ErrorState onRetry={() => load()} />}

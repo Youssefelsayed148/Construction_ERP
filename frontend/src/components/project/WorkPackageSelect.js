@@ -6,7 +6,7 @@ const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api
 
 // Picks one of the project's work packages (by id). ITPs, WIRs and schedule activities reference a package
 // by foreign key; free text is no longer accepted by the API. Shows its own loading, empty and error states.
-export default function WorkPackageSelect({ projectId, value, onChange, required = false, className = 'input' }) {
+export default function WorkPackageSelect({ projectId, value, onChange, required = false, className = 'form-select' }) {
   const { t } = useLocale();
   const [state, setState] = useState({ loading: true, error: false, rows: [] });
 

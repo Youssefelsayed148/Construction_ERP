@@ -9,6 +9,7 @@ import LoadMore from '../components/common/LoadMore';
 import { Plus, Building2, LayoutGrid, Trash2 } from 'lucide-react';
 import { formatCurrency, localizedName } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -188,7 +189,7 @@ function BuildingPanel({ projectId, building, locale, t, onBulk, onAddUnit, onCh
         method: 'POST', body: JSON.stringify({ status, ...extra }),
       });
       load(); onChanged();
-    } catch (e) { alert(errorMessage(e, t)); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   const submitContractAmount = async (amount) => {
@@ -214,7 +215,7 @@ function BuildingPanel({ projectId, building, locale, t, onBulk, onAddUnit, onCh
     try {
       await fetchApi(`${API_URL}/sales/units/${unit.id}`, { method: 'DELETE' });
       load(); onChanged();
-    } catch (e) { alert(errorMessage(e, t)); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   const filtered = statusFilter === 'all' ? units : units.filter(u => u.status === statusFilter);
