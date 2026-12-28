@@ -97,9 +97,25 @@ describe('route guard', () => {
 
   test('/admin opens the first permitted area', async () => {
     await open('/admin', user('storekeeper'));
-    expect(window.location.pathname).toBe('/admin/inventory-documents');
+    expect(window.location.pathname).toBe('/admin/replenishment');
     expect(container.querySelector('main .admin-workspace')).not.toBeNull();
     expect(container.querySelector('.sidebar a[href="/admin"]').className).toContain('active');
+  });
+
+  test('the stock documents have their own page, and the old administration address leads there with its filters', async () => {
+    await open('/admin/inventory-documents?type=returns&project_id=5', user('storekeeper'));
+    expect(window.location.pathname).toBe('/inventory/documents');
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ tab: 'returns', project_id: '5' });
+    expect(container.querySelector('main .stock-page')).not.toBeNull();
+    expect(calls().some((url) => /\/inventory\/returns\?.*project_id=5/.test(url))).toBe(true);
+  });
+
+  test.each(['accountant_ap', 'client_executive'])('%s cannot open the stock documents by either address', async (role) => {
+    await open('/inventory/documents', user(role));
+    expect(container.textContent).toContain(EN.noAccess);
+    await open('/admin/inventory-documents', user(role));
+    expect(container.textContent).toContain(EN.noAccess);
+    expect(calls().filter((url) => url.includes('/inventory/'))).toEqual([]);
   });
 
   test('an old session without a grant list keeps its pages', async () => {

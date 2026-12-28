@@ -2,9 +2,11 @@ import { formatDateTime } from '../utils/formatters';
 import { translateEnum } from '../i18n/enums';
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, ShieldCheck, ClipboardList, CheckCircle2, XCircle } from 'lucide-react';
+import { Bot, ShieldCheck, ClipboardList, CheckCircle2, History, XCircle } from 'lucide-react';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
+import TabBar from '../components/common/TabBar';
+import { useUrlTab } from '../hooks/useUrlTab';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -27,9 +29,11 @@ async function fetchApi(url, options = {}) {
 // actions where the agent proposed a high-risk operation and a human with
 // the required authority must approve (executes) or reject it.
 
+const TAB_KEYS = ['requests', 'calls'];
+
 export default function AgentActivity() {
   const { t } = useLocale();
-  const [tab, setTab] = useState('requests');
+  const [tab, setTab] = useUrlTab(TAB_KEYS, 'requests');
   const [calls, setCalls] = useState([]);
   const callsLength = useRef(0); callsLength.current = calls.length;
   const [requests, setRequests] = useState([]);
@@ -101,15 +105,10 @@ export default function AgentActivity() {
         <button className="btn" onClick={load}>{t('agents.system.refresh')}</button>
       </div>
 
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-        <button className={`btn ${tab === 'requests' ? 'btn-primary' : ''}`} onClick={() => setTab('requests')}>
-          <ClipboardList size={14} style={{ verticalAlign: '-2px', marginInlineEnd: 4 }} />
-          {t('agents.system.agentRequests')} ({pending.length} {t('agents.system.pending')})
-        </button>
-        <button className={`btn ${tab === 'calls' ? 'btn-primary' : ''}`} onClick={() => setTab('calls')}>
-          {t('agents.system.toolCallLog')}
-        </button>
-      </div>
+      <TabBar active={tab} onSelect={setTab} label={t('agents.system.agentActivity')} items={[
+        { key: 'requests', icon: ClipboardList, label: t('agents.system.agentRequests'), count: pending.length },
+        { key: 'calls', icon: History, label: t('agents.system.toolCallLog') },
+      ]} />
 
       {error && <div className="alert alert-danger" style={{ marginBottom: 12 }}>{error}</div>}
       {loading && <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>}
@@ -132,7 +131,7 @@ export default function AgentActivity() {
                 </td></tr>
               )}
               {requests.map((r) => (
-                <tr key={r.id}>
+                <tr key={r.id} data-item-id={r.id}>
                   <td>{r.id}</td>
                   <td style={{ fontWeight: 500 }}>{r.tool}</td>
                   <td>{r.requesting_user_name || `#${r.requesting_user_id}`}</td>
@@ -189,7 +188,7 @@ export default function AgentActivity() {
             <tbody>
               {calls.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 24 }}>{t('agents.system.noToolCallsYet')}</td></tr>}
               {calls.map((c) => (
-                <tr key={c.id}>
+                <tr key={c.id} data-item-id={c.id}>
                   <td style={{ fontSize: 12 }}>{formatDateTime(c.created_at)}</td>
                   <td style={{ fontWeight: 500 }}>{c.tool}</td>
                   <td><span className="badge badge-info">{c.risk}</span></td>

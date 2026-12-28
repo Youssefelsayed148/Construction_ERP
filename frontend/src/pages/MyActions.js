@@ -1,53 +1,30 @@
-import { formatDate as sharedDate } from '../utils/formatters';
-import { translateEnum } from '../i18n/enums';
-import { apiBody } from '../services/apiClient';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Bell, ClipboardList, History, Inbox, ListChecks } from 'lucide-react';
 import { useLocale } from '../hooks/useLocale';
+import { useUrlTab } from '../hooks/useUrlTab';
+import { useSessionUser } from '../store/AuthContext';
 import { errorMessage } from '../utils/errorMessage';
-import ReasonDialog from '../components/common/ReasonDialog';
-import useReasonPrompt from '../components/common/useReasonPrompt';
-import { Link } from 'react-router-dom';
-import LoadMore from '../components/common/LoadMore';
-import {
-  AlertTriangle, CalendarClock, Clock, CircleCheck, Forward,
-  Inbox, Bell,
-} from 'lucide-react';
+import { mayLoad } from '../utils/access';
+import TabBar from '../components/common/TabBar';
+import { ErrorState, LoadingState } from '../components/common/States';
+import { ApprovalsSection, approvalViews } from './Approvals';
+import ShortcutBar from './mywork/ShortcutBar';
+import TodoTab from './mywork/TodoTab';
+import NotificationsTab from './mywork/NotificationsTab';
+import { groupTodo, openCount } from './mywork/todo';
+import { getJson, sendJson } from './mywork/api';
+import '../styles/mywork.css';
 
-const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiBody(url, { headers: headers(), ...options });
-
-const PRIORITY_STYLES = {
-  critical: { color: '#b91c1c', fontWeight: 700 },
-  high: { color: '#c2410c' },
-  medium: { color: '#a16207' },
-  low: { color: '#4d7c0f' },
-};
-
-const BUCKET_ORDER = ['overdue', 'due_today', 'due_soon', 'awaiting_me', 'delegated', 'recently_completed'];
-
-const BUCKET_ICONS = {
-  overdue: AlertTriangle,
-  due_today: CalendarClock,
-  due_soon: Clock,
-  awaiting_me: Inbox,
-  delegated: Forward,
-  recently_completed: CircleCheck,
-};
-
-const formatDate = sharedDate;
+const NOTIFICATIONS_PAGE = 50;
+const APPROVAL_VIEW = { approvals: 'pending', requests: 'mine', audit: 'audit' };
 
 class ActionsBoundary extends React.Component {
   state = { failed: false, attempt: 0 };
   static getDerivedStateFromError() { return { failed: true }; }
   render() {
     if (this.state.failed) return <div className="page-container" role="alert">
-      <h1>{this.props.t('actions.title')}</h1>
+      <h1>{this.props.t('actions.myActions.title')}</h1>
       <p>{this.props.t('actions.system.displayFailed')}</p>
       <button className="btn btn-primary" onClick={() => this.setState(state => ({ failed: false, attempt: state.attempt + 1 }))}>
         {this.props.t('actions.system.retry')}
@@ -57,227 +34,118 @@ class ActionsBoundary extends React.Component {
   }
 }
 
+// My Work, the start page: tasks, approvals and notifications in one place.
 export default function MyActions() {
   const { t } = useLocale();
-  return <ActionsBoundary t={t}><MyActionsContent /></ActionsBoundary>;
+  return <ActionsBoundary t={t}><MyWork /></ActionsBoundary>;
 }
 
-function MyActionsContent() {
-  const { locale, t } = useLocale();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [chosenBucket, setBucket] = useState(null);
-  const [priorityFilter, setPriorityFilter] = useState('all');
-  const [notifications, setNotifications] = useState([]);
-  const notificationsLength = useRef(0); notificationsLength.current = notifications.length;
-  const [notificationsTotalCount, setNotificationsTotalCount] = useState(null);
-  const [loadingMoreNotifications, setLoadingMoreNotifications] = useState(false);
+function MyWork() {
+  const { t } = useLocale();
+  const user = useSessionUser();
+  const [params, setParams] = useSearchParams();
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // Each tab needs the grant of the API behind it; nothing is requested without it.
+  const views = approvalViews(user);
+  const mayTodo = mayLoad(user, 'actions');
+  const mayNotifications = mayLoad(user, 'notifications');
+  const keys = [mayTodo && 'todo', views.pending && 'approvals', views.mine && 'requests', mayNotifications && 'notifications', views.audit && 'audit'].filter(Boolean);
+  const [tab, setTab] = useUrlTab(keys, keys[0]);
+
+  const [todo, setTodo] = useState({ buckets: null, error: null });
+  const [notes, setNotes] = useState({ list: null, error: null });
+  const [pendingCount, setPendingCount] = useState(0);
+  const [marking, setMarking] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const shownNotes = useRef(0); shownNotes.current = notes.list?.rows.length || 0;
+
+  const loadTodo = useCallback(async () => {
+    if (!mayTodo) return;
+    try { const body = await getJson('/actions/my'); setTodo({ buckets: body.buckets || {}, error: null }); }
+    catch (error) { setTodo((current) => ({ ...current, error })); }
+  }, [mayTodo]);
+
+  const loadNotes = useCallback(async () => {
+    if (!mayNotifications) return;
     try {
-      const [actionsRes, notifRes] = await Promise.all([
-        fetchApi(`${API_URL}/actions/my`),
-        fetchApi(`${API_URL}/notifications?limit=200&offset=0`),
-      ]);
-      setData(actionsRes);
-      setNotifications(notifRes.data || []);
-      setNotificationsTotalCount(notifRes.totalCount ?? null);
-      setError(null);
-    } catch (e) {
-      setError(e);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      const body = await getJson(`/notifications?limit=${NOTIFICATIONS_PAGE}&offset=0`);
+      const rows = body.data || [];
+      setNotes({ list: { rows, total: body.totalCount ?? null, unread: body.unread ?? rows.filter((row) => row.status === 'unread').length }, error: null });
+    } catch (error) { setNotes((current) => ({ ...current, error })); }
+  }, [mayNotifications]);
 
-  const loadMoreNotifications = async () => {
-    setLoadingMoreNotifications(true);
+  // The open approvals tab reports its own count; the other tabs ask for the number alone.
+  const countPending = useCallback(async () => {
+    if (!views.pending || tab === 'approvals') return;
+    try { const body = await getJson('/approvals/pending?limit=1&offset=0'); setPendingCount(body.totalCount ?? body.count ?? 0); }
+    catch { /* the tab itself shows the problem */ }
+  }, [views.pending, tab]);
+
+  useEffect(() => { loadTodo(); }, [loadTodo, tab]);
+  useEffect(() => { loadNotes(); }, [loadNotes]);
+  useEffect(() => { countPending(); }, [countPending]);
+
+  const loadMoreNotes = async () => {
+    setLoadingMore(true);
     try {
-      const result = await fetchApi(`${API_URL}/notifications?limit=200&offset=${notificationsLength.current}`);
-      setNotifications(current => [...current, ...(result.data || [])]);
-      setNotificationsTotalCount(result.totalCount ?? null);
-    } catch (e) { setError(e); }
-    finally { setLoadingMoreNotifications(false); }
-  };
-
-  useEffect(() => { load(); }, [load]);
-
-  const act = async (id, action, body) => {
-    try {
-      await fetchApi(`${API_URL}/actions/${id}/${action}`, { method: 'POST', body: JSON.stringify(body || {}) });
-      await load();
-    } catch (e) {
-      setError(e);
-    }
-  };
-
-  const { withReason, reasonDialog } = useReasonPrompt();
-  const [rejecting, setRejecting] = useState(null);
-  const [deciding, setDeciding] = useState(false);
-  const decide = async (item, decision, comment) => {
-    if (deciding) return;
-    setDeciding(true); setError(null);
-    const { path, kind } = item.decision;
-    try {
-      await withReason((extra) => {
-        const reason = extra.comment || comment;
-        return kind === 'request'
-          ? fetchApi(`${API_URL}${path}/${decision}`, { method: 'PUT', body: JSON.stringify({ notes: reason || null }) })
-          : fetchApi(`${API_URL}${path}`, { method: 'POST', body: JSON.stringify({ decision, ...(comment ? { comment } : {}), ...extra }) });
-      });
-      setRejecting(null);
-      await load();
-    } catch (e) { setRejecting(null); setError(e); }
-    finally { setDeciding(false); }
+      const body = await getJson(`/notifications?limit=${NOTIFICATIONS_PAGE}&offset=${shownNotes.current}`);
+      setNotes((current) => ({ list: { ...current.list, rows: [...current.list.rows, ...(body.data || [])], total: body.totalCount ?? null }, error: null }));
+    } catch (error) { setNotes((current) => ({ ...current, error })); }
+    finally { setLoadingMore(false); }
   };
 
   const markRead = async (id) => {
     try {
-      await fetchApi(`${API_URL}/notifications/${id}/read`, { method: 'POST' });
-      await load();
-    } catch (e) {
-      setError(e);
-    }
+      await sendJson(`/notifications/${id}/read`, 'POST');
+      setNotes((current) => ({ error: null, list: { ...current.list, unread: Math.max(0, current.list.unread - 1),
+        rows: current.list.rows.map((row) => (row.id === id ? { ...row, status: 'read' } : row)) } }));
+    } catch (error) { setNotes((current) => ({ ...current, error })); }
+  };
+  const markAllRead = async () => {
+    setMarking(true);
+    try {
+      await sendJson('/notifications/read-all', 'POST');
+      setNotes((current) => ({ error: null, list: { ...current.list, unread: 0, rows: current.list.rows.map((row) => ({ ...row, status: 'read' })) } }));
+    } catch (error) { setNotes((current) => ({ ...current, error })); }
+    finally { setMarking(false); }
   };
 
-  const buckets = data?.buckets || {};
-  // Until a tab is chosen, open the first one that has work in it, so a waiting approval is never behind an empty tab.
-  const bucket = chosenBucket || ['overdue', 'due_today', 'due_soon', 'awaiting_me'].find((key) => buckets[key]?.length) || 'overdue';
-  const titleOf = (item) => (locale !== 'en' && item.entity_type ? `${translateEnum(t, 'entityType', item.entity_type)} #${item.source_id}` : item.title);
-  const items = (buckets[bucket] || []).filter(
-    (i) => priorityFilter === 'all' || i.priority === priorityFilter
-  );
+  const closeLinked = useCallback(() => setParams((current) => {
+    const next = new URLSearchParams(current); next.delete('item'); return next;
+  }, { replace: true }), [setParams]);
 
-  const L = {
-    title: t('actions.myActions.title'),
-    overdue: t('actions.myActions.overdue'), due_today: t('actions.myActions.dueToday'), due_soon: t('actions.myActions.dueSoon'),
-    awaiting_me: t('actions.myActions.awaitingMe'), delegated: t('actions.myActions.delegated'), recently_completed: t('actions.myActions.recentlyCompleted'),
-    priority: t('actions.myActions.priority'), all: t('actions.myActions.all'), due: t('actions.myActions.due'), noDue: t('actions.myActions.noDue'),
-    acknowledge: t('actions.myActions.acknowledge'), complete: t('actions.myActions.complete'), empty: t('actions.myActions.empty'),
-    source: t('actions.myActions.source'), status: t('actions.myActions.status'), delegated_to: t('actions.myActions.delegatedTo'),
-    notifications: t('actions.myActions.notifications'), markRead: t('actions.myActions.markRead'), noNotifs: t('actions.myActions.noNotifs'),
+  const groups = useMemo(() => groupTodo(todo.buckets || {}), [todo.buckets]);
+  const tabs = {
+    todo: { icon: ListChecks, label: t('actions.myActions.todo'), count: openCount(groups) },
+    approvals: { icon: Inbox, label: t('actions.myActions.approvals'), count: pendingCount },
+    requests: { icon: ClipboardList, label: t('approvals.system.myRequests') },
+    notifications: { icon: Bell, label: t('actions.myActions.notifications'), count: notes.list?.unread || 0 },
+    audit: { icon: History, label: t('approvals.system.auditLog'), more: true },
   };
+
+  const problem = tab === 'todo' ? todo.error : tab === 'notifications' ? notes.error : null;
+  const reload = tab === 'todo' ? loadTodo : loadNotes;
+  const waiting = !problem && ((tab === 'todo' && !todo.buckets) || (tab === 'notifications' && !notes.list));
 
   return (
-    <div className="page-container">
-      <h1>{L.title}</h1>
-      {error && <div style={{ color: '#b91c1c', marginBottom: 12 }}>{errorMessage(error, t)}</div>}
+    <div className="page-container mywork">
+      <div className="page-header"><h1>{t('actions.myActions.title')}</h1></div>
+      <ShortcutBar user={user} />
+      <TabBar items={keys.map((key) => ({ key, ...tabs[key] }))} active={tab} onSelect={setTab} label={t('actions.myActions.title')} />
 
-      {/* Bucket tabs */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-        {BUCKET_ORDER.map((key) => {
-          const Icon = BUCKET_ICONS[key];
-          const active = bucket === key;
-          return (
-            <button
-              key={key}
-              onClick={() => setBucket(key)}
-              className={active ? 'btn btn-primary' : 'btn btn-outline'}
-              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-            >
-              <Icon size={16} />
-              {L[key]} ({(buckets[key] || []).length})
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Priority filter */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-        <span>{L.priority}:</span>
-        {['all', 'critical', 'high', 'medium', 'low'].map((p) => (
-          <button
-            key={p}
-            onClick={() => setPriorityFilter(p)}
-            className={priorityFilter === p ? 'btn btn-primary' : 'btn btn-outline'}
-          >
-            {p === 'all' ? L.all : translateEnum(t, 'priority', p)}
-          </button>
-        ))}
-      </div>
-
-      {loading ? (
-        <div>{t('actions.system.loading')}</div>
-      ) : (
-        <div className="card">
-          <div className="card-header"><span className="card-title">{L[bucket]}</span></div>
-          {items.length === 0 && <div style={{ padding: 16 }}>{L.empty}</div>}
-          <div className="table-container"><table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id} style={{ borderTop: '1px solid var(--color-border, #e5e7eb)' }}>
-                  <td style={{ padding: 12 }}>
-                    <div style={{ fontWeight: 600 }}>{titleOf(item)}</div>
-                    <div style={{ fontSize: 12, opacity: 0.7, marginTop: 4 }}>
-                      {L.source}: {translateEnum(t, 'entityType', item.entity_type || item.source_type)}
-                      {item.source_id != null ? ` #${item.source_id}` : ''}
-                      {' · '}{L.status}: {translateEnum(t, 'status', item.status)}
-                      {item.delegated_to_user_id != null && Number(item.delegated_to_user_id) !== Number(item.assigned_user_id) ? ` · ${L.delegated_to} #${item.delegated_to_user_id}` : ''}
-                    </div>
-                  </td>
-                  <td style={{ padding: 12, whiteSpace: 'nowrap' }}>
-                    <span style={{ ...PRIORITY_STYLES[item.priority] || {}, fontWeight: 700 }}>{translateEnum(t, 'priority', item.priority)}</span>
-                  </td>
-                  <td style={{ padding: 12, whiteSpace: 'nowrap' }}>
-                    {item.due_date ? `${L.due}: ${formatDate(item.due_date, locale)}` : L.noDue}
-                  </td>
-                  <td style={{ padding: 12, whiteSpace: 'nowrap', textAlign: 'end' }}>
-                    {!item.acknowledged_at && item.assigned_user_id && (
-                      <button className="btn btn-outline" style={{ marginInlineEnd: 6 }} onClick={() => act(item.id, 'acknowledge')}>
-                        {L.acknowledge}
-                      </button>
-                    )}
-                    {item.decision && (<>
-                      <button className="btn btn-success" disabled={deciding} onClick={() => decide(item, 'approve')}>{t('actions.myActions.approve')}</button>
-                      <button className="btn btn-danger" style={{ marginInlineStart: 6 }} disabled={deciding} onClick={() => setRejecting(item)}>{t('actions.myActions.reject')}</button>
-                    </>)}
-                    {!item.decision && item.workflow_step_instance_id != null && item.project_id != null && (item.status === 'open' || item.status === 'in_progress') && (
-                      <Link className="btn btn-outline" to={`/projects/${item.project_id}`}>{t('actions.myActions.openProject')}</Link>
-                    )}
-                    {item.workflow_step_instance_id == null && (item.status === 'open' || item.status === 'in_progress') && (
-                      <button className="btn btn-success" onClick={() => act(item.id, 'complete')}>
-                        {L.complete}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table></div>
-        </div>
+      {problem && <ErrorState message={errorMessage(problem, t)} onRetry={reload} />}
+      {waiting && <LoadingState />}
+      {tab === 'todo' && todo.buckets && (
+        <TodoTab user={user} groups={groups} approvalsOpen={views.pending} onChanged={() => Promise.all([loadTodo(), countPending()])} />
       )}
-
-      <ReasonDialog open={Boolean(rejecting)} title={t('actions.myActions.reject')} message={rejecting && titleOf(rejecting)} confirmLabel={t('actions.myActions.reject')}
-        reasonRequired busy={deciding} onCancel={() => setRejecting(null)} onConfirm={(reason) => decide(rejecting, 'reject', reason)} />
-      {reasonDialog}
-
-      {/* Notifications inbox */}
-      <div className="card" style={{ marginTop: 24 }}>
-        <div className="card-header">
-          <span className="card-title"><Bell size={16} style={{ display: 'inline', marginRight: 6 }} />{L.notifications}</span>
-        </div>
-        {notifications.length === 0 ? (
-          <div style={{ padding: 16 }}>{L.noNotifs}</div>
-        ) : (
-          <div>
-            {notifications.map((n) => (
-              <div key={n.id} style={{ padding: 12, borderTop: '1px solid var(--color-border, #e5e7eb)', display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                <div>
-                  <div style={{ fontWeight: n.status === 'unread' ? 700 : 400 }}>{n.title}</div>
-                  {n.body && <div style={{ fontSize: 12, opacity: 0.8 }}>{n.body}</div>}
-                  <div style={{ fontSize: 11, opacity: 0.6 }}>{formatDate(n.created_at, locale)}</div>
-                </div>
-                {n.status === 'unread' && (
-                  <button className="btn btn-outline" onClick={() => markRead(n.id)}>{L.markRead}</button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-        <LoadMore loadedCount={notifications.length} totalCount={notificationsTotalCount} loading={loadingMoreNotifications} t={t} onLoadMore={loadMoreNotifications} />
-      </div>
+      {APPROVAL_VIEW[tab] && (
+        <ApprovalsSection key={tab} view={APPROVAL_VIEW[tab]} linkedId={params.get('item')} onLinkedClose={closeLinked}
+          onCount={tab === 'approvals' ? setPendingCount : undefined} />
+      )}
+      {tab === 'notifications' && notes.list && (
+        <NotificationsTab list={notes.list} mayMark={mayLoad(user, 'notifications', 'edit')} busy={marking} loadingMore={loadingMore}
+          onRead={markRead} onReadAll={markAllRead} onLoadMore={loadMoreNotes} />
+      )}
     </div>
   );
 }
