@@ -19,27 +19,30 @@ const userFor = (role, extra = []) => {
 const mainTabs = (user) => mainMenuItems.filter((item) => isMenuItemVisible(user, item)).map((item) => item.path.slice(1));
 const projectTabs = (user) => visibleGroups(user, 5, 'mixed').flatMap((group) => (group.key === 'overview' ? ['overview'] : group.tabs.map((tab) => tab.path)));
 
-const LEGACY_MAIN = 'dashboard projects inventory deliveries reservations procurement/comparison clients suppliers assets hr hr/payroll expenses invoices cash-flow legal approvals my-actions notification-preferences';
-const ALL_MAIN = `${LEGACY_MAIN} settings admin agent-activity`;
+// The menu's own order. Approvals are a tab of My Work (/my-actions).
+const ORDER = 'my-actions dashboard projects inventory deliveries reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal admin settings agent-activity notification-preferences'.split(' ');
+const inMenuOrder = (list) => list.split(' ').sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).join(' ');
+const LEGACY_MAIN = 'my-actions dashboard projects inventory deliveries reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal notification-preferences';
+const ALL_MAIN = inMenuOrder(`${LEGACY_MAIN} admin settings agent-activity`);
 const ALL_PROJECT = 'overview boq locations schedule site site-workspace work-orders qhse hse operations documents reports handover units';
 
 const MAIN = {
   owner: ALL_MAIN, admin: ALL_MAIN, owner_ceo: ALL_MAIN, coo: ALL_MAIN,
-  project_manager: 'dashboard projects inventory deliveries reservations clients suppliers invoices approvals my-actions notification-preferences admin',
-  site_manager: 'dashboard projects reservations approvals my-actions notification-preferences',
-  site_engineer: 'projects reservations my-actions notification-preferences',
-  qa_qc_manager: 'dashboard projects approvals my-actions notification-preferences admin',
-  hse_manager: 'dashboard projects approvals my-actions notification-preferences',
-  procurement_manager: 'dashboard projects inventory deliveries reservations procurement/comparison suppliers invoices approvals my-actions notification-preferences admin',
-  procurement_officer: 'projects inventory deliveries reservations procurement/comparison suppliers my-actions notification-preferences',
-  storekeeper: 'projects inventory deliveries reservations my-actions notification-preferences admin',
-  finance_manager: 'dashboard projects inventory reservations procurement/comparison clients suppliers hr hr/payroll expenses invoices cash-flow approvals my-actions notification-preferences admin',
-  accountant_ap: 'dashboard inventory procurement/comparison suppliers expenses invoices cash-flow approvals my-actions notification-preferences',
-  accountant_ar: 'dashboard clients expenses invoices cash-flow approvals my-actions notification-preferences',
-  quantity_surveyor: 'projects procurement/comparison invoices approvals my-actions notification-preferences admin',
-  commercial_manager: 'dashboard projects clients invoices cash-flow approvals my-actions notification-preferences admin',
-  contracts_manager: 'dashboard projects clients invoices legal approvals my-actions notification-preferences admin',
-  hr_manager: 'dashboard projects hr hr/payroll approvals my-actions notification-preferences',
+  project_manager: 'my-actions dashboard projects inventory deliveries reservations suppliers invoices clients admin notification-preferences',
+  site_manager: 'my-actions dashboard projects reservations notification-preferences',
+  site_engineer: 'my-actions projects reservations notification-preferences',
+  qa_qc_manager: 'my-actions dashboard projects admin notification-preferences',
+  hse_manager: 'my-actions dashboard projects notification-preferences',
+  procurement_manager: 'my-actions dashboard projects inventory deliveries reservations procurement/comparison suppliers invoices admin notification-preferences',
+  procurement_officer: 'my-actions projects inventory deliveries reservations procurement/comparison suppliers notification-preferences',
+  storekeeper: 'my-actions projects inventory deliveries reservations admin notification-preferences',
+  finance_manager: 'my-actions dashboard projects inventory reservations procurement/comparison suppliers invoices expenses cash-flow hr hr/payroll clients admin notification-preferences',
+  accountant_ap: 'my-actions dashboard inventory procurement/comparison suppliers invoices expenses cash-flow notification-preferences',
+  accountant_ar: 'my-actions dashboard invoices expenses cash-flow clients notification-preferences',
+  quantity_surveyor: 'my-actions projects procurement/comparison invoices admin notification-preferences',
+  commercial_manager: 'my-actions dashboard projects invoices cash-flow clients admin notification-preferences',
+  contracts_manager: 'my-actions dashboard projects invoices clients legal admin notification-preferences',
+  hr_manager: 'my-actions dashboard projects hr hr/payroll notification-preferences',
 };
 const PROJECT = {
   owner: ALL_PROJECT, admin: ALL_PROJECT, owner_ceo: ALL_PROJECT, coo: ALL_PROJECT, project_manager: ALL_PROJECT, finance_manager: ALL_PROJECT,
@@ -62,18 +65,13 @@ const PROJECT = {
 const PENDING = {
   owner_ceo: { 'handover:view': 'handover', 'agent:view': 'agent-activity' },
   coo: { 'handover:view': 'handover', 'agent:view': 'agent-activity' },
-  site_manager: { 'approvals:view': 'approvals' },
-  hr_manager: { 'approvals:view': 'approvals' },
   // handover:view also opens the warranty SLA list, the one administration area of this role
-  qa_qc_manager: { 'approvals:view': 'approvals', 'handover:view': ['handover', 'admin'] },
-  hse_manager: { 'approvals:view': 'approvals' },
-  procurement_manager: { 'approvals:view': 'approvals' },
+  qa_qc_manager: { 'handover:view': ['handover', 'admin'] },
   procurement_officer: { 'projects:view': ['projects', 'overview'] },
   accountant_ap: { 'invoices:view': 'invoices' },
   accountant_ar: { 'expenses:view': 'expenses' },
-  quantity_surveyor: { 'approvals:view': 'approvals', 'procurement:see_supplier_value': 'procurement/comparison' },
-  commercial_manager: { 'approvals:view': 'approvals' },
-  contracts_manager: { 'approvals:view': 'approvals', 'boq:view': 'boq' },
+  quantity_surveyor: { 'procurement:see_supplier_value': 'procurement/comparison' },
+  contracts_manager: { 'boq:view': 'boq' },
 };
 const waiting = (role) => Object.entries(PENDING[role] || {}).filter(([grant]) => !fixture.roles[role].includes(grant)).flatMap(([, tab]) => tab);
 
@@ -94,7 +92,7 @@ describe('tabs per role from the migrated grants', () => {
   test.each(['manager', 'staff', 'accountant', 'engineer', 'site_supervisor', 'purchasing_mgr', 'legal_mgr', 'maintenance_mgr'])(
     'legacy %s keeps every tab it had', (role) => {
       const user = userFor(role);
-      expect(mainTabs(user)).toEqual(`${LEGACY_MAIN} admin`.split(' '));
+      expect(mainTabs(user)).toEqual(inMenuOrder(`${LEGACY_MAIN} admin`).split(' '));
       expect(projectTabs(user)).toEqual(ALL_PROJECT.split(' '));
     });
 

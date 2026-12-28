@@ -4,6 +4,7 @@ import { NavLink, Outlet, useLocation, useParams } from 'react-router-dom';
 import { useLocale } from '../../hooks/useLocale';
 import { useSessionUser } from '../../store/AuthContext';
 import { groupForPath, visibleGroups } from '../../utils/projectNav';
+import PageBoundary from '../layout/PageBoundary';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -59,7 +60,7 @@ export default function ProjectShell() {
   return (
     <>
       <ProjectTabs projectId={id} projectType={projectType} />
-      <Outlet />
+      <PageBoundary><Outlet /></PageBoundary>
     </>
   );
 }

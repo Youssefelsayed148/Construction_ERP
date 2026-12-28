@@ -13,7 +13,7 @@
     "invoices": "Invoices & Payments",
     "legal": "Legal",
     "approvals": "Approvals",
-    "myActions": "My Actions",
+    "myActions": "My Work",
     "agentActivity": "Agent Activity",
     "settings": "Settings",
     "adminWorkspaces": "Administration",
@@ -58,5 +58,12 @@
   "notFound": {
     "title": "Page not found",
     "message": "The address may be wrong, or the page may have moved."
+  },
+  "groups": {
+    "supply": "Supply",
+    "finance": "Finance",
+    "people": "People",
+    "clients": "Clients & Legal",
+    "admin": "Administration"
   }
 }

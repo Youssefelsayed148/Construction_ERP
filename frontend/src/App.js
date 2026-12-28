@@ -8,50 +8,64 @@ import { can, canOpenPage, isMenuItemVisible } from './utils/access';
 import { canOpenProjectPage } from './utils/projectNav';
 import { NotFound, RequireAccess, whenKnown } from './components/common/AccessPages';
 import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Items from './pages/Items';
-import Suppliers from './pages/Suppliers';
-import Clients from './pages/Clients';
-import Legal from './pages/Legal';
-import Approvals from './pages/Approvals';
-import MyActions from './pages/MyActions';
-import LocationDashboard from './pages/LocationDashboard';
-import Expenses from './pages/Expenses';
-import Invoices from './pages/Invoices';
-import CashFlow from './pages/CashFlow';
-import Reservations from './pages/Reservations';
-import Deliveries from './pages/Deliveries';
-import NotificationPreferences from './pages/NotificationPreferences';
-import Assets from './pages/Assets';
-import HR from './pages/HR';
-import Payroll from './pages/Payroll';
-import Projects from './pages/Projects';
-import ProjectWizard from './pages/ProjectWizard';
-import ProjectDetail from './pages/ProjectDetail';
 import ProjectShell from './components/project/ProjectShell';
-import BOQ from './pages/BOQ';
-import WorkOrders from './pages/WorkOrders';
-import SiteManagement from './pages/SiteManagement';
-import SiteWorkspace from './pages/SiteWorkspace';
-import QHSE from './pages/QHSE';
-import HSE from './pages/HSE';
-import Schedule from './pages/Schedule';
-import Reports from './pages/Reports';
-import Handover from './pages/Handover';
-import ProjectDocuments from './pages/ProjectDocuments';
-import UnitsSales from './pages/UnitsSales';
-import PortalDashboard from './pages/PortalDashboard';
-import ProcurementReview from './pages/ProcurementReview';
-import AgentActivity from './pages/AgentActivity';
-import ProjectOperations from './pages/ProjectOperations';
-import Settings from './pages/Settings';
 import AdminWorkspace, { ADMIN_AREAS, canAccessAdminArea, permittedAdminAreas } from './pages/AdminWorkspace';
-import ChangePassword from './pages/ChangePassword';
+import lazyPage from './utils/lazyPage';
 import { authService } from './services/api';
 import { useAuth, useSessionUser } from './store/AuthContext';
 import { useSessionRefresh } from './store/useSessionRefresh';
 import './styles/index.css';
 import './styles/portal.css';
+import './styles/shell.css';
+
+// Each page's code loads when it is first opened (administration comes with the menu, which reads its area list).
+const Dashboard = lazyPage(() => import('./pages/Dashboard'));
+const Items = lazyPage(() => import('./pages/Items'));
+const Suppliers = lazyPage(() => import('./pages/Suppliers'));
+const Clients = lazyPage(() => import('./pages/Clients'));
+const Legal = lazyPage(() => import('./pages/Legal'));
+const MyActions = lazyPage(() => import('./pages/MyActions'));
+const LocationDashboard = lazyPage(() => import('./pages/LocationDashboard'));
+const Expenses = lazyPage(() => import('./pages/Expenses'));
+const Invoices = lazyPage(() => import('./pages/Invoices'));
+const CashFlow = lazyPage(() => import('./pages/CashFlow'));
+const Reservations = lazyPage(() => import('./pages/Reservations'));
+const Deliveries = lazyPage(() => import('./pages/Deliveries'));
+const NotificationPreferences = lazyPage(() => import('./pages/NotificationPreferences'));
+const Assets = lazyPage(() => import('./pages/Assets'));
+const HR = lazyPage(() => import('./pages/HR'));
+const Payroll = lazyPage(() => import('./pages/Payroll'));
+const Projects = lazyPage(() => import('./pages/Projects'));
+const ProjectWizard = lazyPage(() => import('./pages/ProjectWizard'));
+const ProjectDetail = lazyPage(() => import('./pages/ProjectDetail'));
+const BOQ = lazyPage(() => import('./pages/BOQ'));
+const WorkOrders = lazyPage(() => import('./pages/WorkOrders'));
+const SiteManagement = lazyPage(() => import('./pages/SiteManagement'));
+const SiteWorkspace = lazyPage(() => import('./pages/SiteWorkspace'));
+const QHSE = lazyPage(() => import('./pages/QHSE'));
+const HSE = lazyPage(() => import('./pages/HSE'));
+const Schedule = lazyPage(() => import('./pages/Schedule'));
+const Reports = lazyPage(() => import('./pages/Reports'));
+const Handover = lazyPage(() => import('./pages/Handover'));
+const ProjectDocuments = lazyPage(() => import('./pages/ProjectDocuments'));
+const UnitsSales = lazyPage(() => import('./pages/UnitsSales'));
+const PortalDashboard = lazyPage(() => import('./pages/PortalDashboard'));
+const ProcurementReview = lazyPage(() => import('./pages/ProcurementReview'));
+const AgentActivity = lazyPage(() => import('./pages/AgentActivity'));
+const ProjectOperations = lazyPage(() => import('./pages/ProjectOperations'));
+const Settings = lazyPage(() => import('./pages/Settings'));
+const ChangePassword = lazyPage(() => import('./pages/ChangePassword'));
+
+// The daily report works without a connection, so its screens are fetched while there still is one.
+function OfflinePages() {
+  const mayReport = can(useSessionUser(), 'site');
+  useEffect(() => {
+    if (!mayReport) return undefined;
+    const timer = setTimeout(() => [SiteManagement, SiteWorkspace].forEach((Page) => Page.preload()), 3000);
+    return () => clearTimeout(timer);
+  }, [mayReport]);
+  return null;
+}
 
 function ProtectedRoute({ children }) {
   const isAuthenticated = authService.isAuthenticated();
@@ -88,6 +102,12 @@ const portal = (kind, module, element) => guarded((user) => (portalFamilyOf(user
   ? portalFamilyOf(user.role) === kind
   : (kind === 'client' && roleMatches(user?.role, ['owner', 'admin', 'project_manager'])) || whenKnown((u) => can(u, module))(user)), element);
 
+function ApprovalsRedirect() {
+  const params = new URLSearchParams(useLocation().search);
+  params.set('tab', 'approvals');
+  return <Navigate to={`/my-actions?${params}`} replace />;
+}
+
 function AdminIndex() {
   const [first] = permittedAdminAreas(useSessionUser());
   return guarded(() => first !== undefined, <Navigate to={`/admin/${first}`} replace />);
@@ -121,6 +141,7 @@ function App() {
   return (
     <BrowserRouter>
       <ApiSessionRedirect />
+      <OfflinePages />
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route
@@ -142,7 +163,8 @@ function App() {
           <Route path="suppliers" element={page('/suppliers', <Suppliers />)} />
           <Route path="clients" element={page('/clients', <Clients />)} />
           <Route path="legal" element={page('/legal', <Legal />)} />
-          <Route path="approvals" element={page('/approvals', <Approvals />)} />
+          {/* Approvals are a tab of My Work; old links and bookmarks still arrive. */}
+          <Route path="approvals" element={<ApprovalsRedirect />} />
           <Route path="my-actions" element={page('/my-actions', <MyActions />)} />
           <Route path="expenses" element={page('/expenses', <Expenses />)} />
           <Route path="invoices" element={page('/invoices', <Invoices />)} />

@@ -97,7 +97,7 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
     act(() => r.render(<AuthProvider><MemoryRouter initialEntries={['/dashboard']}>
       <Sidebar />
     </MemoryRouter></AuthProvider>));
-    return { get links() { return [...c.querySelectorAll('a.nav-item')].map((a) => a.getAttribute('href')); },
+    return { get links() { return [...c.querySelectorAll('a.nav-item, .sidebar-footer a:not([href="/account/password"])')].map((a) => a.getAttribute('href')); },
       unmount() { act(() => r.unmount()); c.remove(); } };
   };
 
@@ -137,7 +137,7 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
 
   test('accountant_ar: invoices, my actions, cash flow and notification preferences; no inventory, hr, suppliers or reservations', () => {
     const view = renderFor('accountant_ar');
-    expect(view.links).toEqual(expect.arrayContaining(['/invoices', '/my-actions', '/approvals', '/cash-flow', '/notification-preferences']));
+    expect(view.links).toEqual(expect.arrayContaining(['/invoices', '/my-actions', '/cash-flow', '/notification-preferences']));
     expect(view.links).not.toContain('/inventory');
     expect(view.links).not.toContain('/hr');
     expect(view.links).not.toContain('/suppliers');

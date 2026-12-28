@@ -22,7 +22,10 @@ describe('route guard', () => {
     if (session) { localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(session)); }
     window.history.pushState({}, '', path);
     await act(async () => root.render(<LocaleProvider initialLocale={locale}><ToastProvider><AuthProvider><App /></AuthProvider></ToastProvider></LocaleProvider>));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    // Pages load on demand: wait for the page's code, then for its first requests.
+    for (let i = 0; i < 100 && (i < 2 || container.querySelector('.state-message[aria-busy]')); i += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    }
   };
   const calls = () => window.fetch.mock.calls.map(([url]) => String(url)).filter((url) => !url.includes('/auth/me'));
 
@@ -56,15 +59,24 @@ describe('route guard', () => {
     expect(container.textContent).toContain(EN.notFound);
   });
 
-  test('roles without a dashboard grant start on their first tab; portals keep theirs', async () => {
+  test('internal roles start on My Work, a role without it on its first tab; portals keep theirs', async () => {
     await open('/', user('storekeeper'));
+    expect(window.location.pathname).toBe('/my-actions');
+    await act(async () => root.unmount()); root = createRoot(container);
+    await open('/', user('viewer'));
     expect(window.location.pathname).toBe('/projects');
     await act(async () => root.unmount()); root = createRoot(container);
     await open('/', user('project_manager'));
-    expect(window.location.pathname).toBe('/dashboard');
+    expect(window.location.pathname).toBe('/my-actions');
     await act(async () => root.unmount()); root = createRoot(container);
     await open('/', user('testing_lab'));
     expect(window.location.pathname).toBe('/supplier-portal');
+  });
+
+  test('an old approvals link opens the approvals tab of My Work and keeps the linked request', async () => {
+    await open('/approvals?item=7', user('project_manager'));
+    expect(window.location.pathname).toBe('/my-actions');
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ tab: 'approvals', item: '7' });
   });
 
   test('/admin opens the first permitted area', async () => {

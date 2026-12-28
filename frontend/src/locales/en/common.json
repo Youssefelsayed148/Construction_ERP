@@ -179,5 +179,6 @@
   "actionsMenu": {
     "sendForApproval": "Send for approval",
     "sentForApproval": "Sent for approval."
-  }
+  },
+  "more": "More"
 }
