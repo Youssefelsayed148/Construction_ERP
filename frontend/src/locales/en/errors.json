@@ -1,4 +1,6 @@
 {
+  "scheduled_report_not_found": "Scheduled report not found.",
+  "scheduled_report_no_output": "This report has not been generated yet.",
   "labor_payment_posted": "Costed or posted labor payments cannot be deleted.",
   "projectIdMismatch": "The supplied project identifiers do not match.",
   "invalidProjectId": "Enter a valid project identifier.",

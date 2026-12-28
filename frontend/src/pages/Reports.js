@@ -190,6 +190,12 @@ export default function Reports() {
                 {scheduled.map(s => (
                   <div key={s.id} style={{ fontSize: 13, padding: '3px 0' }}>
                     {s.name} — {translateEnum(t, 'frequency', s.frequency)} ({s.format}{t('reports.system.runs')} {s.run_count}
+                    {s.has_output && (
+                      <button className="btn btn-sm" style={{ marginInlineStart: 8 }}
+                        onClick={() => download(`${API_URL}/reports/scheduled/${s.id}/latest`, `${s.report_key}-report.${s.format}`)}>
+                        <Save size={12} /> {t('reports.system.downloadLatest')}
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

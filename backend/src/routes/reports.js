@@ -19,6 +19,7 @@ const { renderDocument } = require('../utils/procurementPdf');
 const sweepLeader = require('../services/sweepLeader');
 const policy = require('../services/policy');
 const { routeFail } = require('../utils/typedRoute');
+const { isExternalPortalRole } = require('../services/portalFamily');
 
 const PORTAL_ROLES = ['consultant', 'client', 'subcontractor', 'supplier'];
 
@@ -219,10 +220,36 @@ router.get('/scheduled', authenticate, authorize(), async (req, res) => {
     if (project_id) { conditions.push(`s.project_id = $${idx++}`); params.push(project_id); }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const r = await queryPaginated(req, res, query, { sql: `SELECT s.*, u.name as created_by_name,
-              (SELECT COUNT(*) FROM scheduled_report_runs run WHERE run.scheduled_report_id = s.id)::int AS run_count
+              (SELECT COUNT(*) FROM scheduled_report_runs run WHERE run.scheduled_report_id = s.id)::int AS run_count,
+              EXISTS (SELECT 1 FROM scheduled_report_runs run WHERE run.scheduled_report_id = s.id AND run.output IS NOT NULL) AS has_output
        FROM scheduled_reports s LEFT JOIN users u ON s.created_by = u.id ${where} ORDER BY s.created_at DESC`, params: params, orderBy: [{"column":"created_at","direction":"DESC"}] });
     res.json({ success: true, data: r.rows });
   } catch (error) { routeFail(res, error, 'reports.GET /scheduled', req); }
+});
+
+// The latest stored output of a scheduled report, rendered with the columns THIS viewer may see.
+router.get('/scheduled/:id/latest', authenticate, authorize(), async (req, res) => {
+  try {
+    const job = (await query('SELECT * FROM scheduled_reports WHERE id = $1', [req.params.id])).rows[0];
+    const spec = job && REPORTS[job.report_key];
+    if (!spec) return res.status(404).json({ success: false, error: 'Scheduled report not found', error_code: 'scheduled_report_not_found', error_params: {} });
+    const decision = await policy.evaluate({ user: req.user, module: spec.module, action: 'view', projectId: job.project_id });
+    if (!decision.allowed || (job.project_id == null && !decision.company_wide)) {
+      return res.status(403).json({ success: false, error: 'Report access denied', error_code: 'report_scope_denied', error_params: {} });
+    }
+    const run = (await query(
+      'SELECT output FROM scheduled_report_runs WHERE scheduled_report_id = $1 AND output IS NOT NULL ORDER BY id DESC LIMIT 1', [job.id]
+    )).rows[0];
+    if (!run) return res.status(404).json({ success: false, error: 'This report has not been generated yet', error_code: 'scheduled_report_no_output', error_params: {} });
+    const columns = visibleColumns(spec.columns, req.user);
+    const { rows } = run.output;
+    if (job.format === 'pdf') {
+      const projectName = job.project_id ? await projectNameFor(query, job.project_id) : null;
+      const pdf = await require('../utils/reporting').toPdf({ reportKey: job.report_key, label: spec.label, columns, rows, user: req.user, projectName });
+      return sendPdf(res, pdf, `${job.report_key}-report.pdf`);
+    }
+    return sendCsv(res, toCsv(rows, columns), `${job.report_key}-report.csv`);
+  } catch (error) { routeFail(res, error, 'reports.GET /scheduled/:id/latest', req); }
 });
 
 router.post('/scheduled', authenticate, authorize(), async (req, res) => {
@@ -396,49 +423,86 @@ async function autoProjectReport(q, projectId, user) {
   return sections;
 }
 
-// Scheduled report sweep — generates the report and notifies recipients
-// (the email channel rides the Phase 7 notification service; run history is
-// recorded either way, so the job is observable before SMTP is configured).
+// Scheduled report sweep — runs each due report, stores its rows with the run and tells the people who may
+// read it through the in-app feed only (never email). The stored rows are rendered per viewer at download, so
+// internal columns stay hidden from whoever may not see them.
 // ---------------------------------------------------------------------------
 
-function initScheduledReportScheduler(opts = {}) {
-  const { query: q } = require('../config/database');
-  const { notificationService } = { notificationService: require('../services/notificationService') };
-  const run = async () => {
-    try {
-      const jobs = (await q(`SELECT * FROM scheduled_reports WHERE is_active = true`)).rows;
-      for (const job of jobs) {
-        const due = job.frequency === 'weekly'
-          ? !job.last_run_at || (Date.now() - new Date(job.last_run_at).getTime() > 7 * 86400000)
-          : !job.last_run_at || (Date.now() - new Date(job.last_run_at).getTime() > 30 * 86400000);
-        if (!due) continue;
-        try {
-          const recipients = typeof job.recipients === 'string' ? JSON.parse(job.recipients) : (job.recipients || []);
-          const spec = REPORTS[job.report_key];
-          const label = spec ? spec.label : job.report_key;
-          await q(
-            `INSERT INTO scheduled_report_runs (scheduled_report_id, status, recipient_count) VALUES ($1,'notified',$2)`,
-            [job.id, recipients.length]
-          );
-          await q(`UPDATE scheduled_reports SET last_run_at = $1 WHERE id = $2`, [new Date(), job.id]);
-          try {
-            await require('../services/notificationService').notifyRoles(['owner', 'admin'], {
-              title: `Scheduled report generated: ${label} — ${job.name}`,
-              body: `${job.frequency} ${job.format} report ready for project #${job.project_id || 'all'}.`,
-              eventType: 'report.generated', entityType: 'scheduled_report', entityId: job.id,
-            });
-          } catch (e) { /* notification channel best-effort */ }
-        } catch (e) {
-          await q(`INSERT INTO scheduled_report_runs (scheduled_report_id, status, error) VALUES ($1,'failed',$2)`, [job.id, e.message]);
-        }
-      }
-    } catch (e) {
-      console.error('[REPORTS] scheduled sweep failed:', e.message);
+const PERIOD_DAYS = { weekly: 7, monthly: 30 };
+
+async function generateScheduledReport(jobId, now) {
+  return transaction(async (client) => {
+    const q = client.query.bind(client);
+    const job = (await q('SELECT * FROM scheduled_reports WHERE id = $1 AND is_active = true FOR UPDATE SKIP LOCKED', [jobId])).rows[0];
+    if (!job) return null;
+    if (job.last_run_at && now - new Date(job.last_run_at) <= (PERIOD_DAYS[job.frequency] || 30) * 86400000) return null;
+    const recipients = typeof job.recipients === 'string' ? JSON.parse(job.recipients) : (job.recipients || []);
+    const spec = REPORTS[job.report_key];
+    const unsupported = !spec ? 'Unknown report'
+      : (spec.table === 'employees' && job.project_id != null ? 'This report cannot be limited to a project' : null);
+    if (unsupported) {
+      // Permanent: record it once per period instead of every sweep.
+      await q(`INSERT INTO scheduled_report_runs (scheduled_report_id, status, error) VALUES ($1,'failed',$2)`, [job.id, unsupported]);
+      await q('UPDATE scheduled_reports SET last_run_at = $1 WHERE id = $2', [now, job.id]);
+      return null;
     }
-  };
-  run();
-  // Phase 3.4: one leader across backend instances (sweepLeader).
-  const { timer } = sweepLeader.leaderInterval('scheduled_reports', 60 * 60 * 1000, run);
+    const scopeColumn = spec.table === 'projects' ? 'id' : 'project_id';
+    const rows = (await q(
+      `SELECT ${spec.columns.map(([key]) => key).join(', ')} FROM ${spec.from || spec.table}${job.project_id != null ? ` WHERE ${scopeColumn} = $1` : ''} ORDER BY id DESC`,
+      job.project_id != null ? [job.project_id] : []
+    )).rows;
+    // Only the latest output is kept; older runs remain as history.
+    await q('UPDATE scheduled_report_runs SET output = NULL WHERE scheduled_report_id = $1 AND output IS NOT NULL', [job.id]);
+    const run = (await q(
+      `INSERT INTO scheduled_report_runs (scheduled_report_id, status, recipient_count, output) VALUES ($1,'generated',$2,$3::jsonb) RETURNING id`,
+      [job.id, recipients.length, JSON.stringify({ rows })]
+    )).rows[0];
+    await q('UPDATE scheduled_reports SET last_run_at = $1 WHERE id = $2', [now, job.id]);
+    await logActivity({ userId: job.created_by, userName: 'system', userRole: 'system', action: 'create', module: 'reports', description: `Generated scheduled report "${job.name}" (${rows.length} rows)`, entityId: job.id, entityType: 'scheduled_report' }, { query: q });
+    return { job, spec, recipients, runId: run.id, rowCount: rows.length };
+  });
 }
 
-module.exports = Object.assign(router, { initScheduledReportScheduler });
+async function notifyScheduledReport({ job, spec, recipients, runId, rowCount }) {
+  const ids = [...recipients, job.created_by].map(Number).filter(Number.isSafeInteger);
+  const users = (await query(
+    `SELECT id, name, email, role FROM users WHERE is_active = true AND (id = ANY($1::int[]) OR role IN ('owner', 'admin'))`, [ids]
+  )).rows;
+  let notified = 0;
+  for (const user of users) {
+    if (isExternalPortalRole(user.role)) continue;
+    // Only people the download would accept are told about it.
+    const decision = await policy.evaluate({ user, module: spec.module, action: 'view', projectId: job.project_id });
+    if (!decision.allowed || (job.project_id == null && !decision.company_wide)) continue;
+    if (!(await policy.evaluate({ user, module: 'reports', action: 'export', projectId: job.project_id })).allowed) continue;
+    const result = await require('../services/notificationService').notify({
+      userId: user.id, user,
+      title: `Scheduled report generated: ${spec.label} — ${job.name}`,
+      body: `${rowCount} rows for project #${job.project_id || 'all'}. Download it from Reports.`,
+      eventType: 'report.generated', entityType: 'scheduled_report', entityId: job.id,
+    }, { channels: ['in_app'] });
+    if (result.ok) notified += 1;
+  }
+  if (notified) await query(`UPDATE scheduled_report_runs SET status = 'notified' WHERE id = $1`, [runId]);
+}
+
+async function runScheduledReportSweep({ now = new Date() } = {}) {
+  const jobs = (await query('SELECT id FROM scheduled_reports WHERE is_active = true ORDER BY id')).rows;
+  for (const { id } of jobs) {
+    try {
+      const made = await generateScheduledReport(id, now);
+      if (made) await notifyScheduledReport(made);
+    } catch (e) {
+      console.error(`[REPORTS] scheduled report ${id} failed:`, e.message);
+      await query(`INSERT INTO scheduled_report_runs (scheduled_report_id, status, error) VALUES ($1,'failed',$2)`, [id, e.message]);
+    }
+  }
+}
+
+function initScheduledReportScheduler() {
+  // Phase 3.4: one leader across backend instances (sweepLeader), the start-up pass included.
+  const { execute } = sweepLeader.leaderInterval('scheduled_reports', 60 * 60 * 1000, () => runScheduledReportSweep());
+  execute().catch((e) => console.error('[REPORTS] scheduled sweep failed:', e.message));
+}
+
+module.exports = Object.assign(router, { initScheduledReportScheduler, runScheduledReportSweep });
