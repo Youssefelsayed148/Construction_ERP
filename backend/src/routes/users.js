@@ -8,6 +8,7 @@ const { logActivity } = require('../utils/activity');
 const { queryPaginated } = require('../utils/pagination');
 const { routeFail } = require('../utils/typedRoute');
 const { isExternalPortalRole } = require('../services/portalFamily');
+const { OWNER_LEVEL_ROLES, isOwnerLevel, mayAdministerRole } = require('../services/accountAuthority');
 
 // GET /api/users - list all users (owner/admin)
 router.get('/', authenticate, authorize('owner', 'admin'), async (req, res) => {
@@ -67,27 +68,27 @@ router.get('/:id', authenticate, authorize('owner', 'admin'), async (req, res) =
   }
 });
 
-// Guards shared by PUT and DELETE. Returns { status, error } or null.
+// Guards shared by PUT and DELETE. Returns { status, error, error_code } or null.
 //  - nobody changes their own role (no self-promotion, no self-lockout);
-//  - only an owner changes an admin's or an owner's role, grants owner, or deactivates an owner;
-//  - the last active owner can be neither demoted nor deactivated.
+//  - only owner/owner_ceo change or deactivate an owner, owner_ceo, admin or coo account, or grant one of those
+//    roles (own name/department excepted);
+//  - the last active owner-level account (owner or owner_ceo) can be neither demoted nor deactivated.
 async function accessChangeGuard(q, req, current, { newRole, deactivating }) {
   const roleChanging = newRole !== undefined && newRole !== current.role;
-  const isOwner = req.user.role === 'owner';
-  if (roleChanging && Number(current.id) === Number(req.user.id)) {
-    return { status: 403, error: 'You cannot change your own role' };
+  const isSelf = Number(current.id) === Number(req.user.id);
+  if (roleChanging && isSelf) {
+    return { status: 403, error: 'You cannot change your own role', error_code: 'user_own_role_change' };
   }
-  if (roleChanging && (current.role === 'admin' || current.role === 'owner' || newRole === 'owner') && !isOwner) {
-    return { status: 403, error: 'Only an owner can change an admin or owner role or grant the owner role' };
+  const touchesAccount = !isSelf || deactivating;
+  if ((touchesAccount && !mayAdministerRole(req.user.role, current.role))
+    || (roleChanging && !mayAdministerRole(req.user.role, newRole))) {
+    return { status: 403, error: 'Only an owner or the CEO can change an owner, CEO, admin or COO account or grant those roles', error_code: 'user_owner_level_required' };
   }
-  if (deactivating && current.role === 'owner' && !isOwner) {
-    return { status: 403, error: 'Only an owner can deactivate an owner' };
-  }
-  if (current.role === 'owner' && current.is_active && (deactivating || roleChanging)) {
+  if (isOwnerLevel(current.role) && current.is_active && (deactivating || (roleChanging && !isOwnerLevel(newRole)))) {
     const others = (await q(
-      "SELECT id FROM users WHERE role = 'owner' AND is_active = true AND id <> $1 FOR UPDATE", [current.id]
+      'SELECT id FROM users WHERE role = ANY($2::text[]) AND is_active = true AND id <> $1 FOR UPDATE', [current.id, OWNER_LEVEL_ROLES]
     )).rows;
-    if (others.length === 0) return { status: 409, error: 'The last active owner cannot be demoted or deactivated' };
+    if (others.length === 0) return { status: 409, error: 'The last active owner cannot be demoted or deactivated', error_code: 'user_last_owner' };
   }
   return null;
 }
@@ -166,7 +167,7 @@ router.put('/:id', authenticate, authorize('owner', 'admin'), async (req, res) =
       }, { query: q });
       return { row: updated.rows[0] };
     });
-    if (outcome.error) return res.status(outcome.status).json({ success: false, error: outcome.error });
+    if (outcome.error) return res.status(outcome.status).json({ success: false, error: outcome.error, ...(outcome.error_code ? { error_code: outcome.error_code, error_params: {} } : {}) });
 
     res.json({ success: true, data: outcome.row });
   } catch (error) {
@@ -191,7 +192,7 @@ router.delete('/:id', authenticate, authorize('owner', 'admin'), async (req, res
       }, { query: q });
       return { name: current.name };
     });
-    if (outcome.error) return res.status(outcome.status).json({ success: false, error: outcome.error });
+    if (outcome.error) return res.status(outcome.status).json({ success: false, error: outcome.error, ...(outcome.error_code ? { error_code: outcome.error_code, error_params: {} } : {}) });
 
     res.json({ success: true, message: 'User deactivated' });
   } catch (error) {

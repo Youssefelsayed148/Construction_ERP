@@ -141,7 +141,7 @@ describePg('PUT /api/users/:id role changes (real PostgreSQL, real app)', () => 
 
   // Runs fn with `keepIds` as the only active owners, then restores the others.
   const withOwners = async (keepIds, fn) => {
-    const others = (await db.query("SELECT id FROM users WHERE role = 'owner' AND is_active = true AND id <> ALL($1)", [keepIds])).rows.map((r) => r.id);
+    const others = (await db.query("SELECT id FROM users WHERE role IN ('owner', 'owner_ceo') AND is_active = true AND id <> ALL($1)", [keepIds])).rows.map((r) => r.id);
     await db.query('UPDATE users SET is_active = false WHERE id = ANY($1)', [others]);
     try { await fn(); } finally { await db.query('UPDATE users SET is_active = true WHERE id = ANY($1)', [others]); }
   };
@@ -183,6 +183,50 @@ describePg('PUT /api/users/:id role changes (real PostgreSQL, real app)', () => 
     await withOwners([users.last_owner.id, users.second_owner.id], async () => {
       expect((await call('PUT', `/api/users/${users.second_owner.id}`, users.last_owner.token, { role: 'admin' })).status).toBe(200);
       expect((await call('PUT', `/api/users/${users.last_owner.id}`, users.last_owner.token, { is_active: false })).status).toBe(409);
+    });
+  });
+
+  test('owner_ceo and coo: only the owner level manages owner, owner_ceo, admin and coo accounts', async () => {
+    await makeUser('coo', 'coo');
+    await makeUser('ceo', 'owner_ceo');
+    await makeUser('coo_target', 'staff');
+    for (const actor of ['admin', 'coo']) {
+      for (const role of ['owner', 'owner_ceo', 'admin', 'coo']) {
+        const grant = await call('PUT', `/api/users/${users.coo_target.id}`, users[actor].token, { role });
+        expect([actor, role, grant.status, grant.body.error_code]).toEqual([actor, role, 403, 'user_owner_level_required']);
+        await makeUser(`top_${actor}_${role}`, role);
+        const target = users[`top_${actor}_${role}`].id;
+        for (const body of [{ role: 'staff' }, { is_active: false }, { name: 'renamed' }]) {
+          const change = await call('PUT', `/api/users/${target}`, users[actor].token, body);
+          expect([actor, role, body, change.status]).toEqual([actor, role, body, 403]);
+        }
+      }
+      const self = await call('PUT', `/api/users/${users[actor].id}`, users[actor].token, { role: 'owner_ceo' });
+      expect([actor, self.status, self.body.error_code]).toEqual([actor, 403, 'user_own_role_change']);
+    }
+    // Ordinary accounts stay manageable by the coo, and the CEO manages the top level like the owner.
+    expect((await call('PUT', `/api/users/${users.coo_target.id}`, users.coo.token, { role: 'site_engineer' })).status).toBe(200);
+    expect((await call('PUT', `/api/users/${users.top_coo_admin.id}`, users.ceo.token, { role: 'staff' })).status).toBe(200);
+    expect((await call('PUT', `/api/users/${users.ceo.id}`, users.ceo.token, { role: 'owner' })).status).toBe(403);
+  });
+
+  test('registering a top-level account needs the owner level', async () => {
+    const body = (key, role) => ({ name: key, email: `rs-${key}-${tag}@test.io`, password: `pw-${tag}-long-enough`, role });
+    for (const role of ['owner', 'owner_ceo', 'admin', 'coo']) {
+      const res = await call('POST', '/api/auth/register', users.admin.token, body(`reg_${role}`, role));
+      expect([role, res.status, res.body.error_code]).toEqual([role, 403, 'user_owner_level_required']);
+    }
+    expect((await call('POST', '/api/auth/register', users.admin.token, body('reg_staff', 'staff'))).status).toBe(201);
+    expect((await call('POST', '/api/auth/register', users.owner.token, body('reg_admin', 'admin'))).status).toBe(201);
+  });
+
+  test('an owner_ceo counts as an owner for the last-owner protection, and is protected as the last one', async () => {
+    await makeUser('lone_owner', 'owner');
+    await makeUser('lone_ceo', 'owner_ceo');
+    await withOwners([users.lone_owner.id, users.lone_ceo.id], async () => {
+      expect((await call('PUT', `/api/users/${users.lone_owner.id}`, users.lone_ceo.token, { is_active: false })).status).toBe(200);
+      const last = await call('PUT', `/api/users/${users.lone_ceo.id}`, users.lone_ceo.token, { is_active: false });
+      expect([last.status, last.body.error_code]).toEqual([409, 'user_last_owner']);
     });
   });
 });

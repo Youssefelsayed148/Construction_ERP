@@ -11,6 +11,7 @@ const passwords = require('../services/passwords');
 const authLockout = require('../services/authLockout');
 const { routeFail } = require('../utils/typedRoute');
 const { isExternalPortalRole } = require('../services/portalFamily');
+const { mayAdministerRole } = require('../services/accountAuthority');
 
 // POST /api/auth/register
 router.post('/register', authenticate, authorize('owner', 'admin'), async (req, res) => {
@@ -34,8 +35,8 @@ router.post('/register', authenticate, authorize('owner', 'admin'), async (req, 
     }
     const knownRole = await query('SELECT 1 FROM roles WHERE key = $1', [value.role]);
     if (knownRole.rows.length === 0) return res.status(400).json({ success: false, error: `Unknown role: ${value.role}` });
-    if (value.role === 'owner' && req.user.role !== 'owner') {
-      return res.status(403).json({ success: false, error: 'Only an owner can create an owner' });
+    if (!mayAdministerRole(req.user.role, value.role)) {
+      return res.status(403).json({ success: false, error: 'Only an owner or the CEO can create an owner, CEO, admin or COO account', error_code: 'user_owner_level_required', error_params: {} });
     }
 
     const hashedPassword = await passwords.hashPassword(value.password);
