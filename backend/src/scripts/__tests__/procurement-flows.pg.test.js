@@ -59,7 +59,7 @@ describePg('procurement flows (real PostgreSQL, real app)', () => {
   const decideUntil = async (kind, id, want, max = 6) => {
     for (let i = 0; i < max; i += 1) {
       if (await projectStatus(kind === 'purchase_request' ? 'purchase_requests' : 'purchase_orders', id) === want) return;
-      const r = await call('POST', `/api/procurement/${kind === 'purchase_request' ? 'pr' : 'po'}/${id}/decide`, { decision: 'approve' });
+      const r = await call('POST', `/api/procurement/${kind === 'purchase_request' ? 'pr' : 'po'}/${id}/decide`, { decision: 'approve', comment: 'owner decision' });
       expect([r.status, r.body.error]).toEqual([200, undefined]);
     }
     expect(await projectStatus(kind === 'purchase_request' ? 'purchase_requests' : 'purchase_orders', id)).toBe(want);
@@ -212,19 +212,19 @@ describePg('procurement flows (real PostgreSQL, real app)', () => {
     const po = fixtures.po;
     // Delivered states are driven by real quantities: nothing was received, so the run goes
     // Partially/Fully Delivered → Closed. The final decide approves the instance at its Closed step.
-    await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve' }); // acknowledged
+    await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve', comment: 'owner decision' }); // acknowledged
     let status = await projectStatus('purchase_orders', po.id);
     expect(status).toBe('acknowledged');
-    await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve' });
+    await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve', comment: 'owner decision' });
     status = await projectStatus('purchase_orders', po.id);
     expect(status).toBe('partially_fully_delivered');
-    await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve' });
+    await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve', comment: 'owner decision' });
     expect(await projectStatus('purchase_orders', po.id)).toBe('closed');
     const wfId = (await one('SELECT workflow_instance_id FROM purchase_orders WHERE id = $1', [po.id])).workflow_instance_id;
     expect((await one('SELECT current_step_key, status FROM workflow_instances WHERE id = $1', [wfId])))
       .toMatchObject({ current_step_key: 'closed', status: 'active' });
     // Approving at the Closed terminal step completes the instance and the document reads Closed either way.
-    await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve' });
+    await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve', comment: 'owner decision' });
     expect((await one('SELECT status FROM workflow_instances WHERE id = $1', [wfId])).status).toBe('approved');
     expect(await projectStatus('purchase_orders', po.id)).toBe('closed');
   });

@@ -1,9 +1,12 @@
 import { formatDate as sharedDate } from '../utils/formatters';
 import { translateEnum } from '../i18n/enums';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { apiBody } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
+import ReasonDialog from '../components/common/ReasonDialog';
+import useReasonPrompt from '../components/common/useReasonPrompt';
+import { Link } from 'react-router-dom';
 import LoadMore from '../components/common/LoadMore';
 import {
   AlertTriangle, CalendarClock, Clock, CircleCheck, Forward,
@@ -17,10 +20,7 @@ const headers = () => {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 };
 
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
+const fetchApi = (url, options) => apiBody(url, { headers: headers(), ...options });
 
 const PRIORITY_STYLES = {
   critical: { color: '#b91c1c', fontWeight: 700 },
@@ -67,7 +67,7 @@ function MyActionsContent() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [bucket, setBucket] = useState('overdue');
+  const [chosenBucket, setBucket] = useState(null);
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [notifications, setNotifications] = useState([]);
   const notificationsLength = useRef(0); notificationsLength.current = notifications.length;
@@ -113,6 +113,26 @@ function MyActionsContent() {
     }
   };
 
+  const { withReason, reasonDialog } = useReasonPrompt();
+  const [rejecting, setRejecting] = useState(null);
+  const [deciding, setDeciding] = useState(false);
+  const decide = async (item, decision, comment) => {
+    if (deciding) return;
+    setDeciding(true); setError(null);
+    const { path, kind } = item.decision;
+    try {
+      await withReason((extra) => {
+        const reason = extra.comment || comment;
+        return kind === 'request'
+          ? fetchApi(`${API_URL}${path}/${decision}`, { method: 'PUT', body: JSON.stringify({ notes: reason || null }) })
+          : fetchApi(`${API_URL}${path}`, { method: 'POST', body: JSON.stringify({ decision, ...(comment ? { comment } : {}), ...extra }) });
+      });
+      setRejecting(null);
+      await load();
+    } catch (e) { setRejecting(null); setError(e); }
+    finally { setDeciding(false); }
+  };
+
   const markRead = async (id) => {
     try {
       await fetchApi(`${API_URL}/notifications/${id}/read`, { method: 'POST' });
@@ -123,6 +143,9 @@ function MyActionsContent() {
   };
 
   const buckets = data?.buckets || {};
+  // Until a tab is chosen, open the first one that has work in it, so a waiting approval is never behind an empty tab.
+  const bucket = chosenBucket || ['overdue', 'due_today', 'due_soon', 'awaiting_me'].find((key) => buckets[key]?.length) || 'overdue';
+  const titleOf = (item) => (locale !== 'en' && item.entity_type ? `${translateEnum(t, 'entityType', item.entity_type)} #${item.source_id}` : item.title);
   const items = (buckets[bucket] || []).filter(
     (i) => priorityFilter === 'all' || i.priority === priorityFilter
   );
@@ -186,9 +209,9 @@ function MyActionsContent() {
               {items.map((item) => (
                 <tr key={item.id} style={{ borderTop: '1px solid var(--color-border, #e5e7eb)' }}>
                   <td style={{ padding: 12 }}>
-                    <div style={{ fontWeight: 600 }}>{item.title}</div>
+                    <div style={{ fontWeight: 600 }}>{titleOf(item)}</div>
                     <div style={{ fontSize: 12, opacity: 0.7, marginTop: 4 }}>
-                      {L.source}: {translateEnum(t, 'entityType', item.source_type)}
+                      {L.source}: {translateEnum(t, 'entityType', item.entity_type || item.source_type)}
                       {item.source_id != null ? ` #${item.source_id}` : ''}
                       {' · '}{L.status}: {translateEnum(t, 'status', item.status)}
                       {item.delegated_to_user_id != null && Number(item.delegated_to_user_id) !== Number(item.assigned_user_id) ? ` · ${L.delegated_to} #${item.delegated_to_user_id}` : ''}
@@ -202,11 +225,18 @@ function MyActionsContent() {
                   </td>
                   <td style={{ padding: 12, whiteSpace: 'nowrap', textAlign: 'end' }}>
                     {!item.acknowledged_at && item.assigned_user_id && (
-                      <button className="btn btn-outline" style={{ marginRight: 6 }} onClick={() => act(item.id, 'acknowledge')}>
+                      <button className="btn btn-outline" style={{ marginInlineEnd: 6 }} onClick={() => act(item.id, 'acknowledge')}>
                         {L.acknowledge}
                       </button>
                     )}
-                    {(item.status === 'open' || item.status === 'in_progress') && (
+                    {item.decision && (<>
+                      <button className="btn btn-success" disabled={deciding} onClick={() => decide(item, 'approve')}>{t('actions.myActions.approve')}</button>
+                      <button className="btn btn-danger" style={{ marginInlineStart: 6 }} disabled={deciding} onClick={() => setRejecting(item)}>{t('actions.myActions.reject')}</button>
+                    </>)}
+                    {!item.decision && item.workflow_step_instance_id != null && item.project_id != null && (item.status === 'open' || item.status === 'in_progress') && (
+                      <Link className="btn btn-outline" to={`/projects/${item.project_id}`}>{t('actions.myActions.openProject')}</Link>
+                    )}
+                    {item.workflow_step_instance_id == null && (item.status === 'open' || item.status === 'in_progress') && (
                       <button className="btn btn-success" onClick={() => act(item.id, 'complete')}>
                         {L.complete}
                       </button>
@@ -218,6 +248,10 @@ function MyActionsContent() {
           </table></div>
         </div>
       )}
+
+      <ReasonDialog open={Boolean(rejecting)} title={t('actions.myActions.reject')} message={rejecting && titleOf(rejecting)} confirmLabel={t('actions.myActions.reject')}
+        reasonRequired busy={deciding} onCancel={() => setRejecting(null)} onConfirm={(reason) => decide(rejecting, 'reject', reason)} />
+      {reasonDialog}
 
       {/* Notifications inbox */}
       <div className="card" style={{ marginTop: 24 }}>

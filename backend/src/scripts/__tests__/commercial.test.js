@@ -224,13 +224,13 @@ describe('forecast margin scenarios (hand-calculated)', () => {
 
     // Change Event → Estimate → Internal Commercial Review → Authority
     // Approval → Consultant Recommendation → Client Approval → Incorporated.
-    await engine.decideVariation(q, variation.id, OWNER, 'approve');      // change_event
+    await engine.decideVariation(q, variation.id, OWNER, 'approve', 'owner decision');      // change_event
     await engine.decideVariation(q, variation.id, QS, 'approve');          // estimate
     await engine.decideVariation(q, variation.id, PM, 'approve');          // internal commercial review
-    await engine.decideVariation(q, variation.id, OWNER, 'approve');       // authority approval
+    await engine.decideVariation(q, variation.id, OWNER, 'approve', 'owner decision');       // authority approval
     await engine.decideVariation(q, variation.id, CONSULTANT, 'approve');  // consultant recommendation
     await engine.decideVariation(q, variation.id, CLIENT, 'approve');      // client approval
-    const final = await engine.decideVariation(q, variation.id, OWNER, 'approve'); // incorporated (terminal)
+    const final = await engine.decideVariation(q, variation.id, OWNER, 'approve', 'owner decision'); // incorporated (terminal)
 
     expect(final.status).toBe('incorporated');
     const contract = (await q('SELECT * FROM client_contracts WHERE id = 10')).rows[0];

@@ -61,7 +61,21 @@ const MATRIX = {
   },
   // Blanket ('*','*') roles until 5.1 replaces their grants: currently NOT hidden. Pinned as a
   // fixture so the 5.1 switch cannot silently change what these roles see.
-  BLOCKED_UNTIL_5_1: ['owner', 'admin', 'manager', 'staff', 'engineer', 'accountant', 'finance_manager', 'purchasing_mgr', 'project_manager', 'site_supervisor', 'legal_mgr', 'maintenance_mgr'],
+  // Session G (G1.1, migration 0074) flipped finance_manager and project_manager to explicit
+  // per-module grants — they are removed from this list and get real denied/allowed entries below.
+  BLOCKED_UNTIL_5_1: ['owner', 'admin', 'manager', 'staff', 'engineer', 'accountant', 'purchasing_mgr', 'site_supervisor', 'legal_mgr', 'maintenance_mgr'],
+  // Migration 0074 grants: finance_manager keeps invoices/procurement/handover/payroll view, but
+  // has no legal or assets grant (explicitly excluded — see the migration's comments).
+  finance_manager: {
+    denied: [['GET', '/api/legal'], ['GET', '/api/assets']],
+    allowed: [['GET', '/api/invoices'], ['GET', '/api/procurement/project/:projectId'], ['GET', '/api/handover/assets?project_id=:projectId'], ['GET', '/api/handover/claims?project_id=:projectId'], ['GET', '/api/payroll'], ['GET', '/api/projects/:projectId']],
+  },
+  // Migration 0074 grants: project_manager keeps invoices/procurement/handover/boq/projects view,
+  // but has no payroll or legal grant (explicitly excluded — see the migration's comments).
+  project_manager: {
+    denied: [['GET', '/api/payroll'], ['GET', '/api/legal']],
+    allowed: [['GET', '/api/invoices'], ['GET', '/api/procurement/project/:projectId'], ['GET', '/api/handover/assets?project_id=:projectId'], ['GET', '/api/handover/claims?project_id=:projectId'], ['GET', '/api/boq/items/:projectId'], ['GET', '/api/projects/:projectId']],
+  },
 };
 
 // C5 + the screens closeout: the Phase A routes (cash flow, stock
@@ -114,8 +128,8 @@ const C5_MATRIX = {
     denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
   procurement_officer: {
-    allowed: [['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences']],
-    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/projects/:projectId/calendars'], ['GET', '/api/commercial/project/:projectId/commitments']],
+    allowed: [['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences'], ['GET', '/api/projects/:projectId/calendars']],
+    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
   equipment_manager: {
     allowed: [['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences'], ['GET', '/api/projects/:projectId/calendars']],
@@ -150,12 +164,21 @@ const C5_MATRIX = {
     denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/warehouses/reservations'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
   client_executive: {
-    allowed: [['GET', '/api/projects/:projectId/calendars']],
-    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences'], ['GET', '/api/commercial/project/:projectId/commitments']],
+    // Portal roles are confined to their family's portal path, whatever internal reads their grants name.
+    allowed: [['GET', '/api/client-portal/projects']],
+    denied: [['GET', '/api/projects/:projectId/calendars'], ['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences'], ['GET', '/api/commercial/project/:projectId/commitments']],
+  },
+  client_reviewer: {
+    allowed: [['GET', '/api/client-portal/projects']],
+    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/warehouses/reservations'], ['GET', '/api/commercial/project/:projectId/commitments']],
+  },
+  pmc_manager: {
+    allowed: [['GET', '/api/client-portal/projects']],
+    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/warehouses/reservations'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
   supplier_sales: {
-    allowed: [['GET', '/api/warehouses/reservations']],
-    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/projects/:projectId/calendars'], ['GET', '/api/notifications/preferences'], ['GET', '/api/commercial/project/:projectId/commitments']],
+    allowed: [['GET', '/api/portal/supplier/dashboard']],
+    denied: [['GET', '/api/warehouses/reservations'], ['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/projects/:projectId/calendars'], ['GET', '/api/notifications/preferences'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
 };
 

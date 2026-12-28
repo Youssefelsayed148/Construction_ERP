@@ -178,17 +178,17 @@ describe('recordDecision semantics', () => {
 
 describe('ported self-approval guard', () => {
 
-  test('owner/admin remain exempt from the guard (legacy behavior)', async () => {
+  test('owner/admin may decide their own request, with a written reason', async () => {
     await q("INSERT INTO expenses (id, amount, status) VALUES ($1, $2, $3)", [82, 10, 'pending']);
     const wf = await engine.startWorkflow('legacy_module_approval', 'expenses', 82,
       { module_name: 'expenses', request_type: 'expense', request_id: 82, requester_id: 31 }, { client });
     // requester IS the owner (id 31) → allowed. At the manager stage the
     // owner forwards to owner_review (same as the legacy flow), then the
     // owner approves the final stage.
-    const fwd = await engine.recordDecision(wf.instance.id, null, 31, 'approve', null, { client, role: 'owner' });
+    const fwd = await engine.recordDecision(wf.instance.id, null, 31, 'approve', 'Owner decision', { client, role: 'owner' });
     expect(fwd.ok).toBe(true);
     expect(fwd.outcome).toBe('forwarded');
-    const full = await engine.recordDecision(wf.instance.id, null, 31, 'approve', null, { client, role: 'owner' });
+    const full = await engine.recordDecision(wf.instance.id, null, 31, 'approve', 'Owner decision', { client, role: 'owner' });
     expect(full.ok).toBe(true);
     expect(full.workflow.instance.status).toBe('approved');
   });

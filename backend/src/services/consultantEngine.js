@@ -20,12 +20,14 @@
 
 'use strict';
 
-const { canExternalViewDocument } = require('./documentVisibility');
+const { canExternalViewDocument, hasApprovedRevision } = require('./documentVisibility');
+const { TOP_ROLES, isTopRole } = require('./roles');
 
 const { query: defaultQuery } = require('../config/database');
 const { nextNumber } = require('./numbering');
 const workflowEngine = require('./workflowEngine');
 const qaqcEngine = require('./qaqcEngine');
+const { portalFamily } = require('./portalFamily');
 const OBSERVATION_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp']);
 
 const OBSERVATION_TRANSITIONS = {
@@ -47,6 +49,17 @@ const OBSERVATION_STAMP_COLUMN = {
   rejected: 'rejected_at',
   closed: 'closed_at',
 };
+
+// Every guard in this engine used to be a bare Error, which the route layer answers with HTTP 500. The message stays the
+// same; this maps it to the typed status a client can act on (404 missing, 403 not allowed, 409 wrong state, 400 bad input).
+const { svcError: _svcError } = require('../utils/serviceErrors');
+function typedError(message) {
+  const m = String(message);
+  if (/not found/i.test(m)) return _svcError(404, 'record_not_found', m);
+  if (/^Role .* cannot |role required|not assigned to this project|Only the RFI requester|Authentication required|not available in the consultant portal|uploaded by the current user/i.test(m)) return _svcError(403, 'not_authorized_for_action', m);
+  if (/cannot follow|Cannot move|must be acknowledged|not awaiting|does not require|does not match|already/i.test(m)) return _svcError(409, 'invalid_state', m);
+  return _svcError(400, 'invalid_input', m);
+}
 
 function toNum(v) {
   if (v == null) return 0;
@@ -81,6 +94,14 @@ async function safeAll(q, sql, params) {
 // A consultant sees exactly the projects where their organization is an
 // active consultant participant with portal access enabled. (Filtering in JS
 // keeps the query parseable by the test MockDb.)
+// Each legacy key with its canonical roles (migration 0031). The consultant roles stay bound to their assigned projects.
+const TOP_MANAGEMENT = TOP_ROLES;
+const PROJECT_MANAGEMENT = ['project_manager', 'projects_director', ...TOP_MANAGEMENT];
+const CONSULTANTS = ['consultant', 'consultant_coordinator', 'consultant_reviewer'];
+const SITE_TEAM = ['engineer', 'site_engineer', 'site_supervisor', 'site_manager', 'construction_manager', ...PROJECT_MANAGEMENT];
+
+const notYourStage = (message) => Object.assign(new Error(message), { status: 403, error_code: 'approval_step_not_yours', error_params: {} });
+
 async function resolveConsultantProjects(q, userId) {
   const orgLinks = (await safeAll(q, 'SELECT organization_id, is_active FROM organization_users WHERE user_id = $1', [userId]))
     .filter((link) => link.is_active !== false);
@@ -105,15 +126,15 @@ async function resolveConsultantProjects(q, userId) {
 }
 
 async function assertConsultantProject(q, user, projectId) {
-  if (!user) throw new Error('Authentication required');
-  if (user.role !== 'consultant') return true;
+  if (!user) throw typedError('Authentication required');
+  if (portalFamily(user.role) !== 'consultant') return true;
   const projects = await resolveConsultantProjects(q, user.id);
-  if (!projects.includes(toNum(projectId))) throw new Error('Consultant is not assigned to this project');
+  if (!projects.includes(toNum(projectId))) throw typedError('Consultant is not assigned to this project');
   return true;
 }
 
 async function consultantIdentity(q, user, projectId) {
-  if (user.role !== 'consultant') return { organization_id: null, organization_name: null };
+  if (portalFamily(user.role) !== 'consultant') return { organization_id: null, organization_name: null };
   await assertConsultantProject(q, user, projectId);
   const links = (await q('SELECT organization_id, is_active FROM organization_users WHERE user_id = $1', [user.id])).rows
     .filter((l) => l.is_active !== false);
@@ -130,7 +151,7 @@ async function consultantIdentity(q, user, projectId) {
       return { organization_id: toNum(link.organization_id), organization_name: org?.name || org?.name_en || org?.name_ar || null };
     }
   }
-  throw new Error('Consultant is not assigned to this project');
+  throw typedError('Consultant is not assigned to this project');
 }
 
 // ---------------------------------------------------------------------------
@@ -143,16 +164,16 @@ async function createObservation(q, {
   before_photos = [], after_photos = [], user, organization_id = null,
 }) {
   await assertConsultantProject(q, user, project_id);
-  if (user.role === 'consultant') organization_id = (await consultantIdentity(q, user, project_id)).organization_id;
+  if (portalFamily(user.role) === 'consultant') organization_id = (await consultantIdentity(q, user, project_id)).organization_id;
   if (location_id != null) {
     const location = (await q('SELECT project_id FROM project_locations WHERE id = $1', [location_id])).rows[0];
-    if (!location || toNum(location.project_id) !== toNum(project_id)) throw new Error('Observation location must belong to the same project');
+    if (!location || toNum(location.project_id) !== toNum(project_id)) throw typedError('Observation location must belong to the same project');
   }
   if (drawing_document_id != null) {
     const drawing = (await q('SELECT * FROM project_documents WHERE id = $1', [drawing_document_id])).rows[0];
-    if (!drawing || toNum(drawing.project_id) !== toNum(project_id) || drawing.document_type !== 'drawing') throw new Error('Reference drawing must belong to the same project');
-    if (user.role === 'consultant' && (drawing.status !== 'approved' || !canExternalViewDocument(drawing, 'consultant'))) {
-      throw new Error('Reference drawing is not available in the consultant portal');
+    if (!drawing || toNum(drawing.project_id) !== toNum(project_id) || drawing.document_type !== 'drawing') throw typedError('Reference drawing must belong to the same project');
+    if (portalFamily(user.role) === 'consultant' && (!hasApprovedRevision(drawing) || !canExternalViewDocument(drawing, 'consultant'))) {
+      throw typedError('Reference drawing is not available in the consultant portal');
     }
   }
   const observationNumber = await nextNumber(q, { table: 'observations', column: 'observation_number', prefix: 'OBS', pad: 4 });
@@ -173,10 +194,10 @@ async function createObservation(q, {
       const fileName = String(file.file_name || '');
       const extension = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
       if (!/^[a-zA-Z0-9_.-]+$/.test(fileName) || fileName === '.' || fileName === '..' || !OBSERVATION_IMAGE_EXTENSIONS.has(extension) || file.file_url !== `/uploads/${fileName}`) {
-        throw new Error('Observation evidence must reference an uploaded image file');
+        throw typedError('Observation evidence must reference an uploaded image file');
       }
       const ownedFile = (await q('SELECT file_name FROM uploaded_files WHERE file_name = $1 AND uploaded_by = $2', [fileName, user.id])).rows[0];
-      if (!ownedFile) throw new Error('Observation evidence must be uploaded by the current user');
+      if (!ownedFile) throw typedError('Observation evidence must be uploaded by the current user');
       await q(
         `INSERT INTO photos (project_id, linked_entity_type, linked_entity_id, file_name, file_url, uploader_user_id, organization_id, caption)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -237,11 +258,11 @@ async function createObservation(q, {
 }
 
 async function addObservationComment(q, { observation_id, user, organization_id = null, comment_type = 'comment', body }) {
-  if (!body || !String(body).trim()) throw new Error('Comment body is required');
+  if (!body || !String(body).trim()) throw typedError('Comment body is required');
   const observation = (await q('SELECT project_id FROM observations WHERE id = $1', [observation_id])).rows[0];
-  if (!observation) throw new Error(`Observation #${observation_id} not found`);
+  if (!observation) throw typedError(`Observation #${observation_id} not found`);
   await assertConsultantProject(q, user, observation.project_id);
-  if (user.role === 'consultant') organization_id = (await consultantIdentity(q, user, observation.project_id)).organization_id;
+  if (portalFamily(user.role) === 'consultant') organization_id = (await consultantIdentity(q, user, observation.project_id)).organization_id;
   const r = await q(
     `INSERT INTO observation_comments (observation_id, author_user_id, organization_id, comment_type, body)
      VALUES ($1,$2,$3,$4,$5) RETURNING *`,
@@ -254,20 +275,20 @@ async function addObservationComment(q, { observation_id, user, organization_id 
 // submit_for_verification | accept | reject | close.
 async function advanceObservation(q, observationId, user, action, opts = {}) {
   const observation = (await q('SELECT * FROM observations WHERE id = $1', [observationId])).rows[0];
-  if (!observation) throw new Error(`Observation #${observationId} not found`);
+  if (!observation) throw typedError(`Observation #${observationId} not found`);
   await assertConsultantProject(q, user, observation.project_id);
-  const actorOrganizationId = user.role === 'consultant'
+  const actorOrganizationId = portalFamily(user.role) === 'consultant'
     ? (await consultantIdentity(q, user, observation.project_id)).organization_id : null;
   const allowedRoles = {
-    acknowledge: ['consultant', 'project_manager', 'owner', 'admin'],
-    assign: ['project_manager', 'owner', 'admin'],
-    start_rectification: ['engineer', 'site_supervisor', 'project_manager', 'owner', 'admin'],
-    submit_for_verification: ['engineer', 'site_supervisor', 'project_manager', 'owner', 'admin'],
-    accept: ['consultant', 'owner', 'admin'],
-    reject: ['consultant', 'owner', 'admin'],
-    close: ['consultant', 'project_manager', 'owner', 'admin'],
+    acknowledge: [...CONSULTANTS, ...PROJECT_MANAGEMENT],
+    assign: PROJECT_MANAGEMENT,
+    start_rectification: SITE_TEAM,
+    submit_for_verification: SITE_TEAM,
+    accept: [...CONSULTANTS, ...TOP_MANAGEMENT],
+    reject: [...CONSULTANTS, ...TOP_MANAGEMENT],
+    close: [...CONSULTANTS, ...PROJECT_MANAGEMENT],
   };
-  if (!(allowedRoles[action] || []).includes(user.role)) throw new Error(`Role ${user.role} cannot ${action} an observation`);
+  if (!(allowedRoles[action] || []).includes(user.role)) throw notYourStage(`Role ${user.role} cannot ${action} an observation`);
 
   const actionToStatus = {
     acknowledge: 'acknowledged',
@@ -284,7 +305,7 @@ async function advanceObservation(q, observationId, user, action, opts = {}) {
     || (from === 'rejected' && to === 'rectification_in_progress')
     || (from === 'accepted' && to === 'closed')
     || (OBSERVATION_TRANSITIONS[from] || []).includes(to);
-  if (!allowed) throw new Error(`Cannot move observation from '${from}' to '${to}'`);
+  if (!allowed) throw typedError(`Cannot move observation from '${from}' to '${to}'`);
 
   const stampColumn = OBSERVATION_STAMP_COLUMN[to];
   const params = [to, new Date()];
@@ -390,11 +411,11 @@ async function advanceObservation(q, observationId, user, action, opts = {}) {
 // Official consultant RFI response — user, organization, date/time, revision,
 // comments and attachments recorded (the dispute audit trail).
 async function recordRfiResponse(q, { rfi_id, stage = 'official_response', user, organization_id = null, organization_name = null, body, attachments = [], revision = 1 }) {
-  if (!body || !String(body).trim()) throw new Error('Response body is required');
+  if (!body || !String(body).trim()) throw typedError('Response body is required');
   const rfi = (await q('SELECT * FROM project_rfis WHERE id = $1', [rfi_id])).rows[0];
-  if (!rfi) throw new Error(`RFI #${rfi_id} not found`);
-  if (!['coordinator', 'discipline_review', 'official_response', 'acknowledgement'].includes(stage)) throw new Error('Invalid RFI stage');
-  if (toNum(revision) !== toNum(rfi.revision || 1)) throw new Error('RFI revision does not match the current record');
+  if (!rfi) throw typedError(`RFI #${rfi_id} not found`);
+  if (!['coordinator', 'discipline_review', 'official_response', 'acknowledgement'].includes(stage)) throw typedError('Invalid RFI stage');
+  if (toNum(revision) !== toNum(rfi.revision || 1)) throw typedError('RFI revision does not match the current record');
   const prior = (await q('SELECT * FROM rfi_responses WHERE rfi_id = $1', [rfi_id])).rows
     .filter((r) => toNum(r.revision) === toNum(revision)).sort((a, b) => toNum(a.id) - toNum(b.id));
   const previousStage = prior.at(-1)?.stage || null;
@@ -402,15 +423,15 @@ async function recordRfiResponse(q, { rfi_id, stage = 'official_response', user,
     : previousStage === 'coordinator' ? ['discipline_review']
       : previousStage === 'discipline_review' ? ['discipline_review', 'official_response']
         : previousStage === 'official_response' ? ['acknowledgement'] : [];
-  if (!expected.includes(stage)) throw new Error(`RFI stage ${stage} cannot follow ${previousStage || 'submission'}`);
+  if (!expected.includes(stage)) throw typedError(`RFI stage ${stage} cannot follow ${previousStage || 'submission'}`);
   if (stage === 'acknowledgement') {
-    if (toNum(rfi.raised_by) !== toNum(user.id) && !['owner', 'admin'].includes(user.role)) {
-      throw new Error('Only the RFI requester can acknowledge the response');
+    if (toNum(rfi.raised_by) !== toNum(user.id) && !isTopRole(user.role)) {
+      throw notYourStage('Only the RFI requester can acknowledge the response');
     }
   } else {
-    if (!['consultant', 'owner', 'admin', 'project_manager'].includes(user.role)) throw new Error('Consultant review role required');
+    if (![...CONSULTANTS, ...PROJECT_MANAGEMENT].includes(user.role)) throw notYourStage('Consultant review role required');
     await assertConsultantProject(q, user, rfi.project_id);
-    if (user.role === 'consultant') ({ organization_id, organization_name } = await consultantIdentity(q, user, rfi.project_id));
+    if (portalFamily(user.role) === 'consultant') ({ organization_id, organization_name } = await consultantIdentity(q, user, rfi.project_id));
   }
   const r = await q(
     `INSERT INTO rfi_responses (rfi_id, revision, stage, responder_user_id, responder_name,
@@ -438,9 +459,9 @@ async function recordRfiResponse(q, { rfi_id, stage = 'official_response', user,
 
 async function closeRfi(q, rfiId, user) {
   const rfi = (await q('SELECT * FROM project_rfis WHERE id = $1', [rfiId])).rows[0];
-  if (!rfi) throw new Error(`RFI #${rfiId} not found`);
-  if (rfi.status !== 'acknowledged') throw new Error('RFI must be acknowledged before closing');
-  if (!['consultant', 'project_manager', 'owner', 'admin'].includes(user.role)) throw new Error('Consultant or PM role required');
+  if (!rfi) throw typedError(`RFI #${rfiId} not found`);
+  if (rfi.status !== 'acknowledged') throw typedError('RFI must be acknowledged before closing');
+  if (![...CONSULTANTS, ...PROJECT_MANAGEMENT].includes(user.role)) throw notYourStage('Consultant or PM role required');
   await assertConsultantProject(q, user, rfi.project_id);
   await q("UPDATE project_rfis SET status = 'closed', updated_at = $1 WHERE id = $2", [new Date(), rfiId]);
   return (await q('SELECT * FROM project_rfis WHERE id = $1', [rfiId])).rows[0];
@@ -448,11 +469,11 @@ async function closeRfi(q, rfiId, user) {
 
 async function recordSubmittalResponse(q, { submittal_id, stage = 'response', user, organization_id = null, organization_name = null, response_code, comments, attachments = [], revision = 1 }) {
   const submittal = (await q('SELECT * FROM project_submittals WHERE id = $1', [submittal_id])).rows[0];
-  if (!submittal) throw new Error(`Submittal #${submittal_id} not found`);
+  if (!submittal) throw typedError(`Submittal #${submittal_id} not found`);
   if (submittal.status !== 'submitted' && !['internal_technical_review', 'pm', 'consultant_coordinator', 'reviewer'].includes(submittal.status)) {
-    throw new Error('Submittal is not awaiting review');
+    throw typedError('Submittal is not awaiting review');
   }
-  if (toNum(revision) !== toNum(submittal.revision_number || 1)) throw new Error('Submittal revision does not match the current record');
+  if (toNum(revision) !== toNum(submittal.revision_number || 1)) throw typedError('Submittal revision does not match the current record');
   const prior = (await q('SELECT * FROM submittal_revisions WHERE submittal_id = $1', [submittal_id])).rows
     .filter((r) => toNum(r.revision_number) === toNum(revision) && r.stage !== 'resubmitted')
     .sort((a, b) => toNum(a.id) - toNum(b.id));
@@ -462,19 +483,19 @@ async function recordSubmittalResponse(q, { submittal_id, stage = 'response', us
       : previousStage === 'pm' ? ['consultant_coordinator']
         : previousStage === 'consultant_coordinator' ? ['reviewer']
           : previousStage === 'reviewer' ? ['reviewer', 'response'] : [];
-  if (!expected.includes(stage)) throw new Error(`Submittal stage ${stage} cannot follow ${previousStage || 'submission'}`);
-  if (stage === 'response' && !['A', 'B', 'C', 'D'].includes(response_code)) throw new Error('Response code must be A, B, C or D');
-  if (stage !== 'response' && response_code != null) throw new Error('Response code is only valid at the final stage');
+  if (!expected.includes(stage)) throw typedError(`Submittal stage ${stage} cannot follow ${previousStage || 'submission'}`);
+  if (stage === 'response' && !['A', 'B', 'C', 'D'].includes(response_code)) throw typedError('Response code must be A, B, C or D');
+  if (stage !== 'response' && response_code != null) throw typedError('Response code is only valid at the final stage');
   const allowedRoles = {
-    internal_technical_review: ['engineer', 'site_supervisor', 'project_manager', 'owner', 'admin'],
-    pm: ['project_manager', 'owner', 'admin'],
-    consultant_coordinator: ['consultant', 'owner', 'admin'],
-    reviewer: ['consultant', 'owner', 'admin'],
-    response: ['consultant', 'owner', 'admin'],
+    internal_technical_review: [...SITE_TEAM, 'technical_office_engineer', 'qa_qc_manager'],
+    pm: PROJECT_MANAGEMENT,
+    consultant_coordinator: [...CONSULTANTS, ...TOP_MANAGEMENT],
+    reviewer: [...CONSULTANTS, ...TOP_MANAGEMENT],
+    response: [...CONSULTANTS, ...TOP_MANAGEMENT],
   };
-  if (!allowedRoles[stage].includes(user.role)) throw new Error(`Role ${user.role} cannot complete ${stage}`);
-  if (user.role === 'consultant') await assertConsultantProject(q, user, submittal.project_id);
-  if (user.role === 'consultant') ({ organization_id, organization_name } = await consultantIdentity(q, user, submittal.project_id));
+  if (!allowedRoles[stage].includes(user.role)) throw notYourStage(`Role ${user.role} cannot complete ${stage}`);
+  if (portalFamily(user.role) === 'consultant') await assertConsultantProject(q, user, submittal.project_id);
+  if (portalFamily(user.role) === 'consultant') ({ organization_id, organization_name } = await consultantIdentity(q, user, submittal.project_id));
   const r = await q(
     `INSERT INTO submittal_revisions (submittal_id, revision_number, stage, actor_user_id, actor_name,
        actor_organization_id, actor_organization_name, response_code, comments, attachments)
@@ -495,8 +516,8 @@ async function recordSubmittalResponse(q, { submittal_id, stage = 'response', us
 
 async function resubmitSubmittal(q, submittalId, user, { comments = null, attachments = [] } = {}) {
   const submittal = (await q('SELECT * FROM project_submittals WHERE id = $1', [submittalId])).rows[0];
-  if (!submittal) throw new Error(`Submittal #${submittalId} not found`);
-  if (submittal.status !== 'resubmit_required') throw new Error('Submittal does not require resubmission');
+  if (!submittal) throw typedError(`Submittal #${submittalId} not found`);
+  if (submittal.status !== 'resubmit_required') throw typedError('Submittal does not require resubmission');
   const revision = toNum(submittal.revision_number || 1) + 1;
   await q('UPDATE project_submittals SET status = $1, revision_number = $2, updated_at = $3 WHERE id = $4', ['submitted', revision, new Date(), submittalId]);
   return (await q(
@@ -509,7 +530,7 @@ async function resubmitSubmittal(q, submittalId, user, { comments = null, attach
 async function decideConsultantWir(q, wirId, user, result, { comment = null } = {}) {
   const wir = (await q('SELECT * FROM wirs WHERE id = $1 FOR UPDATE', [wirId])).rows[0];
   if (!wir) throw Object.assign(new Error('WIR not found'), { status: 404, error_code: 'record_not_found' });
-  if (user.role !== 'consultant') {
+  if (portalFamily(user.role) !== 'consultant') {
     throw Object.assign(new Error('Consultant role required'), { status: 403, error_code: 'forbidden' });
   }
   const projectIds = await resolveConsultantProjects(q, user.id);
@@ -519,7 +540,7 @@ async function decideConsultantWir(q, wirId, user, result, { comment = null } = 
   try {
     return await qaqcEngine.decideWir(q, wirId, user, result, { comment });
   } catch (error) {
-    if (error.statusCode === 403) {
+    if (error.status === 403) {
       throw Object.assign(error, { status: 403, error_code: 'forbidden' });
     }
     throw Object.assign(error, { status: 409, error_code: 'invalid_workflow_transition' });
@@ -529,7 +550,7 @@ async function decideConsultantWir(q, wirId, user, result, { comment = null } = 
 async function decideConsultantVariation(q, variationId, user, decision, comment = null) {
   const row = (await q('SELECT * FROM variations WHERE id = $1 FOR UPDATE', [variationId])).rows[0];
   if (!row) throw Object.assign(new Error('Variation not found'), { status: 404, error_code: 'record_not_found' });
-  if (user.role !== 'consultant') throw Object.assign(new Error('Consultant role required'), { status: 403, error_code: 'forbidden' });
+  if (portalFamily(user.role) !== 'consultant') throw Object.assign(new Error('Consultant role required'), { status: 403, error_code: 'forbidden' });
   if (!(await resolveConsultantProjects(q, user.id)).includes(toNum(row.project_id))) {
     throw Object.assign(new Error('Variation not found'), { status: 404, error_code: 'record_not_found' });
   }
@@ -537,7 +558,9 @@ async function decideConsultantVariation(q, variationId, user, decision, comment
     throw Object.assign(new Error('Variation is not awaiting consultant recommendation'), { status: 409, error_code: 'invalid_workflow_transition' });
   }
   try {
-    return await require('./commercialEngine').decideVariation(q, variationId, user, decision, comment);
+    // The workflow detail (internal reviewers, their comments, context) stays internal.
+    const { workflow, ...outcome } = await require('./commercialEngine').decideVariation(q, variationId, user, decision, comment);
+    return { id: row.id, ...outcome };
   } catch (error) {
     throw Object.assign(error, { status: error.status || 409, error_code: error.error_code || 'invalid_workflow_transition' });
   }
@@ -546,7 +569,7 @@ async function decideConsultantVariation(q, variationId, user, decision, comment
 async function decideConsultantCertificate(q, certificateId, user, decision, comment = null) {
   const row = (await q('SELECT * FROM payment_certificates WHERE id = $1 FOR UPDATE', [certificateId])).rows[0];
   if (!row) throw Object.assign(new Error('Payment certificate not found'), { status: 404, error_code: 'record_not_found' });
-  if (user.role !== 'consultant') throw Object.assign(new Error('Consultant role required'), { status: 403, error_code: 'forbidden' });
+  if (portalFamily(user.role) !== 'consultant') throw Object.assign(new Error('Consultant role required'), { status: 403, error_code: 'forbidden' });
   if (!(await resolveConsultantProjects(q, user.id)).includes(toNum(row.project_id))) {
     throw Object.assign(new Error('Payment certificate not found'), { status: 404, error_code: 'record_not_found' });
   }
@@ -561,7 +584,7 @@ async function decideConsultantCertificate(q, certificateId, user, decision, com
 }
 
 async function recommendEngineerInstruction(q, instructionId, user, decision, comment = null) {
-  if (user.role !== 'consultant') throw Object.assign(new Error('Consultant role required'), { status: 403, error_code: 'forbidden' });
+  if (portalFamily(user.role) !== 'consultant') throw Object.assign(new Error('Consultant role required'), { status: 403, error_code: 'forbidden' });
   const found = await q('SELECT * FROM engineer_instructions WHERE id = $1 FOR UPDATE', [instructionId]);
   if (!found.rows.length) throw Object.assign(new Error('Engineer instruction not found'), { status: 404, error_code: 'record_not_found' });
   const instruction = found.rows[0];
@@ -788,8 +811,8 @@ async function consultantDashboard(q, user, { project_id = null, now = new Date(
 
   // Latest drawings, recent daily progress/photos, notes, upcoming visits.
   const drawings = forProjects(await safeAll(q,
-    "SELECT * FROM project_documents WHERE document_type = 'drawing' AND status = 'approved' AND portal_visibility IN ('consultant','all_external') ORDER BY id DESC", []))
-    .filter((document) => canExternalViewDocument(document, 'consultant'));
+    "SELECT * FROM project_documents WHERE document_type = 'drawing' AND portal_visibility IN ('consultant','all_external') ORDER BY id DESC", []))
+    .filter((document) => hasApprovedRevision(document) && canExternalViewDocument(document, 'consultant'));
   dashboard.latest_drawings = { items: drawings.slice(0, 5).map((d) => ({ id: d.id, project_id: toNum(d.project_id), title: d.title || d.file_name, file_url: d.file_url })), count: drawings.length, empty_label: 'No drawings uploaded yet' };
 
   const dailyReports = forProjects(await safeAll(q, 'SELECT * FROM site_daily_reports ORDER BY report_date DESC', []));

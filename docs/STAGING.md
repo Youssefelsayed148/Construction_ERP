@@ -145,3 +145,72 @@ The fixture is idempotent and provisions 96 units, a 120 m3 C35 BOQ line at EGP
 Its supplier price is fictional fixture data. These values validate the demo
 chain only; the separate commercial assumptions in `GOLDEN_VALUES.md` remain
 unapproved.
+
+## Feature flags
+
+This is documentation of the ad hoc environment-variable toggles that already exist in the codebase, not
+a new flag system — the closeout's locked decision is not to build a feature-flag framework. Found by
+grepping `backend/src` for `process.env.X` reads that branch behavior with an if/else, not just configure
+a value.
+
+| Name | What it toggles | Default |
+|---|---|---|
+| `APPROVALS_LEGACY_DUAL_WRITE` | Whether the workflow engine also mirrors an approval's new status onto the legacy status column. Read in `backend/src/services/workflowEngine.js:767`, `backend/src/scripts/cancel-stale-approvals.js:40`, and twice in `backend/src/routes/approvals.js:175,346`. | **On** (mirrors) — only `APPROVALS_LEGACY_DUAL_WRITE=false` turns it off. |
+| `NOTIFICATION_LIVE_SEND_ENABLED` | Whether the SMTP email provider actually sends mail. Read in `backend/src/services/notificationService.js:53`: when the configured email provider is `smtp` and this is not `'true'`, the send is recorded as `undelivered`/`live_delivery_disabled` instead of attempting delivery. | **Off** — must be set to `'true'` to allow live sends. |
+| `PROJECT_CREATION_WIZARD` | Whether `POST /api/projects` accepts the full 11-step wizard payload shape or only the legacy flat shape. Read in `backend/src/routes/projects.js:18-22` (accepts `'1'`, `'true'`, or `'on'`). | **Off** (legacy flat shape only). |
+
+`docs/CLOSEOUT_RECONCILIATION.md`'s Phase 11 table (line 181) names the first two of these as the only
+feature-flag-shaped mechanism found in code beyond ad hoc config; this session's grep did not surface any
+additional if/else-gated behavior toggle beyond `PROJECT_CREATION_WIZARD` above. (`SEED_DEFAULT_OWNER`,
+checked in `backend/src/scripts/setupDb.js:455`, is a seed-script guard rather than an application rollout
+flag, so it is not listed as a feature flag here.)
+
+## Notification adapters
+
+`backend/src/services/notificationService.js` sends every channel through a
+provider keyed by `NOTIFICATION_<CHANNEL>_PROVIDER` (default `off`). Email is
+the only channel with a real adapter (SMTP, via `nodemailer`); push, sms, and
+whatsapp stay explicit stubs that always report `undelivered` until a real
+adapter and credentials are approved for them, same as email was before this
+adapter existed.
+
+Email only ever attempts a live SMTP send when **both**
+`NOTIFICATION_EMAIL_PROVIDER=smtp` **and** `NOTIFICATION_LIVE_SEND_ENABLED=true`
+are set — any other value (including the default `off`, or `smtp` alone) keeps
+today's behavior: no network call, a truthful `undelivered` status, and no
+secrets ever read into a log line. The SMTP env vars (names only — values are
+never logged or printed by this app):
+
+- `SMTP_HOST` — SMTP server hostname. Required for a live send; missing it
+  (even with the two flags above set) fails closed with `smtp_not_configured`.
+- `SMTP_PORT` — SMTP server port. Defaults to `587` if unset.
+- `SMTP_SECURE` — `"true"` to connect over implicit TLS; otherwise STARTTLS/plain
+  per the configured port.
+- `SMTP_USER` — SMTP auth username. Omit for an unauthenticated relay.
+- `SMTP_PASSWORD` — SMTP auth password, paired with `SMTP_USER`.
+- `SMTP_FROM_ADDRESS` — the `From:` address on outgoing mail. Required for a
+  live send, same fail-closed rule as `SMTP_HOST`.
+- `SMTP_FROM_NAME` — optional display name paired with `SMTP_FROM_ADDRESS`.
+
+`docker-compose.yml` passes all of these from the env file to the backend and defaults to e-mail off
+(`NOTIFICATION_EMAIL_PROVIDER=off`, `NOTIFICATION_LIVE_SEND_ENABLED=false`, empty `SMTP_*`), so the pilot sends
+nothing unless someone edits the env file. To enable e-mail on a real installation, set the two flags and the
+`SMTP_*` values in `.env.docker`, then recreate the backend (`up -d backend`). `docker-compose.demo.yml` keeps
+e-mail switched off and cannot be enabled from an env file.
+
+## Trusted proxies (`TRUST_PROXY`)
+
+`TRUST_PROXY` is the number of reverse proxies between the browser and the API. It decides which address is taken
+as the client address, used by the sign-in rate limit and the audit trail. Compose defaults to `1`.
+
+| Setup | Value |
+|---|---|
+| Browser -> bundled nginx -> API (local pilot) | `1` |
+| Browser -> Traefik -> bundled nginx -> API (the pilot VPS) | `2` |
+| A further proxy or CDN in front of Traefik, with Traefik configured to trust its forwarded headers | `3` |
+
+Too low: every user appears to come from the proxy, so all users share one sign-in limit
+(`AUTH_RATE_LIMIT_PER_15_MIN`). Too high: a client can send a forged `X-Forwarded-For` and choose the address
+the limit sees. After changing it, recreate the backend, make a change in the application from two different networks and check that
+`audit_events.ip_address` shows their public addresses.
+

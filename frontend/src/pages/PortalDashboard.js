@@ -660,7 +660,7 @@ export default function PortalDashboard({ kind }) {
         {data.setup_actions?.map((action, index) => <div className="alert alert-info" key={action}>{data.setup_action_keys?.[index] ? t(data.setup_action_keys[index], { defaultValue: action }) : action}</div>)}
         {extra?.portfolio?.is_portfolio && <><h2 className="portal-section-title">{t('portals.dashboard.portfolio')}</h2><div className="portal-grid"><Widget name="Projects" value={extra.portfolio.items} /></div></>}
         <QuickActions kind={kind} data={data} onDone={load} />
-        <div className="portal-grid">{Object.entries(data).filter(([key]) => !['note', 'setup_actions', 'project_ids', 'supplier_ids', 'visibility', 'preview'].includes(key)).map(([key, value]) => kind === 'supplier' && key === 'expiring_documents'
+        <div className="portal-grid">{Object.entries(data).filter(([key]) => !['note', 'note_key', 'setup_actions', 'setup_action_keys', 'project_ids', 'supplier_ids', 'visibility', 'preview'].includes(key)).map(([key, value]) => kind === 'supplier' && key === 'expiring_documents'
           ? <SupplierComplianceAlerts key={key} value={value} />
           : kind === 'subcontractor' && key === 'wirs'
             ? <FormalInspectionRegister key={key} value={value} kind="wir" />
@@ -670,7 +670,7 @@ export default function PortalDashboard({ kind }) {
         {extra?.secondary != null && <><h2 className="portal-section-title">{t(`portals.dashboard.extraTitles.${config.extraTitleKey}`)}</h2><div className="portal-grid">{kind === 'consultant'
           ? <ConsultantReviews rows={extra.secondary} onDone={load} />
           : kind === 'client'
-            ? <ClientActions data={extra.secondary} onDone={load} readOnly={Boolean(data.preview?.read_only)} />
+            ? <ClientActions data={extra.secondary} onDone={load} readOnly={Boolean(data.preview?.read_only) || ['client_reviewer', 'pmc_manager'].includes(authService.getCurrentUser()?.role)} />
             : kind === 'subcontractor'
               ? <SubcontractorSubmissionRegister value={extra.secondary} />
             : <Widget name={config.extraTitleKey} value={extra.secondary} />}</div></>}

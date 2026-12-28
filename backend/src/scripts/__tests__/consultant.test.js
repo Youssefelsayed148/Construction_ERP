@@ -121,6 +121,9 @@ async function buildFixture() {
   await q(`INSERT INTO users (id, name, email, role, is_active) VALUES ($1,$2,$3,$4,$5)`, [20, 'Consultant Rep', 'c@x.com', 'consultant', true]);
   await q(`INSERT INTO users (id, name, email, role, is_active) VALUES ($1,$2,$3,$4,$5)`, [4, 'PM', 'pm@x.com', 'project_manager', true]);
   await q(`INSERT INTO users (id, name, email, role, is_active) VALUES ($1,$2,$3,$4,$5)`, [6, 'Supervisor', 's@x.com', 'site_supervisor', true]);
+  // The PM has a seat on the project: project alerts reach only people who can open it.
+  await q('CREATE TABLE IF NOT EXISTS user_project_roles (id SERIAL PRIMARY KEY, user_id INTEGER, project_id INTEGER, role_id INTEGER, expires_at DATE)');
+  await q('INSERT INTO user_project_roles (user_id, project_id, role_id) VALUES ($1, $2, $3)', [4, 1, 1]);
   await q(`INSERT INTO organizations (id, name, org_type) VALUES ($1,$2,$3)`, [5, 'Consultant Org', 'consultant']);
   await q(`INSERT INTO organizations (id, name, org_type) VALUES ($1,$2,$3)`, [9, 'Other Consultant', 'consultant']);
   await q(`INSERT INTO organization_users (id, organization_id, user_id, role_at_org, is_active) VALUES ($1,$2,$3,$4,$5)`, [1, 5, 20, 'engineer', true]);
@@ -256,6 +259,20 @@ describe('observation workflow (exact states)', () => {
       'submitted_for_verification', 'rejected', 'rectification_in_progress',
       'submitted_for_verification', 'accepted', 'closed',
     ]);
+  });
+
+  test('canonical roles act like their legacy keys, and a canonical consultant stays on its own projects', async () => {
+    const as = (id, role) => ({ id, name: role, role });
+    const COORDINATOR = as(CONSULTANT.id, 'consultant_coordinator'); // same person and organization as the legacy consultant
+    const obs = await engine.createObservation(q, { project_id: 1, title: 'Missing cover', user: COORDINATOR });
+    await engine.advanceObservation(q, obs.id, COORDINATOR, 'acknowledge');
+    await engine.advanceObservation(q, obs.id, PM, 'assign', { assigned_user_id: SUPERVISOR.id });
+    await expect(engine.advanceObservation(q, obs.id, as(40, 'storekeeper'), 'start_rectification')).rejects.toThrow(/cannot start_rectification/);
+    await engine.advanceObservation(q, obs.id, as(41, 'site_engineer'), 'start_rectification');
+    await engine.advanceObservation(q, obs.id, as(42, 'construction_manager'), 'submit_for_verification', { photos: [{ file_name: 'fixed.jpg' }] });
+    await expect(engine.advanceObservation(q, obs.id, as(99, 'consultant_reviewer'), 'accept')).rejects.toThrow(/not assigned/);
+    expect((await engine.advanceObservation(q, obs.id, as(CONSULTANT.id, 'consultant_reviewer'), 'accept')).status).toBe('accepted');
+    await expect(engine.createObservation(q, { project_id: 2, title: 'Not mine', user: COORDINATOR })).rejects.toThrow(/not assigned/);
   });
 
   test('illegal transitions are refused', async () => {

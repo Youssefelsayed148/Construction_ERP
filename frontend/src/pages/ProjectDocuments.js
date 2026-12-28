@@ -4,7 +4,6 @@ import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
-import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
 import { ArrowLeft, Plus, Search, X, FileText, FolderOpen, MessageSquare, PackageCheck, History, CheckCircle, XCircle, Upload, Download, AlertTriangle } from 'lucide-react';
 import { RegisterTab, TransmittalsTab, CorrespondenceTab, DocSearchTab } from './DocControlExtended';
@@ -39,20 +38,29 @@ const DOC_TYPE_LABELS = {
 };
 
 const RFI_STATUS_LABELS = {
-  en: { open: 'Open', answered: 'Answered', closed: 'Closed' },
-  ar: { open: 'مفتوح', answered: 'تمت الإجابة', closed: 'مغلق' }
+  en: { draft: 'Draft', submitted: 'Submitted', open: 'Open', coordinator: 'Coordinator review', discipline_review: 'Discipline review', answered: 'Answered', acknowledged: 'Acknowledged', closed: 'Closed' },
+  ar: { draft: 'مسودة', submitted: 'مقدم', open: 'مفتوح', coordinator: 'مراجعة المنسق', discipline_review: 'مراجعة التخصص', answered: 'تمت الإجابة', acknowledged: 'تم الاستلام', closed: 'مغلق' }
 };
-const RFI_STATUS_BADGE = { open: 'badge-warning', answered: 'badge-success', closed: 'badge-info' };
+const RFI_STATUS_BADGE = { draft: 'badge-info', submitted: 'badge-warning', open: 'badge-warning', coordinator: 'badge-warning', discipline_review: 'badge-warning', answered: 'badge-success', acknowledged: 'badge-success', closed: 'badge-info' };
+// The revisioned response register only accepts the stage that follows the record's current status.
+const RFI_NEXT_STAGES = {
+  draft: ['coordinator'], submitted: ['coordinator'], open: ['coordinator'], coordinator: ['discipline_review'],
+  discipline_review: ['discipline_review', 'official_response'], answered: ['acknowledgement'],
+};
 
 const SUBMITTAL_TYPE_LABELS = {
   en: { material: 'Material', shop_drawing: 'Shop Drawing', sample: 'Sample', method: 'Method Statement' },
   ar: { material: 'مواد', shop_drawing: 'رسم تنفيذي', sample: 'عينة', method: 'بيان طريقة' }
 };
 const SUBMITTAL_STATUS_LABELS = {
-  en: { submitted: 'Submitted', under_review: 'Under Review', approved: 'Approved', rejected: 'Rejected', revised: 'Revised' },
-  ar: { submitted: 'مقدم', under_review: 'قيد المراجعة', approved: 'معتمد', rejected: 'مرفوض', revised: 'معدل' }
+  en: { submitted: 'Submitted', internal_technical_review: 'Internal technical review', pm: 'Project manager review', consultant_coordinator: 'Consultant coordinator review', reviewer: 'Reviewer review', resubmit_required: 'Resubmission required', closed: 'Closed' },
+  ar: { submitted: 'مقدم', internal_technical_review: 'المراجعة الفنية الداخلية', pm: 'مراجعة مدير المشروع', consultant_coordinator: 'مراجعة منسق الاستشاري', reviewer: 'مراجعة المراجع', resubmit_required: 'يلزم إعادة التقديم', closed: 'مغلق' }
 };
-const SUBMITTAL_STATUS_BADGE = { submitted: 'badge-info', under_review: 'badge-warning', approved: 'badge-success', rejected: 'badge-danger', revised: 'badge-warning' };
+const SUBMITTAL_STATUS_BADGE = { submitted: 'badge-info', internal_technical_review: 'badge-warning', pm: 'badge-warning', consultant_coordinator: 'badge-warning', reviewer: 'badge-warning', resubmit_required: 'badge-danger', closed: 'badge-success' };
+const SUBMITTAL_NEXT_STAGES = {
+  submitted: ['internal_technical_review'], internal_technical_review: ['pm'], pm: ['consultant_coordinator'],
+  consultant_coordinator: ['reviewer'], reviewer: ['reviewer', 'response'],
+};
 
 function ProjectDocuments() {
   const { id } = useParams();
@@ -145,6 +153,8 @@ function LibraryTab({ projectId, locale, t }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { loadCategories(); }, [loadCategories]);
 
+  const openFile = (url) => openProtectedFile(url).catch(error => window.alert(error.message));
+
   const act = async (docId, action) => {
     try {
       await fetchApi(`${API_URL}/docs/documents/${docId}/${action}`, { method: 'POST' });
@@ -198,7 +208,7 @@ function LibraryTab({ projectId, locale, t }) {
               {documents.map(doc => (
                 <tr key={doc.id}>
                   <td style={{ fontWeight: 500 }}>
-                    <a href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(doc.file_url).catch(error => window.alert(error.message)); }} style={{ color: 'var(--color-accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <a href="#open-file" onClick={e => { e.preventDefault(); openFile(doc.file_url); }} style={{ color: 'var(--color-accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                       <FileText size={14} />
                       {doc.title}
                     </a>
@@ -209,6 +219,15 @@ function LibraryTab({ projectId, locale, t }) {
                         <AlertTriangle size={12} />
                         {t('documentControl.system.supersededDoNotUseForConstruction')}
                         {doc.superseded_by_doc_id ? ` → #${doc.superseded_by_doc_id}` : ''}
+                      </div>
+                    )}
+                    {/* The title opens the approved file; a newer revision under approval is opened on purpose. */}
+                    {doc.pending_file_url && (
+                      <div style={{ fontSize: '12px', marginTop: 4, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                        <span className="badge badge-warning">{t('documentControl.system.approvedRevisionInForce', { version: doc.approved_version_no })}</span>
+                        <button className="btn" style={{ padding: '2px 8px', fontSize: '12px' }} onClick={() => openFile(doc.pending_file_url)}>
+                          {t('documentControl.system.openPendingRevision', { version: doc.pending_version_no })}
+                        </button>
                       </div>
                     )}
                     {doc.doc_number && (
@@ -224,7 +243,7 @@ function LibraryTab({ projectId, locale, t }) {
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{formatDate(doc.updated_at)}</td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {(doc.status === 'draft' || doc.status === 'review') && (
+                      {(doc.status === 'draft' || doc.status === 'review' || (doc.status === 'approved' && doc.pending_file_url)) && (
                         <>
                           <button className="btn btn-success" style={{ padding: '6px 10px' }} title={t('documentControl.system.approve')} onClick={() => act(doc.id, 'approve')}>
                             <CheckCircle size={14} />
@@ -512,7 +531,9 @@ function RfisTab({ projectId, locale, t }) {
 
   const closeRfi = async (rfi) => {
     try {
-      await fetchApi(`${API_URL}/docs/rfis/${rfi.id}/close`, { method: 'POST' });
+      // Acknowledged answers are closed by the response register; answered-only ones by document control.
+      const base = rfi.status === 'acknowledged' ? 'consultant' : 'docs';
+      await fetchApi(`${API_URL}/${base}/rfis/${rfi.id}/close`, { method: 'POST' });
       load();
     } catch (e) { alert(e.message); }
   };
@@ -569,12 +590,12 @@ function RfisTab({ projectId, locale, t }) {
                   <td style={{ fontSize: '13px' }}>{r.raised_by_name || '-'}</td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {r.status === 'open' && (
+                      {RFI_NEXT_STAGES[r.status] && (
                         <button className="btn btn-success" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => setRespondTo(r)}>
-                          {t('documentControl.system.answer')}
+                          {r.status === 'answered' ? t('portals.quickActions.stages.acknowledgement') : t('documentControl.system.answer')}
                         </button>
                       )}
-                      {r.status === 'answered' && (
+                      {(r.status === 'answered' || r.status === 'acknowledged') && (
                         <button className="btn" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => closeRfi(r)}>
                           {t('documentControl.system.close')}
                         </button>
@@ -697,6 +718,8 @@ function RfiModal({ projectId, locale, t, onClose, onSave }) {
 }
 
 function RfiRespondModal({ rfi, locale, t, onClose, onSave }) {
+  const stages = RFI_NEXT_STAGES[rfi.status] || [];
+  const [stage, setStage] = useState(stages[stages.length - 1] || '');
   const [answer, setAnswer] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -705,7 +728,7 @@ function RfiRespondModal({ rfi, locale, t, onClose, onSave }) {
     e.preventDefault();
     setSaving(true); setError('');
     try {
-      const res = await fetchApi(`${API_URL}/docs/rfis/${rfi.id}/respond`, { method: 'POST', body: JSON.stringify({ answer }) });
+      const res = await fetchApi(`${API_URL}/consultant/rfis/${rfi.id}/response`, { method: 'POST', body: JSON.stringify({ stage, body: answer.trim(), revision: Number(rfi.revision || 1) }) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
     } catch (e) { setError(e.message); }
@@ -722,6 +745,12 @@ function RfiRespondModal({ rfi, locale, t, onClose, onSave }) {
         <div className="modal-body">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             {rfi.question && <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)' }}>{rfi.question}</p>}
+            <div className="form-group">
+              <label className="form-label">{t('portals.quickActions.stage')}</label>
+              <select className="form-select" value={stage} onChange={e => setStage(e.target.value)}>
+                {stages.map(value => <option key={value} value={value}>{t(`portals.quickActions.stages.${value}`)}</option>)}
+              </select>
+            </div>
             <div className="form-group">
               <label className="form-label">{t('documentControl.system.answer2')} *</label>
               <textarea className="form-textarea" value={answer} onChange={e => setAnswer(e.target.value)} required />
@@ -762,24 +791,6 @@ function SubmittalsTab({ projectId, locale, t }) {
   }, [projectId]);
 
   useEffect(() => { load(); }, [load]);
-
-  const respond = async (sub, status) => {
-    if (status === 'rejected' || status === 'revised') {
-      setResponseTarget({ sub, status });
-      return;
-    }
-    await submitResponse(sub, status, '');
-  };
-
-  const submitResponse = async (sub, status, response) => {
-    try {
-      await fetchApi(`${API_URL}/docs/submittals/${sub.id}/respond`, {
-        method: 'POST', body: JSON.stringify({ status, ...(response ? { response } : {}) }),
-      });
-      setResponseTarget(null);
-      await load();
-    } catch (e) { throw e; }
-  };
 
   return (
     <div>
@@ -822,20 +833,10 @@ function SubmittalsTab({ projectId, locale, t }) {
                   <td><span className={`badge ${SUBMITTAL_STATUS_BADGE[s.status]}`}>{SUBMITTAL_STATUS_LABELS[locale]?.[s.status] || s.status}</span></td>
                   <td style={{ fontSize: '13px' }}>{s.submitted_to || '-'}</td>
                   <td>
-                    {(s.status === 'submitted' || s.status === 'under_review' || s.status === 'revised') && (
-                      <div style={{ display: 'flex', gap: '6px' }}>
-                        {s.status === 'submitted' && (
-                          <button className="btn" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => respond(s, 'under_review')}>
-                            {t('documentControl.system.review')}
-                          </button>
-                        )}
-                        <button className="btn btn-success" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => respond(s, 'approved')}>
-                          {t('documentControl.system.approve')}
-                        </button>
-                        <button className="btn btn-danger" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => respond(s, 'rejected')}>
-                          {t('documentControl.system.reject')}
-                        </button>
-                      </div>
+                    {SUBMITTAL_NEXT_STAGES[s.status] && (
+                      <button className="btn" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => setResponseTarget(s)}>
+                        {t('documentControl.system.review')}
+                      </button>
                     )}
                   </td>
                 </tr>
@@ -846,8 +847,71 @@ function SubmittalsTab({ projectId, locale, t }) {
       )}
 
       {showModal && <SubmittalModal projectId={projectId} locale={locale} t={t} onClose={() => setShowModal(false)} onSave={load} />}
-      <TextEntryDialog open={Boolean(responseTarget)} title={t('common.dialogs.submittalResponseTitle')} label={t('common.dialogs.reasonNotesLabel')} required={false} onSubmit={(response) => submitResponse(responseTarget.sub, responseTarget.status, response)} onCancel={() => setResponseTarget(null)} />
+      {responseTarget && <SubmittalResponseModal submittal={responseTarget} t={t} onClose={() => setResponseTarget(null)} onSave={load} />}
       <LoadMore loadedCount={submittals.length} totalCount={totalCount} loading={loadingMore} t={t} onLoadMore={() => load({ append: true })} />
+    </div>
+  );
+}
+
+function SubmittalResponseModal({ submittal, t, onClose, onSave }) {
+  const stages = SUBMITTAL_NEXT_STAGES[submittal.status] || [];
+  const [form, setForm] = useState({ stage: stages[stages.length - 1] || '', response_code: 'A', comments: '' });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true); setError('');
+    try {
+      const res = await fetchApi(`${API_URL}/consultant/submittals/${submittal.id}/response`, {
+        method: 'POST', body: JSON.stringify({
+          stage: form.stage, comments: form.comments.trim(), revision: Number(submittal.revision_number || 1),
+          ...(form.stage === 'response' ? { response_code: form.response_code } : {}),
+        }),
+      });
+      if (res.success) { onSave(); onClose(); }
+      else setError(res.error || 'Save failed');
+    } catch (e) { setError(e.message); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 className="modal-title">{submittal.submittal_number} — {submittal.title}</h3>
+          <button className="modal-close" onClick={onClose}>&times;</button>
+        </div>
+        <div className="modal-body">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="form-group">
+              <label className="form-label">{t('portals.quickActions.stage')}</label>
+              <select className="form-select" name="stage" value={form.stage} onChange={e => setForm(f => ({ ...f, stage: e.target.value }))}>
+                {stages.map(value => <option key={value} value={value}>{t(`portals.quickActions.stages.${value}`)}</option>)}
+              </select>
+            </div>
+            {form.stage === 'response' && (
+              <div className="form-group">
+                <label className="form-label">{t('portals.quickActions.responseCode')}</label>
+                <select className="form-select" name="response_code" value={form.response_code} onChange={e => setForm(f => ({ ...f, response_code: e.target.value }))}>
+                  {['A', 'B', 'C', 'D'].map(value => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="form-group">
+              <label className="form-label">{t('portals.quickActions.comments')}</label>
+              <textarea className="form-textarea" value={form.comments} onChange={e => setForm(f => ({ ...f, comments: e.target.value }))} />
+            </div>
+            {error && <div className="alert alert-danger">{error}</div>}
+          </div>
+        </div>
+        <div className="modal-footer">
+          <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
+          <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
+            {saving ? <span className="spinner" /> : t('common.save')}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

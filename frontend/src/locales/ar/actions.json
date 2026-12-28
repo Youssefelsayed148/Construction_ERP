@@ -26,6 +26,9 @@
     "delegatedTo": "مُوكلة إلى",
     "notifications": "الإشعارات",
     "markRead": "تحديد كمقروء",
-    "noNotifs": "لا إشعارات."
+    "noNotifs": "لا إشعارات.",
+    "approve": "اعتماد",
+    "reject": "رفض",
+    "openProject": "فتح المشروع"
   }
 }

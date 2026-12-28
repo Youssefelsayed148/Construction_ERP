@@ -5,7 +5,12 @@ const activeLocale = (locale) => {
   return 'en-US';
 };
 
+// Placeholder for a value the server withheld (the field is absent from the payload: the caller's role lacks the visibility flag).
+// null still means "zero/unknown" for older screens; only `undefined` is treated as hidden.
+const HIDDEN_VALUE = '\u2022\u2022\u2022\u2022';
+
 const formatCurrency = (amount, currency = 'EGP', locale) => {
+  if (amount === undefined) return HIDDEN_VALUE;
   const language = activeLocale(locale);
   const num = amount === null || amount === undefined || isNaN(amount) ? 0 : Number(amount);
   const formatted = new Intl.NumberFormat(language, {
@@ -76,4 +81,10 @@ function localizedName(record, locale, fields = ['name']) {
   return '';
 }
 
-export { formatCurrency, formatNumber, formatDate, formatDateTime, formatPercent, localizedName };
+// Pick between two already-localized values (e.g. a lookup table's { en, ar } entry) for the active locale,
+// falling back to the other one so an unfilled translation never renders blank.
+function pickByLocale(locale, en, ar) {
+  return activeLocale(locale).startsWith('ar') ? (ar || en) : (en || ar);
+}
+
+export { HIDDEN_VALUE, formatCurrency, formatNumber, formatDate, formatDateTime, formatPercent, localizedName, pickByLocale };

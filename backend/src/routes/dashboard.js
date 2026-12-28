@@ -1,4 +1,5 @@
 const express = require('express');
+const { hideProjectMoney } = require('../services/projectMoneyVisibility');
 const router = express.Router();
 const { query } = require('../config/database');
 const { queryPaginated } = require('../utils/pagination');
@@ -57,7 +58,7 @@ router.get('/', authenticate, authorize(), async (req, res) => {
 });
 
 // Portfolio - all projects summary
-router.get('/portfolio', authenticate, authorize(), async (req, res) => {
+router.get('/portfolio', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   try {
     const projects = await queryPaginated(req, res, (sql, params) => q('portfolio', sql, params), { sql: `
       SELECT p.*, c.name_ar as client_name,
@@ -77,7 +78,7 @@ router.get('/portfolio', authenticate, authorize(), async (req, res) => {
 });
 
 // Single project dashboard
-router.get('/project/:id', authenticate, authorize(), async (req, res) => {
+router.get('/project/:id', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   // A non-integer id is a client error, not a dashboard-section failure (B11 load run caught the 500).
   const projectId = parseInt(req.params.id, 10);
   if (!Number.isInteger(projectId) || projectId <= 0) {
@@ -119,7 +120,7 @@ router.get('/project/:id', authenticate, authorize(), async (req, res) => {
 });
 
 // Alerts
-router.get('/alerts', authenticate, authorize(), async (req, res) => {
+router.get('/alerts', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   try {
     const [lowStock, overdueMilestones, budgetOverruns, staleSiteReports, overdueRfis] = await Promise.all([
       q('low_stock', `SELECT ws.*, w.name as warehouse_name, im.name_en, im.name_ar, im.code as item_code FROM warehouse_stock ws JOIN warehouses w ON ws.warehouse_id = w.id JOIN item_master im ON ws.item_id = im.id WHERE ws.quantity <= ws.reorder_level AND ws.reorder_level > 0 LIMIT 20`),
@@ -159,7 +160,7 @@ router.get('/alerts', authenticate, authorize(), async (req, res) => {
 
 // Owner overview - one compact summary row per module. A failing module fails the page with its name
 // (closeout A2.4: it used to be swallowed into zeros, so the owner saw a healthy page that was wrong).
-router.get('/overview', authenticate, authorize(), async (req, res) => {
+router.get('/overview', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   try {
     const [
       projAgg, projProgress, projRisk, portfolio, finance, invoiceAgg, expenseAgg,

@@ -127,6 +127,8 @@
     "dismiss": "إغلاق"
   },
   "dialogs": {
+    "overrideReasonTitle": "تجاوز إداري",
+    "overrideReasonLabel": "السبب (يُحفظ في السجل)",
     "typeToConfirm": "اكتب \"{value}\" للتأكيد.",
     "handoverClaimTitle": "مطالبة ضمان جديدة",
     "handoverClaimLabel": "عنوان المطالبة",
@@ -177,5 +179,9 @@
   "select": "اختر",
   "system": {
     "kb": "كيلوبايت"
+  },
+  "actionsMenu": {
+    "sendForApproval": "إرسال للاعتماد",
+    "sentForApproval": "تم الإرسال للاعتماد."
   }
 }

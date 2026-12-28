@@ -52,6 +52,7 @@ describePg('3.1 cost accrual and postings (real PostgreSQL, real app)', () => {
       ],
       created_by: owner.id,
     }));
+    await tx((q) => q("UPDATE purchase_orders SET status = 'issued' WHERE id = $1", [po.id])); // goods are only received against an issued PO
     const delivery = await tx((q) => svc.createDelivery(q, {
       purchase_order_id: po.id, warehouse_id: ids.warehouse,
       // Only the stocked line is delivered to the warehouse; services are not stock movements.
@@ -157,7 +158,7 @@ describePg('3.1 cost accrual and postings (real PostgreSQL, real app)', () => {
     const invoice = created.body.data.invoice || created.body.data;
     expect(await costRows('supplier_invoice', invoice.id)).toHaveLength(0);
 
-    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`);
+    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { comment: 'owner decision' });
     expect(approved.status).toBe(200);
     // The GRN already owns this cost: no second cost row, no second ledger entry.
     expect(await costRows('supplier_invoice', invoice.id)).toHaveLength(0);
@@ -177,7 +178,7 @@ describePg('3.1 cost accrual and postings (real PostgreSQL, real app)', () => {
     const invoice = created.body.data.invoice || created.body.data;
     expect(await costRows('supplier_invoice', invoice.id)).toHaveLength(0); // nothing before approval
 
-    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`);
+    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { override_reason: 'service invoice, nothing to receive' });
     expect(approved.status).toBe(200);
     const rows = await costRows('supplier_invoice', invoice.id);
     expect(rows).toHaveLength(1);
@@ -193,7 +194,7 @@ describePg('3.1 cost accrual and postings (real PostgreSQL, real app)', () => {
     
 
     // Approving again is refused and posts nothing more.
-    const again = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`);
+    const again = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { override_reason: 'service invoice, nothing to receive' });
     expect(again.status).toBe(409);
     expect(await costRows('supplier_invoice', invoice.id)).toHaveLength(1);
     expect(await entries('supplier_invoice_cost', invoice.id)).toHaveLength(1);
@@ -210,7 +211,7 @@ describePg('3.1 cost accrual and postings (real PostgreSQL, real app)', () => {
     const invoice = created.body.data.invoice || created.body.data;
     await db.query("DELETE FROM gl_account_map WHERE key = 'service_cost'");
     try {
-      const refused = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`);
+      const refused = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { override_reason: 'service invoice, nothing to receive' });
       expect(refused.status).toBe(500);
       expect(String(refused.body.error)).toMatch(/service_cost/);
       expect(refused.body.error_code).toBe('ledger_account_not_mapped');
@@ -221,7 +222,7 @@ describePg('3.1 cost accrual and postings (real PostgreSQL, real app)', () => {
       await db.query("INSERT INTO gl_account_map (key, account_id) VALUES ('service_cost', $1)", [original]);
     }
     // After the mapping is back, approval works exactly once.
-    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`)).status).toBe(200);
+    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { override_reason: 'service invoice, nothing to receive' })).status).toBe(200);
     expect(await costRows('supplier_invoice', invoice.id)).toHaveLength(1);
   });
 

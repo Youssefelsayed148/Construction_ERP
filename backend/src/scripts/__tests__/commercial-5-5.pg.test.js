@@ -624,20 +624,28 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
   });
 
   test('retention release posts once, consumes held balance, and its void restores the balance', async () => {
-    const clientInvoiceId = 181000000 + Number(tag);
-    await tx((q) => glPosting.postClientInvoice(q, {
-      id: clientInvoiceId, invoice_number: `RET-${tag}`, project_id: pA, payment_certificate_id: clientInvoiceId,
-      amount: 25, certified_gross: 30, retention_amount: 5, advance_recovery: 0, other_deductions: 0, tax_amount: 0,
-    }, { userId: users.cm.id }));
-    const before = await finance.retentionTotals(db.query, { project_id: pA, party_type: 'client' });
+    // A project of its own with real documents: a release is measured against the documents that hold the retention.
+    const pR = await makeProject('R');
+    const contractR = (await one("INSERT INTO client_contracts (contract_number, project_id, client_id, original_value, revised_value, retention_percent) VALUES ($1, $2, $3, 1000, 1000, 10) RETURNING id", [`CC-55R-${tag}`, pR, client1])).id;
+    const invoice = await one(`INSERT INTO invoices (invoice_number, project_id, client_id, client_contract_id, amount, net_amount, certified_gross, retention_amount, issue_date, status)
+      VALUES ($1, $2, $3, $4, 25, 25, 30, 5, CURRENT_DATE, 'issued') RETURNING *`, [`RET-${tag}`, pR, client1, contractR]);
+    await tx((q) => glPosting.postClientInvoice(q, invoice, { userId: users.cm.id }));
+    const before = await finance.retentionTotals(db.query, { project_id: pR, party_type: 'client' });
     const key = `d33fd7a1-4d14-4e69-8ea5-${String(tag).padStart(12, '0')}`;
-    const payload = { project_id: pA, party_type: 'client', amount: 5, idempotency_key: key };
+    const payload = { project_id: pR, party_type: 'client', amount: 5, idempotency_key: key };
     const created = await call('POST', '/api/finance-ledger/retention/releases', users.owner, payload);
     expect(created.status).toBe(201);
     const releaseId = created.body.data.id;
-    expect((await finance.retentionTotals(db.query, { project_id: pA, party_type: 'client' })).balance).toBe(before.balance - 5);
+    expect([created.body.data.direction, created.body.data.client_contract_id]).toEqual(['release_requested', contractR]);
+    expect((await finance.retentionTotals(db.query, { project_id: pR, party_type: 'client' })).balance).toBe(before.balance); // a request moves nothing
+    expect(await entryFor('retention_release', releaseId)).toBeNull();
+    const approvePath = `/api/finance-ledger/retention/releases/${releaseId}/approve`;
+    expect((await call('POST', approvePath, users.owner)).body.error_code).toBe('maker_checker_violation');
+    expect((await call('POST', approvePath, users.coo)).status).toBe(200);
+    expect((await call('POST', approvePath, users.coo)).body.error_code).toBe('retention_release_not_pending');
+    expect((await finance.retentionTotals(db.query, { project_id: pR, party_type: 'client' })).balance).toBe(before.balance - 5);
     const overRelease = await call('POST', '/api/finance-ledger/retention/releases', users.owner, {
-      project_id: pA, party_type: 'client', amount: 0.01,
+      project_id: pR, party_type: 'client', amount: 0.01,
       idempotency_key: `71efb2d1-0b4b-4576-89d3-${String(tag).padStart(12, '0')}`,
     });
     expect(overRelease.status).toBe(409);
@@ -650,21 +658,21 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
 
     const voided = await call('POST', `/api/finance-ledger/retention/releases/${releaseId}/void`, users.owner, { reason: 'retention amount settled in error' });
     expect(voided.status).toBe(200);
-    expect((await finance.retentionTotals(db.query, { project_id: pA, party_type: 'client' })).balance).toBe(before.balance);
+    expect((await finance.retentionTotals(db.query, { project_id: pR, party_type: 'client' })).balance).toBe(before.balance);
     const reversal = await entryFor('retention_release_void', releaseId);
     expect([reversal.debit, reversal.credit]).toEqual([5, 5]);
     expect((await call('POST', `/api/finance-ledger/retention/releases/${releaseId}/void`, users.owner, { reason: 'repeat void' })).body.error_code).toBe('retention_release_already_void');
 
-    const certificateId = 182000000 + Number(tag);
-    await tx((q) => glPosting.postSubcontractorCertificate(q, {
-      id: certificateId, certificate_number: `RET-SUB-${tag}`, project_id: pA, party_type: 'subcontractor',
-      gross_certified: 20, retention_held: 12, advance_recovery: 0, other_deductions: 0, tax_amount: 0, net_certificate: 8,
-    }, { userId: users.cm.id }));
+    const certificate = await one(`INSERT INTO payment_certificates (certificate_number, project_id, party_type, gross_certified, retention_held, net_certificate, status)
+      VALUES ($1, $2, 'subcontractor', 20, 12, 8, 'certified') RETURNING *`, [`RET-SUB-${tag}`, pR]);
+    await tx((q) => glPosting.postSubcontractorCertificate(q, certificate, { userId: users.cm.id }));
     const subRelease = await call('POST', '/api/finance-ledger/retention/releases', users.owner, {
-      project_id: pA, party_type: 'subcontractor', amount: 12,
+      project_id: pR, party_type: 'subcontractor', amount: 12,
       idempotency_key: `e3a67be4-a69d-4e09-9ba6-${String(tag).padStart(12, '0')}`,
     });
     expect(subRelease.status).toBe(201);
+    expect(subRelease.body.data.payment_certificate_id).toBe(certificate.id); // no contract: the certificate itself is the reference
+    expect((await call('POST', `/api/finance-ledger/retention/releases/${subRelease.body.data.id}/approve`, users.coo)).status).toBe(200);
     const subEntry = await entryFor('retention_release', subRelease.body.data.id);
     expect([subEntry.debit, subEntry.credit]).toEqual([12, 12]);
     expect(subEntry.lines.map((line) => line.code)).toEqual([await codeOf('subcontractor_retention_payable'), await codeOf('cash')]);
@@ -676,7 +684,7 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
     const po = await tx((q) => svc.createPurchaseOrder(q, { supplier_id: supplier1, project_id: project, taxes: 0, freight: 0, approved_charges: 0, lines: [{ material_id: null, description: `c55 svc ${seq}`, quantity: 1, unit: 'ea', unit_rate: total - tax }], created_by: users.owner.id }));
     const created = await tx((q) => svc.recordSupplierInvoice(q, { supplier_id: supplier1, purchase_order_id: po.id, invoice_number: `C55-${tag}-${seq}`, total_amount: total, tax_amount: tax, vat_recoverable: recoverable, lines: [{ purchase_order_line_id: po.lines[0].id, material_id: null, quantity: 1, unit_price: total - tax }], created_by: users.owner.id }));
     const invoice = created.invoice || created;
-    if (approve) await tx((q) => svc.approveSupplierInvoice(q, invoice.id, users.owner));
+    if (approve) await tx((q) => svc.approveSupplierInvoice(q, invoice.id, users.owner, { overrideReason: 'service invoice, nothing to receive' }));
     return one('SELECT * FROM supplier_invoices WHERE id = $1', [invoice.id]);
   };
   const projectCost = async (project) => Number((await one('SELECT COALESCE(SUM(amount), 0) AS s FROM project_costs WHERE project_id = $1', [project])).s);
@@ -788,7 +796,7 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
     const before = await projectCost(pA);
     const invoice = await makeServiceInvoice({ total: 1140, tax: 140, approve: false });
     const url = `/api/procurement/invoices/${invoice.id}/workflow`;
-    expect((await call('POST', `${url}/decide`, users.owner, { decision: 'approve' })).body.error_code).toBe('workflow_not_started');
+    expect((await call('POST', `${url}/decide`, users.owner, { decision: 'approve', comment: 'owner decision' })).body.error_code).toBe('workflow_not_started');
     const started = await call('POST', `${url}/start`, users.owner);
     expect(started.status).toBe(200);
     expect(started.body.data.workflow).toMatchObject({ status: 'active', current_step_key: 'match_certificate' });
@@ -796,15 +804,18 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
     expect(await projectCost(pA)).toBeCloseTo(before, 2);                                  // nothing accrued yet
     const m = await call('POST', `${url}/decide`, users.owner, { decision: 'approve', comment: 'matched' });
     expect(m.body.data.workflow.current_step_key).toBe('ap_review');
-    const ap = await call('POST', `${url}/decide`, users.owner, { decision: 'approve' });
+    const ap = await call('POST', `${url}/decide`, users.owner, { decision: 'approve', comment: 'owner decision' });
     expect(ap.body.data.workflow.current_step_key).toBe('approval');
     expect(await projectCost(pA)).toBeCloseTo(before, 2);                                  // still nothing: the approval step is next
-    const approval = await call('POST', `${url}/decide`, users.owner, { decision: 'approve' });
+    // A service has no goods receipt, so the match has an exception: the approval step needs a written reason too.
+    const refused = await call('POST', `${url}/decide`, users.owner, { decision: 'approve', comment: 'owner decision' });
+    expect([refused.status, refused.body.error_code]).toEqual([409, 'supplier_invoice_match_exception']);
+    const approval = await call('POST', `${url}/decide`, users.owner, { decision: 'approve', comment: 'owner decision', override_reason: 'service invoice, nothing to receive' });
     expect(approval.status).toBe(200);
     expect(approval.body.data.approval.invoice.status).toBe('approved');
     expect(await projectCost(pA)).toBeCloseTo(before + 1000, 2);                           // accrued exactly once
     expect((await all("SELECT id FROM project_costs WHERE source_type = 'supplier_invoice' AND source_id = $1", [invoice.id]))).toHaveLength(1);
-    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, users.owner)).status).toBe(409);   // the shortcut cannot accrue again
+    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, users.owner, { comment: 'owner decision' })).status).toBe(409);   // the shortcut cannot accrue again
     // a rejection ends the workflow and accrues nothing
     const inv2 = await makeServiceInvoice({ total: 114, tax: 14, approve: false });
     await call('POST', `/api/procurement/invoices/${inv2.id}/workflow/start`, users.owner);

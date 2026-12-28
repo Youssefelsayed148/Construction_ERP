@@ -5,7 +5,7 @@ const { group } = require('./util');
 const teamBody = async ctx => ({ project_id: ctx.pid, user_id: (await ctx.actor('engineer')).userId, role_key: 'engineer' });
 const delegation = async ctx => {
   const delegate = await ctx.actor('engineer');
-  return ctx.api('POST', '/api/delegations', { delegate_user_id: delegate.userId, module_scope: '*', valid_to: '2026-11-15', notes: 'R02 fixture' }, [201]);
+  return ctx.api('POST', '/api/delegations', { delegate_user_id: delegate.userId, module_scope: '*', valid_to: '2099-11-15', notes: 'R02 fixture' }, [201]);
 };
 
 module.exports = {
@@ -15,7 +15,7 @@ module.exports = {
     return { params: { userProjectRoleId: assigned.assignment.id }, body: {} };
   }),
   ...group(['POST /api/delegations'], async ctx => ({
-    body: { delegate_user_id: (await ctx.actor('engineer')).userId, module_scope: '*', valid_to: '2026-11-15', notes: 'R02 fixture' }, status: 201,
+    body: { delegate_user_id: (await ctx.actor('engineer')).userId, module_scope: '*', valid_to: '2099-11-15', notes: 'R02 fixture' }, status: 201,
   })),
   ...group(['POST /api/delegations/:id/deactivate'], async ctx => ({ params: { id: (await delegation(ctx)).id }, body: {} })),
   ...group(['POST /api/reports/saved-views'], async ctx => ({ body: { module: 'projects', name: `r02 saved view ${ctx.n()}` }, status: 201 })),

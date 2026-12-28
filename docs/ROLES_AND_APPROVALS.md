@@ -1,0 +1,84 @@
+# Roles, tabs and approvals
+
+What each role sees, read from the running application on 2026-12-28 by signing in as every role in a real browser.
+Every internal role also has Notification preferences and Change password. The server checks every request again; hiding a tab is not the protection.
+To print the current permissions: `npm --prefix backend run report:access -- --matrix`.
+
+## Current roles (34)
+
+| Role | Main tabs | Tabs inside a project |
+|---|---|---|
+| Payables Accountant (`accountant_ap`) | Dashboard, Inventory, Price comparison, Suppliers, Expenses, Invoices, Cash flow, Approvals, My Actions | - |
+| Receivables Accountant (`accountant_ar`) | Dashboard, Clients, Expenses, Invoices, Cash flow, Approvals, My Actions | - |
+| Business Development (`business_development`) | Dashboard, Projects, Clients, Legal, My Actions | Operations, Reports, Units |
+| Client Executive (`client_executive`) | Client portal | - |
+| Client Reviewer (`client_reviewer`) | Client portal | - |
+| Commercial Manager (`commercial_manager`) | Dashboard, Projects, Clients, Invoices, Cash flow, Approvals, My Actions, Administration | BOQ, Operations, Reports, Units, Locations |
+| Construction Manager (`construction_manager`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports |
+| Consultant Coordinator (`consultant_coordinator`) | Consultant portal | - |
+| Consultant Reviewer (`consultant_reviewer`) | Consultant portal | - |
+| Contracts Manager (`contracts_manager`) | Dashboard, Projects, Clients, Invoices, Legal, Approvals, My Actions, Administration | BOQ, Operations, Documents, Reports |
+| Chief Operating Officer (`coo`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Settings, Administration, Agent activity | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Document Controller (`document_controller`) | Projects, My Actions, Administration | Locations, Documents |
+| Equipment Manager (`equipment_manager`) | Dashboard, Projects, Inventory, Reservations, Price comparison, Assets, Approvals, My Actions, Administration | Operations, Reports, Handover |
+| Finance Manager (`finance_manager`) | Dashboard, Projects, Inventory, Reservations, Price comparison, Clients, Suppliers, HR, Payroll, Expenses, Invoices, Cash flow, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Human Resources Manager (`hr_manager`) | Dashboard, Projects, HR, Payroll, Approvals, My Actions | Reports |
+| Safety Manager (`hse_manager`) | Dashboard, Projects, Approvals, My Actions | Schedule, Site, Reports, Site workspace, Quality, Safety |
+| Owner / CEO (`owner_ceo`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Settings, Administration, Agent activity | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Planning Engineer (`planning_engineer`) | Dashboard, Projects, Approvals, My Actions | BOQ, Operations, Reports, Locations, Schedule |
+| Project Management Consultant Manager (`pmc_manager`) | Client portal | - |
+| Procurement Manager (`procurement_manager`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Suppliers, Invoices, Approvals, My Actions, Administration | Operations, Reports |
+| Procurement Officer (`procurement_officer`) | Projects, Inventory, Deliveries, Reservations, Price comparison, Suppliers, My Actions | Operations |
+| Project Manager (`project_manager`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Clients, Suppliers, Invoices, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Projects Director (`projects_director`) | Dashboard, Projects, Inventory, Clients, Invoices, Approvals, My Actions | BOQ, Site, Operations, Documents, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports |
+| Quality Manager (`qa_qc_manager`) | Dashboard, Projects, Approvals, My Actions, Administration | Schedule, Site, Documents, Handover, Site workspace, Work orders, Quality, Safety, Reports |
+| Quantity Surveyor (`quantity_surveyor`) | Projects, Price comparison, Invoices, Approvals, My Actions, Administration | BOQ, Operations, Documents, Locations, Schedule, Reports |
+| Site Engineer (`site_engineer`) | Projects, Reservations, My Actions | BOQ, Site, Documents, Locations, Schedule, Site workspace, Work orders, Quality, Safety |
+| Site Manager (`site_manager`) | Dashboard, Projects, Reservations, Approvals, My Actions | BOQ, Site, Documents, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports |
+| Storekeeper (`storekeeper`) | Projects, Inventory, Deliveries, Reservations, My Actions, Administration | Locations |
+| Subcontractor Manager (`subcontractor_manager`) | Subcontractor portal | - |
+| Subcontractor Site Engineer (`subcontractor_site_engineer`) | Subcontractor portal | - |
+| Supplier Sales (`supplier_sales`) | Supplier portal | - |
+| Technical Office Engineer (`technical_office_engineer`) | Projects, My Actions, Administration | BOQ, Documents, Locations |
+| Testing Laboratory (`testing_lab`) | Supplier portal | - |
+| Viewer (`viewer`) | Projects | - |
+
+## Old roles (14), to be retired
+
+The old internal roles still open almost everything, **including payroll and all finance**. Give every person a current role before going live.
+
+| Role | Main tabs | Tabs inside a project |
+|---|---|---|
+| Owner (`owner`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Settings, Administration, Agent activity | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Administrator (`admin`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Settings, Administration, Agent activity | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Manager (`manager`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Accountant (`accountant`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Engineer (`engineer`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Site Supervisor (`site_supervisor`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Purchasing Manager (`purchasing_mgr`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Legal Manager (`legal_mgr`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Maintenance Manager (`maintenance_mgr`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Staff (`staff`) | Dashboard, Projects, Inventory, Deliveries, Reservations, Price comparison, Clients, Suppliers, Assets, HR, Payroll, Expenses, Invoices, Cash flow, Legal, Approvals, My Actions, Administration | BOQ, Site, Operations, Documents, Handover, Locations, Schedule, Site workspace, Work orders, Quality, Safety, Reports, Units |
+| Client (`client`) | Client portal | - |
+| Consultant (`consultant`) | Consultant portal | - |
+| Subcontractor (`subcontractor`) | Subcontractor portal | - |
+| Supplier (`supplier`) | Supplier portal | - |
+
+## Who approves what
+
+| Record | Steps, in order |
+|---|---|
+| Purchase request | AP accountant (budget), procurement manager |
+| Purchase order | Procurement manager, finance manager |
+| Supplier award | Procurement manager, CEO or COO |
+| Supplier invoice | Quantity surveyor, AP accountant, finance manager |
+| Variation | Quantity surveyor, project manager, CEO or COO, consultant, client |
+| Payment certificate | Quantity surveyor, project manager, consultant, finance manager |
+| Safety permit | HSE manager, project manager |
+| Work inspection | QA/QC manager, project manager, consultant |
+| Payroll | HR prepares; finance manager, CEO or COO; finance pays and posts |
+| Budget | Project manager, CEO or COO |
+| Subcontract | Contracts manager, project manager, CEO or COO |
+
+Rules: nobody approves their own request. The next approver is notified, and the requester hears about each decision. A rejection needs a reason.
+The owner, admin, CEO and COO may step in outside their own step, but only with a written reason, which is kept in the audit log.

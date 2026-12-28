@@ -90,6 +90,8 @@
     "close": "Close",
     "theControlledRegisterIsEmpty": "The controlled register is empty.",
     "superseded": "superseded",
+    "approvedRevisionInForce": "The approved version is v{version}. A newer version is waiting for approval.",
+    "openPendingRevision": "Open pending v{version}",
     "noTransmittals": "No transmittals.",
     "send": "Send",
     "acknowledge": "Acknowledge",

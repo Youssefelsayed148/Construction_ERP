@@ -30,6 +30,8 @@ const numbering = require('./numbering');
 const projectSetup = require('./projectSetupService');
 const workflowEngine = require('./workflowEngine');
 const { fireEvent } = require('../utils/activity');
+const { svcError } = require('../utils/serviceErrors');
+const { isPrivileged } = require('../utils/dutySeparation');
 
 const WIR_RESULT_STATES = ['approved', 'approved_with_comments', 'rejected', 'reinspect'];
 
@@ -46,13 +48,17 @@ const WIR_STEP_FOR_STATE = {
   reinspect: 'qa_qc',
 };
 
-// Which role may act at each transition — mirrors the 'wir' template steps.
+const SITE_SUPERVISION = ['site_supervisor', 'site_manager', 'construction_manager'];
+const CONSULTANTS = ['consultant', 'consultant_coordinator', 'consultant_reviewer'];
+
+// Which role may act at each transition — mirrors the 'wir' template steps. Each legacy key is listed with its canonical
+// roles (migration 0031): the legacy engineer raised WIRs as the site engineer and reviewed them as QA/QC.
 const WIR_ALLOWED_ROLES = {
-  submit: ['site_supervisor', 'engineer'],
-  qa_qc: ['engineer'],
+  submit: [...SITE_SUPERVISION, 'engineer', 'site_engineer'],
+  qa_qc: ['engineer', 'qa_qc_manager'],
   pm: ['project_manager'],
-  consultant: ['consultant'],
-  result: ['consultant'],
+  consultant: CONSULTANTS,
+  result: CONSULTANTS,
 };
 
 const PUNCH_STEP_FOR_STATE = {
@@ -64,9 +70,9 @@ const PUNCH_STEP_FOR_STATE = {
 };
 
 const PUNCH_ALLOWED_ROLES = {
-  assign: ['project_manager', 'site_supervisor'],
-  rectify: ['site_supervisor', 'subcontractor'],
-  verify: ['consultant'],
+  assign: ['project_manager', ...SITE_SUPERVISION],
+  rectify: [...SITE_SUPERVISION, 'site_engineer', 'subcontractor', 'subcontractor_manager', 'subcontractor_site_engineer'],
+  verify: [...CONSULTANTS, 'qa_qc_manager'],
   close: ['project_manager'],
 };
 
@@ -122,10 +128,10 @@ async function createWir(q, input, user) {
 // action pipeline picks the step up from there.
 async function submitWir(q, wirId, user) {
   const wir = (await q('SELECT * FROM wirs WHERE id = $1', [wirId])).rows[0];
-  if (!wir) throw new Error('WIR not found');
-  if (wir.status !== 'draft') throw new Error(`WIR is already ${wir.status}`);
-  const allowed = user.role === 'owner' || user.role === 'admin' || WIR_ALLOWED_ROLES.submit.includes(user.role);
-  if (!allowed) throw new Error('Not authorized to submit this WIR');
+  if (!wir) throw svcError(404, 'record_not_found', 'WIR not found');
+  if (wir.status !== 'draft') throw svcError(409, 'invalid_state', `WIR is already ${wir.status}`);
+  const allowed = isPrivileged(user) || WIR_ALLOWED_ROLES.submit.includes(user.role);
+  if (!allowed) throw svcError(403, 'not_authorized_for_action', 'Not authorized to submit this WIR');
 
   await q(`UPDATE wirs SET status = 'submitted', submitted_by = $1, updated_at = $2 WHERE id = $3`,
     [user.id, new Date(), wirId]);
@@ -146,26 +152,22 @@ async function submitWir(q, wirId, user) {
 //   goes back to the requester for correction (re-submission re-opens QA/QC).
 async function wirStepDecision(q, wirId, stepKey, user, decision, comment) {
   const wir = (await q('SELECT * FROM wirs WHERE id = $1', [wirId])).rows[0];
-  if (!wir) throw new Error('WIR not found');
+  if (!wir) throw svcError(404, 'record_not_found', 'WIR not found');
   if (!['approve', 'reject', 'return'].includes(decision)) {
-    throw new Error(`Invalid decision: ${decision}`);
+    throw svcError(400, 'invalid_input', `Invalid decision: ${decision}`);
   }
   if (wir.status === 'consultant_review') {
-    throw new Error('The consultant stage takes the final result — POST /result');
+    throw svcError(409, 'invalid_state', 'The consultant stage takes the final result — POST /result');
   }
   if (!['submitted', 'qa_qc_review', 'pm_review'].includes(wir.status)) {
-    throw new Error(`WIR is ${wir.status} — no review step is open`);
+    throw svcError(409, 'invalid_state', `WIR is ${wir.status} — no review step is open`);
   }
   if (!wir.workflow_instance_id) throw new Error('WIR has no workflow instance');
 
   const stage = wir.status === 'pm_review' ? 'pm' : 'qa_qc';
   const step = stage === 'pm' ? 'pm_optional' : 'qa_qc';
-  const allowed = user.role === 'owner' || user.role === 'admin' || WIR_ALLOWED_ROLES[stage].includes(user.role);
-  if (!allowed) {
-    const err = new Error(`Not authorized to decide the ${stage} stage`);
-    err.statusCode = 403;
-    throw err;
-  }
+  const allowed = isPrivileged(user) || WIR_ALLOWED_ROLES[stage].includes(user.role);
+  if (!allowed) throw svcError(403, 'not_authorized_for_action', `Not authorized to decide the ${stage} stage`);
 
   const now = new Date();
   if (decision === 'approve') {
@@ -195,19 +197,15 @@ function stampAtFor(status) {
 // / rejected / reinspect. reinspect loops the WIR back into a new QA/QC cycle.
 async function decideWir(q, wirId, user, result, { comment = null } = {}) {
   if (!WIR_RESULT_STATES.includes(result)) {
-    throw new Error(`Invalid WIR result: ${result}`);
+    throw svcError(400, 'invalid_input', `Invalid WIR result: ${result}`);
   }
   const wir = (await q('SELECT * FROM wirs WHERE id = $1', [wirId])).rows[0];
-  if (!wir) throw new Error('WIR not found');
+  if (!wir) throw svcError(404, 'record_not_found', 'WIR not found');
   if (wir.status !== 'consultant_review') {
-    throw new Error(`Only the consultant stage takes the final result (WIR is ${wir.status})`);
+    throw svcError(409, 'invalid_state', `Only the consultant stage takes the final result (WIR is ${wir.status})`);
   }
-  const allowed = user.role === 'owner' || user.role === 'admin' || WIR_ALLOWED_ROLES.result.includes(user.role);
-  if (!allowed) {
-    const err = new Error('Not authorized to record the WIR result');
-    err.statusCode = 403;
-    throw err;
-  }
+  const allowed = isPrivileged(user) || WIR_ALLOWED_ROLES.result.includes(user.role);
+  if (!allowed) throw svcError(403, 'not_authorized_for_action', 'Not authorized to record the WIR result');
 
   const now = new Date();
   const nextStatus = result === 'reinspect' ? 'submitted' : result;
@@ -361,16 +359,16 @@ function punchActorCol(state) {
 
 async function transitionPunchItem(q, punchId, toState, user, { comment = null } = {}) {
   const punch = (await q('SELECT * FROM punch_items WHERE id = $1', [punchId])).rows[0];
-  if (!punch) throw new Error('Punch item not found');
+  if (!punch) throw svcError(404, 'record_not_found', 'Punch item not found');
   if (!PUNCH_TRANSITIONS[punch.status] || !PUNCH_TRANSITIONS[punch.status].includes(toState)) {
-    throw new Error(`Cannot transition punch item from '${punch.status}' to '${toState}'`);
+    throw svcError(409, 'invalid_state', `Cannot transition punch item from '${punch.status}' to '${toState}'`);
   }
   const roles = {
     assigned: PUNCH_ALLOWED_ROLES.assign, rectified: PUNCH_ALLOWED_ROLES.rectify,
     verified: PUNCH_ALLOWED_ROLES.verify, closed: PUNCH_ALLOWED_ROLES.close, open: PUNCH_ALLOWED_ROLES.assign,
   }[toState] || [];
-  const allowed = user.role === 'owner' || user.role === 'admin' || roles.includes(user.role);
-  if (!allowed) throw new Error(`Not authorized to move a punch item to ${toState}`);
+  const allowed = isPrivileged(user) || roles.includes(user.role);
+  if (!allowed) throw svcError(403, 'not_authorized_for_action', `Not authorized to move a punch item to ${toState}`);
 
   const now = new Date();
   const stampCol = punchStamp(toState);

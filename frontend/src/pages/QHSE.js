@@ -1,9 +1,11 @@
 import { formatDate as sharedDate } from '../utils/formatters';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { ApiError, apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
+import { mayLoad } from '../utils/access';
+import { authService } from '../services/api';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
 import { ArrowLeft, Plus, FlaskConical, AlertOctagon, ShieldCheck, Siren, X, CheckCircle, ClipboardCheck, ListChecks, Wrench, PackageCheck, Gauge } from 'lucide-react';
@@ -18,7 +20,11 @@ const headers = () => {
 };
 
 const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
+  if (!r.ok) return r.json().then(e => {
+    // A typed server error keeps its code, so the caller can localize it or react to it.
+    if (e.error_code) throw new ApiError({ status: r.status, code: e.error_code, message: e.error, params: e.error_params });
+    throw new Error(e.error || 'Request failed');
+  });
   return apiResponseJson(r);
 });
 
@@ -251,7 +257,7 @@ function TestModal({ projectId, locale, t, onClose, onSave }) {
     setSaving(true); setError('');
     try {
       const res = await fetchApi(`${API_URL}/qhse/quality-tests`, {
-        method: 'POST', body: JSON.stringify({ ...form, project_id: Number(projectId) }),
+        method: 'POST', body: JSON.stringify({ ...form, test_date: form.test_date || undefined, project_id: Number(projectId) }),
       });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
@@ -322,6 +328,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
   const [resolutionTarget, setResolutionTarget] = useState(null);
+  const [overrideTarget, setOverrideTarget] = useState(null);
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
@@ -350,7 +357,21 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
         body: JSON.stringify({ status: next }),
       });
       load(); onChanged();
-    } catch (e) { alert(e.message); }
+    } catch (e) {
+      // Closing an NCR they corrected themselves: top management may continue with a written reason.
+      if (e.code === 'override_reason_required') { setOverrideTarget(ncr); return; }
+      alert(errorMessage(e, t));
+    }
+  };
+
+  const closeWithOverride = async (override_reason) => {
+    try {
+      await fetchApi(`${API_URL}/qhse/ncrs/${overrideTarget.id}/status`, {
+        method: 'POST', body: JSON.stringify({ status: NCR_NEXT[overrideTarget.status], override_reason }),
+      });
+    } catch (e) { throw new Error(errorMessage(e, t)); }
+    setOverrideTarget(null);
+    load(); onChanged();
   };
 
   const resolveNcr = async (resolution_notes) => {
@@ -410,7 +431,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
                   <td><span className={`badge ${NCR_STATUS_BADGE[n.status]}`}>{NCR_STATUS_LABELS[locale]?.[n.status] || n.status}</span></td>
                   <td style={{ fontSize: '13px' }}>{n.raised_by_name || '-'}</td>
                   <td>
-                    {NCR_NEXT[n.status] && (
+                    {NCR_NEXT[n.status] && (NCR_NEXT[n.status] !== 'closed' || mayLoad(authService.getCurrentUser(), 'qhse', 'approve', n.project_id)) && (
                       <button className="btn btn-success" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => advance(n)}>
                         <CheckCircle size={12} />
                         {NCR_NEXT_LABELS[locale]?.[NCR_NEXT[n.status]]}
@@ -426,6 +447,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
 
       {showModal && <NcrModal projectId={projectId} locale={locale} t={t} onClose={() => setShowModal(false)} onSave={() => { load(); onChanged(); }} />}
       <TextEntryDialog open={Boolean(resolutionTarget)} title={t('common.dialogs.resolveNcrTitle')} label={t('common.dialogs.resolveNcrLabel')} onSubmit={resolveNcr} onCancel={() => setResolutionTarget(null)} />
+      <TextEntryDialog open={Boolean(overrideTarget)} title={t('common.dialogs.overrideReasonTitle')} label={t('errors.override_reason_required')} multiline onSubmit={closeWithOverride} onCancel={() => setOverrideTarget(null)} />
       <LoadMore loadedCount={ncrs.length} totalCount={totalCount} loading={loadingMore} t={t} onLoadMore={() => load({ append: true })} />
     </div>
   );
@@ -591,7 +613,7 @@ function InspectionModal({ projectId, locale, t, onClose, onSave }) {
     e.preventDefault();
     setSaving(true); setError('');
     try {
-      const body = { ...form, project_id: Number(projectId), checklist_items: checklist };
+      const body = { ...form, inspection_date: form.inspection_date || undefined, project_id: Number(projectId), checklist_items: checklist };
       const res = await fetchApi(`${API_URL}/qhse/inspections`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
@@ -762,7 +784,7 @@ function IncidentModal({ projectId, locale, t, onClose, onSave }) {
     setSaving(true); setError('');
     try {
       const res = await fetchApi(`${API_URL}/qhse/incidents`, {
-        method: 'POST', body: JSON.stringify({ ...form, project_id: Number(projectId) }),
+        method: 'POST', body: JSON.stringify({ ...form, incident_date: form.incident_date || undefined, project_id: Number(projectId) }),
       });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');

@@ -7,6 +7,10 @@ const policy = require('../services/policy');
 const workflowEngine = require('../services/workflowEngine');
 const { logActivity, fireEvent } = require('../utils/activity');
 const { routeFail } = require('../utils/typedRoute');
+const approvalActors = require('../services/approvalActors');
+const { isTopRole, roleMatches } = require('../services/roles');
+const { recalculatePeriod } = require('../services/payrollPeriods');
+const { svcError } = require('../utils/serviceErrors');
 
 // Module roles mapping - who handles Stage 1 (manager_review) for each module.
 // Phase 6: these maps now drive the 'legacy_module_approval' workflow template
@@ -212,7 +216,19 @@ router.post('/request', authenticate, authorize(), async (req, res) => {
         );
         return { existing: existing.rows[0] };
       }
-      await workflowEngine.startWorkflow('legacy_module_approval', module_name, request_id, {
+      // Only an undecided record goes to approval, and a payroll period goes with its worked-out net pay.
+      const OPEN_STATUS = { payroll: ['payroll_periods', 'draft'], expenses: ['expenses', 'pending'] };
+      if (OPEN_STATUS[module_name]) {
+        const [table, open] = OPEN_STATUS[module_name];
+        const record = (await q(`SELECT status FROM ${table} WHERE id = $1`, [request_id])).rows[0];
+        if (record && (record.status || open) !== open) throw svcError(409, 'approval_record_not_open', `This record is already ${record.status}`, { status: record.status });
+        if (record && module_name === 'payroll') await recalculatePeriod(q, request_id);
+      }
+      // The record's own project and amount: who may decide, and up to how much, depends on them.
+      const facts = await workflowEngine.legacySourceFacts(client, module_name, request_id);
+      const started = await workflowEngine.startWorkflow('legacy_module_approval', module_name, request_id, {
+        project_id: facts ? facts.project_id : null,
+        amount: facts ? facts.amount : null,
         module_name,
         request_type,
         request_id,
@@ -220,6 +236,11 @@ router.post('/request', authenticate, authorize(), async (req, res) => {
         legacy_approval_id: inserted.rows[0].id,
         notes: notes || null,
       }, { client });
+      const firstStage = started.instance.current_step_key;
+      if (firstStage !== inserted.rows[0].stage) {
+        await q('UPDATE approval_requests SET stage = $1 WHERE id = $2', [firstStage, inserted.rows[0].id]);
+        inserted.rows[0].stage = firstStage;
+      }
       // Phase 7 event hook: the people who can act on the request are told (dispatcher routes 'approval.requested'
       // to owner/admin + the module manager). Enqueued with the request, so it commits or rolls back with it.
       await fireEvent({
@@ -229,6 +250,8 @@ router.post('/request', authenticate, authorize(), async (req, res) => {
         userId: req.user.id, userName: req.user.name, userRole: req.user.role,
         payload: {
           module_name, request_type, request_id,
+          step_holders_notified: true,
+          project_id: facts ? facts.project_id : null,
           manager_role: (workflowEngine.MODULE_MANAGER_ROLES[module_name] || [])[0] || null,
           title: `Approval requested: ${request_type} #${request_id}`,
         },
@@ -261,47 +284,43 @@ router.post('/request', authenticate, authorize(), async (req, res) => {
 });
 
 // GET /api/approvals/pending
-router.get('/pending', authenticate, authorize(
-  'owner', 'admin', 'finance_manager', 'purchasing_mgr', 'project_manager', 'legal_mgr', 'maintenance_mgr'
-), async (req, res) => {
+// Policy-driven (like /approve): a canonical approver such as owner_ceo or coo holds approvals.approve but is not in the
+// legacy role list this route used to hard-code. What each caller sees is decided from their grants below.
+router.get('/pending', authenticate, authorize(), async (req, res) => {
   try {
-    const { role } = req.user;
-    let result;
-
-    // Policy grant (Phase 4): explicit permission checks instead of the old
-    // hardcoded `role === 'owner' || role === 'admin'` bypass. Internal
-    // approver roles hold ('*', '*') grants seeded in role_permissions;
-    // module managers resolve through their per-module grants.
+    // Everything pending that this person can decide now. Company authorities also see the rest: they may step in, with a
+    // written reason (needs_reason tells the screen to ask for it). Nobody else is shown other people's queues.
+    const result = await query(`
+      SELECT ar.*, ${WORKFLOW_APPROVAL_FIELDS}, wi.id AS wf_id, wi.project_id AS wf_project_id, wi.context AS wf_context,
+             u.name as requester_name, u.email as requester_email, m.name as manager_name
+      FROM approval_requests ar
+      ${WORKFLOW_APPROVAL_JOINS}
+      LEFT JOIN users u ON ar.requester_id = u.id
+      LEFT JOIN users m ON m.id = COALESCE(manager_action.user_id, ar.manager_id)
+      WHERE ${WORKFLOW_STATUS_SQL} = 'pending'
+      ORDER BY COALESCE(wi.updated_at, ar.updated_at) DESC
+    `);
     const { grants } = await policy.listGrants(req.user);
-    const seesAllPending = grants.some((g) => policy.grantMatches(g.perm_module, g.perm_action, 'approvals', 'approve'));
-    const modulesForRole = Object.keys(MODULE_MANAGER_ROLES)
-      .filter((mod) => grants.some((g) => policy.grantMatches(g.perm_module, g.perm_action, mod, 'approve')));
-    if (seesAllPending) {
-      result = await query(`
-        SELECT ar.*, ${WORKFLOW_APPROVAL_FIELDS},
-               u.name as requester_name, u.email as requester_email, m.name as manager_name
-        FROM approval_requests ar
-        ${WORKFLOW_APPROVAL_JOINS}
-        LEFT JOIN users u ON ar.requester_id = u.id
-        LEFT JOIN users m ON m.id = COALESCE(manager_action.user_id, ar.manager_id)
-        WHERE ${WORKFLOW_STATUS_SQL} = 'pending' AND COALESCE(wi.current_step_key, ar.stage) IN ('manager_review', 'owner_review')
-        ORDER BY COALESCE(wi.updated_at, ar.updated_at) DESC
-      `);
-    } else {
-      const modulesForRole = Object.entries(MODULE_MANAGER_ROLES)
-        .filter(([, roles]) => roles.includes(role))
-        .map(([mod]) => mod);
-
-      result = modulesForRole.length > 0 ? await query(`
-        SELECT ar.*, ${WORKFLOW_APPROVAL_FIELDS},
-               u.name as requester_name, u.email as requester_email, false::boolean as read_only
-        FROM approval_requests ar
-        ${WORKFLOW_APPROVAL_JOINS}
-        LEFT JOIN users u ON ar.requester_id = u.id
-        WHERE ${WORKFLOW_STATUS_SQL} = 'pending' AND COALESCE(wi.current_step_key, ar.stage) = 'manager_review' AND ar.module_name = ANY($1)
-        ORDER BY COALESCE(wi.updated_at, ar.updated_at) DESC
-      `, [modulesForRole]) : { rows: [] };
+    const canReach = grants.some((g) => policy.grantMatches(g.perm_module, g.perm_action, 'approvals', 'approve'));
+    const template = await workflowEngine.loadTemplate({ query }, 'legacy_module_approval');
+    const steps = await workflowEngine.loadSteps({ query }, template.id);
+    const visible = [];
+    for (const row of result.rows) {
+      const { wf_id: wfId, wf_project_id: projectId, wf_context: rawContext, ...rest } = row;
+      const context = { module_name: row.module_name, ...(typeof rawContext === 'string' ? JSON.parse(rawContext) : rawContext || {}) };
+      const step = steps.find((s) => s.step_key === (row.workflow_stage || row.stage));
+      if (!step) continue;
+      // The request's read scope hides other projects' workflows: no visible workflow means the record is not this person's.
+      if (wfId == null && !isTopRole(req.user.role)) continue;
+      const authority = await approvalActors.resolveAuthority({ query }, {
+        user: req.user, step, allowedRoles: workflowEngine.allowedRolesFor(step, context),
+        projectId, requesterId: row.requester_id, moduleName: row.module_name,
+        amount: context.amount == null ? null : Number(context.amount),
+      });
+      if (authority.via == null) continue;
+      visible.push({ ...rest, read_only: !canReach && authority.via === 'designated', needs_reason: authority.via === 'override' || Boolean(authority.needsReason) });
     }
+    result.rows = visible;
 
     const enriched = await enrichApprovalRows(result.rows.map(normalizeWorkflowApproval));
     const page = paginateRows(req, res, enriched, { orderBy: [{ column: 'updated_at', direction: 'DESC' }, { column: 'id' }] });
@@ -330,7 +349,6 @@ router.put('/:id/approve', authenticate, authorize(), async (req, res) => {
 // status 'cancelled' with cancelled_by, cancelled_at and a required reason; audit-logged; the linked
 // workflow instance is cancelled with it. Nothing is deleted (cleanup-orphan-approvals.js --apply stays
 // the destructive last resort). The claim is atomic, so a cancel racing a decision cannot double-write.
-const CANCEL_ANY_ROLES = ['owner', 'admin'];
 router.put('/:id/cancel', authenticate, authorize(), async (req, res) => {
   try {
     const { id } = req.params;
@@ -345,7 +363,7 @@ router.put('/:id/cancel', authenticate, authorize(), async (req, res) => {
       if (!existing) return { notFound: true };
       const mirrorLegacyStatus = process.env.APPROVALS_LEGACY_DUAL_WRITE !== 'false';
       // Decision 4: only an owner or admin, or the original requester, may cancel.
-      if (!CANCEL_ANY_ROLES.includes(role) && existing.requester_id !== userId) return { forbidden: true };
+      if (!isTopRole(role) && existing.requester_id !== userId) return { forbidden: true };
       const workflow = (await q('SELECT status FROM workflow_instances WHERE legacy_approval_id = $1', [id])).rows[0];
       const currentStatus = mirrorLegacyStatus || !workflow ? existing.status : workflow.status === 'active' ? 'pending' : workflow.status;
       if (currentStatus !== 'pending') return { conflict: currentStatus };
@@ -539,7 +557,7 @@ const SOURCE_DETAIL_QUERIES = {
                 WHERE m.id = $1`,
 };
 
-const PRIVILEGED_APPROVAL_ROLES = ['owner', 'admin', 'finance_manager', 'purchasing_mgr', 'project_manager', 'legal_mgr', 'maintenance_mgr'];
+const PRIVILEGED_APPROVAL_ROLES = ['finance_manager', 'procurement_manager', 'project_manager', 'contracts_manager', 'equipment_manager'];
 
 function buildApprovalTimeline(ar) {
   const directToOwner = DIRECT_TO_OWNER_MODULES.includes(ar.module_name);
@@ -549,11 +567,17 @@ function buildApprovalTimeline(ar) {
     at: ar.created_at, notes: null,
   }];
 
+  if (ar.module_name === 'sub_contracts') {
+    const state = ar.status === 'pending' && ar.stage === 'contracts_review' ? 'current'
+      : ar.status === 'rejected' && ar.stage === 'contracts_review' ? 'rejected' : 'done';
+    steps.push({ stage: 'contracts_review', state, actor_name: null, actor_role: 'contracts_manager', at: null, notes: null });
+  }
+
   if (!directToOwner) {
     let mgr;
     if (ar.manager_approved_at) {
       mgr = { state: 'done', actor_name: ar.manager_name, actor_role: ar.manager_role, at: ar.manager_approved_at, notes: ar.manager_notes };
-    } else if (ar.status === 'rejected') {
+    } else if (ar.status === 'rejected' && ar.stage !== 'contracts_review') {
       mgr = { state: 'rejected', actor_name: ar.approver_name, actor_role: ar.approver_role, at: ar.updated_at, notes: ar.notes };
     } else if (ar.status === 'pending' && ar.stage === 'manager_review') {
       mgr = { state: 'current', actor_name: null, actor_role: null, at: null, notes: null };
@@ -597,7 +621,11 @@ router.get('/:id/details', authenticate, authorize(), async (req, res) => {
     }
     const ar = normalizeWorkflowApproval(arRes.rows[0]);
 
-    if (ar.requester_id !== req.user.id && !PRIVILEGED_APPROVAL_ROLES.includes(req.user.role)) {
+    // The requester, a company authority, or an approver role with a seat on the record's project.
+    const facts = await workflowEngine.legacySourceFacts({ query }, ar.module_name, ar.request_id);
+    const roleKeys = await approvalActors.rolesOnProject({ query }, { userId: req.user.id, role: req.user.role }, facts ? facts.project_id : null);
+    const hidden = !facts && workflowEngine.LEGACY_SOURCES[ar.module_name] !== undefined; // outside the read scope, or gone
+    if (ar.requester_id !== req.user.id && !isTopRole(req.user.role) && (hidden || !roleKeys.some((r) => roleMatches(r, PRIVILEGED_APPROVAL_ROLES)))) {
       return res.status(403).json({ success: false, error: 'Not authorized to view this request', error_code: 'agent_request_forbidden', error_params: {} });
     }
 

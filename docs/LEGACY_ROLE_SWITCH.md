@@ -1,8 +1,8 @@
 # Legacy role switch: dry-run report (Phase 5.1b)
 
-Status: **report only. No user, seat or grant has been changed.** The switch itself is a separate,
-clearly labelled migration PR that is built and merged only after you have reviewed this report on a
-restored copy of the real database.
+Status: **no user has been moved.** The report below is read only. The move is `npm run roles:move`: it reads the roles
+the owner wrote in the sheet, previews by default, changes all rows or none with `--apply`, and can be undone with
+`--undo <batch>`. Steps for the live system: `docs/LAUNCH_CHECKLIST.md`, steps 16-21.
 
 ## What it is
 
@@ -16,16 +16,19 @@ exact `(module, action)` pairs the user would gain and lose. It expands wildcard
 catalog, so a blanket grant counts as every catalog pair. It only runs SELECTs (the test runs it inside a
 `READ ONLY` transaction).
 
-## Run it (restored copy only)
+## Run it (restored copy preferred; it only reads)
 
 ```
 cd backend
-npm run report:legacy-roles                      # tables on the console
-node src/scripts/legacy-role-dry-run.js --csv seats.csv --json report.json
+npm run report:legacy-roles                                   # one block per user on the console
+npm run report:legacy-roles -- --csv users.csv                # the sheet to decide from
+npm run report:legacy-roles -- --seats-csv seats.csv --json report.json
 ```
 
-CSV columns: `seat_id, user_id, name, email, is_active, users_role, project_id, old_role, new_role,
-had_blanket_grant, permissions_before, permissions_after, gained_count, lost_count, lost`.
+`users.csv` has one row per user: `user_id, name, is_active, current_role, suggested_role, decision, projects, gained_count,
+lost_count, permissions_gained, permissions_lost, note`. Write the new role in `decision`. It opens in Excel and
+holds staff names, so keep it private and delete it when the decision is recorded. `seats.csv` is the per-assignment
+detail (`seat_id, user_id, name, email, ...`).
 
 ## Role-level result (seeded catalog: 137 permission pairs)
 
@@ -65,10 +68,12 @@ payroll 2, qhse 4, team 1, ...` (full list in the JSON).
 5. Seats keep their `expires_at`, project-bound seats stay project-bound, inactive users are listed
    (`is_active`) so they can be skipped.
 
-## What the switch PR will contain (not built yet)
+## What `roles:move` does
 
-- a preflight that stops if any seat maps to a role that does not exist, or if an active user would be left
-  with no seat;
-- the seat update in one transaction, recorded in `schema_migrations`, with the old `role_id` kept in an
-  audit table so it can be reversed;
-- before/after counts by role, asserted in a test, and the blanket removed only from the roles you approved.
+- Refuses the whole sheet if a row names an unknown or old role, a portal account, an unknown project, or a person whose
+  role changed since the sheet was made; and if no active owner or CEO would be left.
+- Changes the account role and its assignments together. Project limits and expiry dates are kept. Old roles held as a
+  second assignment are replaced too, because they would keep everything open.
+- Ends the person's sessions, writes an audit entry with the state before and after, and prints the undo command.
+- Warns about people still on an old role, people who will work on every project, and approval steps nobody holds.
+- Removes no permission from the old roles themselves; that is safe to do once nobody holds them.

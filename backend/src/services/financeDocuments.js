@@ -194,6 +194,7 @@ async function addItems(q, batchId, items) {
     const invoice = (await q('SELECT * FROM supplier_invoices WHERE id = $1 FOR UPDATE', [toInt(item.supplier_invoice_id)])).rows[0];
     if (!invoice) throw missing('supplier_invoice_not_found', `Supplier invoice #${item.supplier_invoice_id} not found`, { supplier_invoice_id: item.supplier_invoice_id });
     if (invoice.status !== 'approved') throw conflict('supplier_invoice_not_payable', `Supplier invoice ${invoice.invoice_number} is ${invoice.status}: only an approved invoice can be paid`, { supplier_invoice_id: invoice.id, status: invoice.status });
+    try { await procurement.assertNotRejected(q, invoice); } catch (e) { throw asTyped(e); }
     const po = invoice.purchase_order_id == null ? null : (await q('SELECT project_id FROM purchase_orders WHERE id = $1', [invoice.purchase_order_id])).rows[0];
     const projectId = (po && po.project_id) || item.project_id || null;
     if (projectId == null) throw bad('payment_batch_project_required', `Supplier invoice ${invoice.invoice_number} names no project: say which project the payment belongs to`, { supplier_invoice_id: invoice.id });
@@ -267,7 +268,11 @@ async function cancelBatch(q, id, user, reason) {
 async function startSupplierInvoiceWorkflow(q, invoiceId, user) {
   const inv = (await q('SELECT * FROM supplier_invoices WHERE id = $1 FOR UPDATE', [toInt(invoiceId)])).rows[0];
   if (!inv) throw missing('supplier_invoice_not_found', `Supplier invoice #${invoiceId} not found`, { id: invoiceId });
-  if (inv.workflow_instance_id != null) throw conflict('workflow_already_started', 'This supplier invoice already has a workflow', { id: inv.id });
+  if (inv.workflow_instance_id != null) {
+    // Starting again is how a rejected invoice is resubmitted: a new review from the first step. The old one stays on record.
+    const previous = (await q('SELECT status FROM workflow_instances WHERE id = $1', [inv.workflow_instance_id])).rows[0];
+    if (!previous || previous.status !== 'rejected') throw conflict('workflow_already_started', 'This supplier invoice already has a workflow', { id: inv.id });
+  }
   if (inv.status !== 'received') throw conflict('supplier_invoice_not_received', `Supplier invoice ${inv.invoice_number} is ${inv.status}: only a received invoice starts the workflow`, { id: inv.id, status: inv.status });
   const po = inv.purchase_order_id == null ? null : (await q('SELECT project_id FROM purchase_orders WHERE id = $1', [inv.purchase_order_id])).rows[0];
   const instance = await workflowEngine.startWorkflow('supplier_subcontract_invoice', 'supplier_invoice', inv.id, {
@@ -291,7 +296,7 @@ async function workflowState(q, invoiceId) {
 
 // A decision at the 'approval' step runs the invoice approval (the accrual point), in the same transaction: the
 // approval of the invoice and the accrual of its cost stay one act. Steps before it only move the workflow.
-async function decideSupplierInvoice(q, invoiceId, user, decision, comment = null) {
+async function decideSupplierInvoice(q, invoiceId, user, decision, comment = null, { overrideReason = null } = {}) {
   if (!['approve', 'reject'].includes(decision)) throw bad('decision_invalid', 'decision must be approve or reject', { decision });
   const inv = (await q('SELECT * FROM supplier_invoices WHERE id = $1 FOR UPDATE', [toInt(invoiceId)])).rows[0];
   if (!inv) throw missing('supplier_invoice_not_found', `Supplier invoice #${invoiceId} not found`, { id: invoiceId });
@@ -299,10 +304,10 @@ async function decideSupplierInvoice(q, invoiceId, user, decision, comment = nul
   const before = (await q('SELECT status, current_step_key FROM workflow_instances WHERE id = $1', [inv.workflow_instance_id])).rows[0];
   if (before.status !== 'active') throw conflict('workflow_closed', `The workflow is ${before.status}`, { id: inv.id, status: before.status });
   const result = await workflowEngine.recordDecision(inv.workflow_instance_id, null, user.id, decision, comment, { query: q, role: user.role, userName: user.name });
-  if (!result.ok) throw new CommercialError(403, 'supplier_invoice_decision_refused', result.error, { id: inv.id });
+  if (!result.ok) throw workflowEngine.decisionError(result);
   let approval = null;
   if (decision === 'approve' && before.current_step_key === 'approval') {
-    try { approval = await procurement.approveSupplierInvoice(q, inv.id, user); } catch (e) { throw asTyped(e); }
+    try { approval = await procurement.approveSupplierInvoice(q, inv.id, user, { overrideReason }); } catch (e) { throw asTyped(e); }
   }
   return { ...(await workflowState(q, inv.id)), approval };
 }

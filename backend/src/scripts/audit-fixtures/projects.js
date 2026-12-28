@@ -21,6 +21,11 @@ module.exports = {
   ...group(['POST /api/projects/:id/team', 'POST /api/v1/projects/:id/participants'], async ctx => ({
     params: { id: ctx.pid }, body: { employee_id: (await employee(ctx)).id, role: 'site_engineer' }, status: 201,
   })),
+  ...group(['POST /api/projects/:id/participants'], async (ctx) => {
+    const code = `R02-PART-${ctx.n()}`;
+    const org = (await ctx.db.query("INSERT INTO organizations (code, name_ar, name_en, org_type, status) VALUES ($1, $1, $1, 'supplier', 'active') RETURNING id", [code])).rows[0];
+    return { params: { id: ctx.pid }, body: { organization_id: org.id, participant_type: 'supplier' }, status: 201 };
+  }),
   ...group(['DELETE /api/projects/:projectId/team/:teamId', 'DELETE /api/v1/projects/:projectId/participants/:teamId'], async ctx => ({
     params: { projectId: ctx.pid, teamId: (await member(ctx)).id },
   })),

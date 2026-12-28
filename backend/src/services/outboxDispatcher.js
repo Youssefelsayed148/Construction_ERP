@@ -32,6 +32,10 @@ const DISPATCH_BUDGET_MS = parseInt(process.env.OUTBOX_DISPATCH_BUDGET_MS || '10
 const BATCH_SIZE = parseInt(process.env.OUTBOX_BATCH_SIZE || '25', 10);
 const STALE_DISPATCHING_MINUTES = parseInt(process.env.OUTBOX_STALE_MINUTES || '10', 10);
 const TIMER_INTERVAL_MS = parseInt(process.env.OUTBOX_INTERVAL_MS || '5000', 10);
+const REAP_INTERVAL_MS = parseInt(process.env.OUTBOX_REAP_INTERVAL_MS || '60000', 10);
+
+// Rows this process is delivering right now: its own reap leaves them alone however long the handler takes.
+const inFlight = new Set();
 
 const backoffSeconds = (attempts) => Math.min(BACKOFF_BASE_SECONDS * 2 ** Math.max(attempts - 1, 0), BACKOFF_MAX_SECONDS);
 
@@ -108,7 +112,8 @@ async function claim(q, limit = BATCH_SIZE, types = null, ids = null) {
           RETURNING *`,
         [limit]
       )).rows;
-  return rows;
+  // RETURNING gives no order; events must be delivered in the order they were written.
+  return rows.sort((a, b) => Number(a.id) - Number(b.id));
 }
 
 // Deliver claimed events sequentially until the time budget runs out; each event is its own try:
@@ -118,9 +123,24 @@ async function deliverClaimed(q, claimed, { handlers = null, maxAttempts = MAX_A
   let failed = 0;
   const routes = handlers || ROUTES;
   const started = Date.now();
-  for (const row of claimed) {
-    if (Date.now() - started > DISPATCH_BUDGET_MS) break;
+  for (const [index, row] of claimed.entries()) {
+    if (Date.now() - started > DISPATCH_BUDGET_MS) {
+      // Not attempted: hand the rest back now, with the attempt the claim counted, instead of leaving them to the reaper.
+      await q(
+        "UPDATE event_outbox SET status = 'pending', attempts = attempts - 1, next_attempt_at = now(), updated_at = now() WHERE id = ANY($1::bigint[]) AND status = 'dispatching'",
+        [claimed.slice(index).map((r) => r.id)]
+      );
+      break;
+    }
+    // The claim is renewed just before delivery: the stale window runs from here, and a row that was reaped (and perhaps
+    // claimed again, which raises attempts) while it waited its turn is no longer ours to deliver.
+    const held = await q(
+      "UPDATE event_outbox SET next_attempt_at = now(), updated_at = now() WHERE id = $1 AND status = 'dispatching' AND attempts = $2 RETURNING id",
+      [row.id, row.attempts]
+    );
+    if (!held.rows.length) continue;
     const evt = fromRow(row);
+    inFlight.add(String(row.id));
     try {
       // An exact route, else the event's family (permit.*, mir.*, ...), else the bus alone. Every delivered event
       // also reaches the in-process bus afterwards (webhook fan-out subscribes there, plan 1.5).
@@ -134,8 +154,8 @@ async function deliverClaimed(q, claimed, { handlers = null, maxAttempts = MAX_A
         await defaultDeliver(evt);
       }
       await q(
-        "UPDATE event_outbox SET status = 'delivered', dispatched_at = now(), last_error = NULL, updated_at = now() WHERE id = $1",
-        [row.id]
+        "UPDATE event_outbox SET status = 'delivered', dispatched_at = now(), last_error = NULL, updated_at = now() WHERE id = $1 AND attempts = $2",
+        [row.id, row.attempts]
       );
       delivered += 1;
     } catch (e) {
@@ -147,10 +167,12 @@ async function deliverClaimed(q, claimed, { handlers = null, maxAttempts = MAX_A
             SET status = CASE WHEN $2 THEN 'dead' ELSE 'pending' END,
                 next_attempt_at = CASE WHEN $2 THEN next_attempt_at ELSE now() + ($3 || ' seconds')::interval END,
                 last_error = $4, updated_at = now()
-          WHERE id = $1`,
-        [row.id, dead, String(backoff ? backoff(attempts) : backoffSeconds(attempts)), `${e.message}`]
+          WHERE id = $1 AND attempts = $5`,
+        [row.id, dead, String(backoff ? backoff(attempts) : backoffSeconds(attempts)), `${e.message}`, attempts]
       );
       console.error(`[OUTBOX] ${row.event_type} delivery attempt ${attempts} of ${maxAttempts} failed for event ${row.event_id}: ${e.message}`);
+    } finally {
+      inFlight.delete(String(row.id));
     }
   }
   return { delivered, failed };
@@ -184,8 +206,9 @@ async function reap(query = null, { staleMinutes = null } = {}) {
         SET status = 'pending', next_attempt_at = now(), updated_at = now()
       WHERE status = 'dispatching'
         AND next_attempt_at < now() - ($1 || ' minutes')::interval
+        AND NOT (id = ANY($2::bigint[]))
       RETURNING id`,
-    [String(staleMinutes == null ? STALE_DISPATCHING_MINUTES : staleMinutes)]
+    [String(staleMinutes == null ? STALE_DISPATCHING_MINUTES : staleMinutes), [...inFlight]]
   );
   return { reaped: r.rows.length };
 }
@@ -241,7 +264,17 @@ function initOutboxDispatcher(opts = {}) {
       console.error('[OUTBOX] startup catch-up failed:', e.message);
     }
     if (stopping) return;
+    let lastReap = Date.now();
     timer = setInterval(async () => {
+      if (Date.now() - lastReap >= REAP_INTERVAL_MS) {
+        lastReap = Date.now();
+        try {
+          const { reaped } = await reap();
+          if (reaped) console.log(`[OUTBOX] ${reaped} stuck event(s) returned to the queue`);
+        } catch (e) {
+          console.error('[OUTBOX] reap cycle failed:', e.message);
+        }
+      }
       try {
         await dispatchOnce();
       } catch (e) {

@@ -20,6 +20,8 @@
 
 const { query: defaultQuery } = require('../config/database');
 const notificationService = require('./notificationService');
+const { svcError } = require('../utils/serviceErrors');
+const { isTopRole, roleMatches, rolesServedBy } = require('./roles');
 
 const OPEN_STATUSES = ['open', 'in_progress'];
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
@@ -65,13 +67,13 @@ async function createActionItem(input, opts = {}) {
   const notifyFlag = opts.notify !== false;
 
   if (!input.title || !String(input.title).trim()) {
-    throw new Error('Action item requires a title');
+    throw svcError(400, 'invalid_input', 'Action item requires a title');
   }
   if (input.priority && !PRIORITIES.includes(input.priority)) {
-    throw new Error(`Invalid priority: ${input.priority}`);
+    throw svcError(400, 'invalid_input', `Invalid priority: ${input.priority}`);
   }
   if (input.assigned_user_id == null && input.assigned_role == null) {
-    throw new Error('Action item requires assigned_user_id or assigned_role');
+    throw svcError(400, 'invalid_input', 'Action item requires assigned_user_id or assigned_role');
   }
 
   const reminderPolicy = input.reminder_policy || await resolveReminderPolicy(client, input.source_type || '*');
@@ -163,11 +165,11 @@ async function createForWorkflowStep(instance, stepInstance, templateStep, opts 
     dueDate = new Date(Date.now() + slaHours * 3600 * 1000);
   }
 
-  return createActionItem({
+  const item = await createActionItem({
     source_type: 'workflow_step',
     source_id: instance.entity_id,
     project_id: instance.project_id,
-    title: `${stepInstance.name || stepInstance.step_key} — ${instance.template_key} #${instance.entity_id}`,
+    title: `${stepInstance.name || stepInstance.step_key} — ${require('./recordLabels').recordLabel(instance)}`,
     description: null,
     assigned_user_id: stepInstance.assigned_user_id,
     assigned_role: stepInstance.assigned_role,
@@ -178,6 +180,33 @@ async function createForWorkflowStep(instance, stepInstance, templateStep, opts 
     workflow_instance_id: instance.id,
     workflow_step_instance_id: stepInstance.id,
   }, opts);
+  await notifyStepHolders(client, item, instance, stepInstance, templateStep, opts);
+  return item;
+}
+
+// A step that waits for a role tells the people who can decide it on this project: never the requester (they cannot
+// approve their own request) nor whoever just moved it here. A step assigned to one user was announced on creation.
+async function notifyStepHolders(client, item, instance, stepInstance, templateStep, opts = {}) {
+  if (opts.notify === false || item.assigned_user_id != null || !templateStep) return;
+  const allowedRoles = opts.stepAllowedRoles || [stepInstance.assigned_role].filter(Boolean);
+  if (!allowedRoles.length) return;
+  const people = await require('./approvalActors').peopleForStep(client, {
+    step: templateStep, allowedRoles, projectId: instance.project_id,
+    excludeUserIds: [instance.requester_id, opts.actorUserId].filter((v) => v != null),
+  });
+  for (const person of people) {
+    await notificationService.notify({
+      userId: person.id,
+      user: person,
+      title: `Waiting for your decision: ${item.title}`,
+      body: item.due_date ? `Due ${toDate(item.due_date).toISOString().slice(0, 10)}` : null,
+      eventType: 'approval.step_waiting',
+      entityType: 'action_item',
+      entityId: item.id,
+      actionItemId: item.id,
+      idempotencyKey: `action-item:${item.id}`,
+    }, { client });
+  }
 }
 
 // The step was decided → close its action item.
@@ -231,6 +260,11 @@ async function complete(itemId, userId, opts = {}) {
   if (!item) return { ok: false, statusCode: 404, error: 'Action item not found' };
   if (item.status !== 'open' && item.status !== 'in_progress') {
     return { ok: false, statusCode: 400, error: 'Action item already closed' };
+  }
+  // An approval is closed by deciding it; ticking it off would hide it while the record still waits.
+  if (item.workflow_step_instance_id != null) {
+    const step = (await client.query('SELECT status FROM workflow_step_instances WHERE id = $1', [item.workflow_step_instance_id])).rows[0];
+    if (step && step.status === 'pending') return { ok: false, statusCode: 409, error: 'Approve or reject this step instead of completing it', error_code: 'action_needs_decision', error_params: {} };
   }
   await client.query(
     `UPDATE action_items SET status = 'completed', completed_at = $1, completed_by = $2, updated_at = $1 WHERE id = $3`,
@@ -293,7 +327,7 @@ function buildBuckets(items, userId, userRoles = [], now = new Date()) {
       && Number(item.delegated_to_user_id) !== uid;
     const mine = (item.assigned_user_id != null && Number(item.assigned_user_id) === uid)
       || (item.delegated_to_user_id != null && Number(item.delegated_to_user_id) === uid)
-      || (item.assigned_role != null && roleSet.has(String(item.assigned_role)));
+      || (item.assigned_role != null && [...roleSet].some((r) => roleMatches(r, [String(item.assigned_role)])));
 
     if (item.status === 'completed' || item.status === 'cancelled') {
       const completedAt = toDate(item.completed_at);
@@ -320,6 +354,35 @@ function buildBuckets(items, userId, userRoles = [], now = new Date()) {
 // listForUser — fetches the rows the user can see, then buckets in JS.
 // ---------------------------------------------------------------------------
 
+// Where each approval is decided. The screen sends the decision there; that route checks the step, the project, the
+// amount and who raised it. Steps handled on their own screens (permits, inspections, RFIs) are left out.
+const DECISION_ROUTES = {
+  purchase_request: [['budget_check', 'authority_approval'], (id) => `/procurement/pr/${id}/decide`],
+  purchase_order: [['commercial_procurement_approval', 'financial_authority'], (id) => `/procurement/po/${id}/decide`],
+  rfq_award_recommendation: [null, (id) => `/procurement/award-recommendations/${id}/decide`],
+  supplier_invoice: [['match_certificate', 'ap_review', 'approval'], (id) => `/procurement/invoices/${id}/workflow/decide`],
+  variation: [['estimate', 'internal_commercial_review', 'authority_approval', 'consultant_recommendation', 'client_approval_reject'], (id) => `/commercial/variations/${id}/decide`],
+  payment_certificate: [null, (id) => `/commercial/payment-certificates/${id}/decide`],
+};
+
+async function attachDecisions(client, items) {
+  const open = items.filter((it) => OPEN_STATUSES.includes(it.status) && it.workflow_instance_id != null);
+  if (!open.length) return;
+  const rows = (await client.query(
+    'SELECT id, entity_type, entity_id, legacy_approval_id, current_step_key, status FROM workflow_instances WHERE id = ANY($1)',
+    [[...new Set(open.map((it) => Number(it.workflow_instance_id)))]]
+  )).rows;
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  for (const item of open) {
+    const instance = byId.get(Number(item.workflow_instance_id));
+    if (!instance || instance.status !== 'active') continue;
+    item.entity_type = instance.entity_type;
+    if (instance.legacy_approval_id != null) { item.decision = { path: `/approvals/${instance.legacy_approval_id}`, kind: 'request' }; continue; }
+    const [steps, route] = DECISION_ROUTES[instance.entity_type] || [];
+    if (route && (!steps || steps.includes(instance.current_step_key))) item.decision = { path: route(instance.entity_id), kind: 'step' };
+  }
+}
+
 async function listForUser(userId, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
   const now = opts.now || new Date();
@@ -327,27 +390,33 @@ async function listForUser(userId, opts = {}) {
   const userRes = await client.query('SELECT id, role FROM users WHERE id = $1', [userId]);
   const legacyRole = userRes.rows[0] ? userRes.rows[0].role : null;
   const upr = await client.query(
-    'SELECT r.key AS role_key FROM user_project_roles upr LEFT JOIN roles r ON r.id = upr.role_id WHERE upr.user_id = $1',
+    'SELECT upr.project_id, r.key AS role_key FROM user_project_roles upr LEFT JOIN roles r ON r.id = upr.role_id WHERE upr.user_id = $1',
     [userId]
   );
-  const userRoles = [legacyRole, ...upr.rows.map((r) => r.role_key)].filter(Boolean);
+  // The owner step belongs to every company authority ("CEO or COO"), as approvalActors decides it.
+  const userRoles = [legacyRole, ...(isTopRole(legacyRole) ? ['owner', 'owner_ceo'] : []), ...upr.rows.map((r) => r.role_key)].filter(Boolean);
 
   const mine = await client.query(
     'SELECT * FROM action_items WHERE assigned_user_id = $1 OR delegated_to_user_id = $1 OR delegated_by_user_id = $1 ORDER BY due_date ASC NULLS LAST, id DESC',
     [userId]
   );
   const roleItems = userRoles.length
-    ? (await client.query('SELECT * FROM action_items WHERE assigned_role = ANY($1)', [userRoles])).rows
+    ? (await client.query('SELECT * FROM action_items WHERE assigned_role = ANY($1)', [rolesServedBy(userRoles)])).rows
     : [];
+  // A role-wide item of a project the user has no seat on is not theirs. Users without any seat row keep the old view.
+  const companyWide = upr.rows.length === 0 || upr.rows.some((r) => r.project_id == null);
+  const projects = new Set(upr.rows.map((r) => Number(r.project_id)));
+  const visibleRoleItems = roleItems.filter((it) => companyWide || it.project_id == null || projects.has(Number(it.project_id)));
 
   const seen = new Set();
   const items = [];
-  for (const it of [...mine.rows, ...roleItems]) {
+  for (const it of [...mine.rows, ...visibleRoleItems]) {
     if (seen.has(it.id)) continue;
     seen.add(it.id);
     items.push(it);
   }
 
+  await attachDecisions(client, items);
   const buckets = buildBuckets(items, userId, userRoles, now);
   return { buckets, total: items.length };
 }

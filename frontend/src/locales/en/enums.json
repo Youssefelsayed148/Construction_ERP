@@ -60,6 +60,9 @@
     "rectified": "Rectified",
     "proposed": "Proposed",
     "rework": "Rework",
+    "partiallyDelivered": "Partially delivered",
+    "partiallyFullyDelivered": "Partially delivered",
+    "fullyDelivered": "Fully delivered",
     "acknowledged": "Acknowledged",
     "implemented": "Implemented",
     "contracted": "Contracted",
@@ -152,6 +155,7 @@
     "subcontractorSiteEngineer": "Subcontractor Site Engineer",
     "supplierSales": "Supplier Sales",
     "testingLab": "Testing Laboratory",
+    "viewer": "Viewer",
     "safetyOfficer": "Safety Officer",
     "supervisor": "Supervisor",
     "foreman": "Foreman"
@@ -173,7 +177,17 @@
     "permit": "Permit",
     "asset": "Asset",
     "boqChange": "BOQ change",
-    "workflowStep": "Workflow step"
+    "workflowStep": "Workflow step",
+    "payroll": "Payroll",
+    "expenses": "Expense",
+    "supplierInvoice": "Supplier invoice",
+    "rfqAwardRecommendation": "Supplier award",
+    "wir": "Work inspection",
+    "mir": "Material inspection",
+    "punchItem": "Punch item",
+    "handoverProcess": "Handover",
+    "warrantyClaim": "Warranty claim",
+    "invoices": "Invoice"
   },
   "workflowAction": {
     "submit": "Submit",
@@ -253,5 +267,18 @@
     "push": "Push notification",
     "sms": "SMS",
     "whatsapp": "WhatsApp"
+  },
+  "handoverState": {
+    "preHandover": "Pre-handover",
+    "punchSnag": "Punch / snag list",
+    "rectification": "Rectification",
+    "finalInspection": "Final inspection",
+    "testingCommissioning": "Testing & commissioning",
+    "asBuilts": "As-built drawings",
+    "oM": "O&M manuals",
+    "training": "Training",
+    "takingOver": "Taking over",
+    "dlpWarranty": "Defects liability / warranty",
+    "finalCompletion": "Final completion"
   }
 }

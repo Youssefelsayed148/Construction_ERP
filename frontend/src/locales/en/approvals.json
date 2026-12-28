@@ -35,6 +35,8 @@
     "decisionNotesOptional": "Decision notes (optional)",
     "reasonForApprovalOrRejection": "Reason for approval or rejection…",
     "close": "Close",
-    "sourceRecordDeleted": "Source record deleted"
+    "sourceRecordDeleted": "Source record deleted",
+    "decisionReasonRequired": "Reason for deciding on behalf of another role",
+    "reasonTooShort": "Write a reason of at least 3 characters."
   }
 }

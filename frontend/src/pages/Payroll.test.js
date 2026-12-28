@@ -5,6 +5,7 @@ import Payroll from './Payroll';
 jest.mock('../hooks/useLocale', () => ({
   useLocale: () => ({ locale: 'en', setLocale: jest.fn(), t: require('../testUtils/systemText').systemText }),
 }));
+jest.mock('../components/common/Toast', () => ({ useToast: () => ({ showToast: jest.fn() }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ok = (body) => ({ ok: true, json: async () => body });
@@ -12,12 +13,14 @@ const ok = (body) => ({ ok: true, json: async () => body });
 describe('Payroll screen', () => {
   let container; let root;
   beforeEach(() => {
+    localStorage.setItem('user', JSON.stringify({ id: 1, role: 'owner', policy_modules: ['*'], policy_permissions: [{ module: '*', action: '*', project_id: null }] }));
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
     jest.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => {
+    localStorage.clear();
     act(() => root.unmount());
     container.remove();
     delete global.fetch;
@@ -79,5 +82,15 @@ describe('Payroll screen', () => {
     expect(alert).not.toBe(null);
     expect(alert.textContent).toBe('Period already exists');
     expect(container.querySelector('.alert-success')).toBe(null);
+  });
+  test('expanding a period lists its payroll details', async () => {
+    global.fetch = jest.fn((url) => Promise.resolve(ok(url.endsWith('/payroll/1')
+      ? { success: true, data: { id: 1, month: 1, year: 2026, details: [{ id: 4, name: 'Mona', basic_salary: '1000.00', net_salary: '900.00' }] } }
+      : { success: true, data: [{ id: 1, month: 1, year: 2026, status: 'draft', posted_to_finance: true }] })));
+    render(); await flush();
+    expect(container.querySelector('tbody tr').textContent).toContain('Yes');
+    await act(async () => { container.querySelector('tbody tr').click(); });
+    await flush();
+    expect(container.textContent).toContain('Mona');
   });
 });

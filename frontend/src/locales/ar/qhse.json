@@ -23,8 +23,8 @@
     "created": "تم تسجيل الشهادة.",
     "updated": "تم تحديث الشهادة.",
     "error": "تعذر تحميل الشهادات أو حفظها.",
-    "documentLink": "المستند: {{title}}",
-    "mirLink": "طلب الفحص: {{number}}",
+    "documentLink": "المستند: {title}",
+    "mirLink": "طلب الفحص: {number}",
     "types": {
       "material": "مواد",
       "test": "اختبار",

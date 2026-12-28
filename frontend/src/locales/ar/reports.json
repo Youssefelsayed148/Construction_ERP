@@ -2,6 +2,7 @@
   "title": "التقارير",
   "empty": "لا توجد تقارير متاحة.",
   "system": {
+    "downloadLatest": "آخر إصدار",
     "openFromInsideAProjectFirst": "افتح من داخل مشروع",
     "catalogExportsSavedViewsSchedules": "كتالوج التقارير والتصدير والتقارير المجدولة",
     "noRecords": "لا سجلات.",
@@ -153,16 +154,16 @@
       "title": "طلبات الشراء",
       "columns": {
         "id": "المعرف",
-        "pr_number": "طلب الشراء",
+        "request_number": "طلب الشراء",
         "status": "الحالة",
-        "total_amount": "القيمة"
+        "amount": "القيمة"
       }
     },
     "purchase_orders": {
       "title": "أوامر الشراء",
       "columns": {
         "id": "المعرف",
-        "po_number": "أمر الشراء",
+        "order_number": "أمر الشراء",
         "status": "الحالة",
         "total_amount": "القيمة"
       }
@@ -180,7 +181,7 @@
       "title": "عقود المقاولين من الباطن",
       "columns": {
         "id": "المعرف",
-        "sub_contract_number": "العقد",
+        "contract_number": "العقد",
         "status": "الحالة",
         "contract_value": "القيمة"
       }
@@ -220,7 +221,7 @@
       "columns": {
         "id": "المعرف",
         "name": "الاسم",
-        "position": "الوظيفة",
+        "designation": "الوظيفة",
         "status": "الحالة"
       }
     },

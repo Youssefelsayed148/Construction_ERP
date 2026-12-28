@@ -2,9 +2,12 @@ const { query } = require('../config/database');
 const policy = require('../services/policy');
 const tokens = require('../services/tokens');
 const projectReadScope = require('../services/projectReadScope');
+const { roleMatches } = require('../services/roles');
+const { portalFamily } = require('../services/portalFamily');
 const { databaseErrorDiagnostic } = require('../utils/databaseResilience');
 
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+// Portal path per family (services/portalFamily.js), so legacy and canonical external roles are confined alike.
 const EXTERNAL_PORTAL_PATHS = {
   consultant: '/api/consultant',
   client: '/api/client-portal',
@@ -13,8 +16,9 @@ const EXTERNAL_PORTAL_PATHS = {
 };
 
 function externalPortalAllowed(req) {
-  const prefix = EXTERNAL_PORTAL_PATHS[req.user?.role];
-  if (!prefix) return true;
+  const family = portalFamily(req.user?.role);
+  if (!family) return true;
+  const prefix = EXTERNAL_PORTAL_PATHS[family];
   const path = String(req.originalUrl || '').split('?')[0];
   if (path === prefix || path.startsWith(prefix + '/')) return true;
   return path === '/api/documents/upload' && req.method === 'POST';
@@ -58,6 +62,9 @@ function filterScopedPayload(value, allowedProjectIds) {
 // endpoint that issues the token (POST /api/users/preview/:role).
 const createPreviewToken = ({ user, role, scopedProjectIds = [] }) => tokens.signPreview({ user, role, scopedProjectIds });
 
+// An account on a temporary password (admin reset) can only choose its own, or sign out everywhere.
+const PASSWORD_CHANGE_PATHS = new Set(['/api/auth/change-password', '/api/auth/logout-all']);
+
 const authenticate = async (req, res, next) => {
   // v1 and MCP authenticate the bearer themselves (typed, scoped, revocation-checked) and then
   // run the internal handler chain. Only server code can set this flag; a request header cannot.
@@ -82,7 +89,7 @@ const authenticate = async (req, res, next) => {
     }
 
     const result = await query(
-      'SELECT id, email, name, role, department, is_active, token_version FROM users WHERE id = $1',
+      'SELECT id, email, name, role, department, is_active, token_version, must_change_password FROM users WHERE id = $1',
       [decoded.userId]
     );
     const user = result.rows[0];
@@ -97,6 +104,10 @@ const authenticate = async (req, res, next) => {
 
     if ((decoded.tv || 0) !== (user.token_version || 0)) {
       return res.status(401).json({ success: false, error: 'Session expired' });
+    }
+
+    if (user.must_change_password && !PASSWORD_CHANGE_PATHS.has(String(req.originalUrl || '').split('?')[0])) {
+      return res.status(403).json({ success: false, error: 'Choose your own password before continuing', error_code: 'password_change_required', error_params: {} });
     }
 
     req.user = {
@@ -151,8 +162,30 @@ const authenticate = async (req, res, next) => {
 // answering the denial itself (the user still gets their 403), so it is isolated in its own try/catch
 // and never awaited by anything that could turn it into a 500. project_id is best-effort: a denial can
 // happen before any project is resolved, so it is frequently null, which is fine for an audit row.
+//
+// Burst control (F1): at most one denial row per user+module+method+path+reason per DENIAL_WINDOW_MS, over a
+// bounded in-memory map, so a hammering client cannot flood audit_events or add a DB write to every 403.
+const DENIAL_WINDOW_MS = Number(process.env.DENIAL_AUDIT_WINDOW_MS) || 60 * 1000;
+const DENIAL_MAX_KEYS = 5000;
+const recentDenials = new Map();
+
+function shouldLogDenial(req, after, now = Date.now()) {
+  const key = [req.user ? req.user.id : req.ip, after.module, after.method, after.path, after.reason].join('|');
+  const last = recentDenials.get(key);
+  if (last !== undefined && now - last < DENIAL_WINDOW_MS) return false;
+  if (recentDenials.size >= DENIAL_MAX_KEYS) {
+    for (const [k, t] of recentDenials) if (now - t >= DENIAL_WINDOW_MS) recentDenials.delete(k);
+    // Still full of live keys: drop the oldest (Map iterates in insertion order).
+    while (recentDenials.size >= DENIAL_MAX_KEYS) recentDenials.delete(recentDenials.keys().next().value);
+  }
+  recentDenials.delete(key);
+  recentDenials.set(key, now);
+  return true;
+}
+
 async function logDenial(req, after) {
   try {
+    if (!shouldLogDenial(req, after)) return;
     await policy.recordAuditEvent({
       entity: 'authorization', action: 'denied', before: null, after,
       userId: req.user ? req.user.id : null, projectId: null,
@@ -173,6 +206,10 @@ async function logDenial(req, after) {
 //   3. When a role list is passed, it still acts as a coarse filter on top of
 //      the policy decision, so owner|admin-only endpoints stay that way in
 //      both paths.
+// The coarse list accepts the canonical equivalent of a legacy key and the reverse (services/roles.js); the policy
+// grant checked before it still decides, so an equivalent role without the grant stays refused.
+const coarseRoleAllowed = (roles, role) => roles.length === 0 || roles.includes(role) || roleMatches(role, roles);
+
 const authorize = (...roles) => {
   const middleware = async function authorizeMiddleware(req, res, next) {
     if (!req.user) {
@@ -199,7 +236,7 @@ const authorize = (...roles) => {
       return res.status(403).json({ success: false, error: 'Insufficient permissions' });
     }
 
-    if (roles.length > 0 && !roles.includes(req.user.role)) {
+    if (!coarseRoleAllowed(roles, req.user.role)) {
       await logDenial(req, { module: policy.moduleFromRequest(req), method: req.method, path: req.path, reason: 'role_not_allowed', allowedRoles: roles });
       return res.status(403).json({ success: false, error: 'Insufficient permissions' });
     }
@@ -210,6 +247,16 @@ const authorize = (...roles) => {
       companyWide: Boolean(decision.company_wide),
       projectIds: decision.scoped_project_ids || [],
     };
+
+    // Default-deny value masking (see services/valueMasking.js): strips client price / subcontract / internal cost fields the caller's flags do not cover.
+    {
+      const valueMasking = require('../services/valueMasking');
+      const mount = policy.moduleFromRequest(req);
+      if (valueMasking.deniedRules(mount, decision.flags, decision.role_keys).length) {
+        const maskJson = res.json.bind(res);
+        res.json = (payload) => maskJson(valueMasking.maskPayload(payload, mount, decision.flags, decision.role_keys));
+      }
+    }
 
     if (!decision.company_wide && decision.project_id == null && decision.scoped_project_ids?.length) {
       const originalJson = res.json.bind(res);
@@ -240,4 +287,4 @@ const authorizeSelfSession = () => function authorizeSelfSessionMiddleware(req, 
   return next();
 };
 
-module.exports = { authenticate, authorize, authorizeSelfSession, createPreviewToken, externalPortalAllowed, filterScopedPayload };
+module.exports = { authenticate, authorize, coarseRoleAllowed, authorizeSelfSession, createPreviewToken, externalPortalAllowed, filterScopedPayload, _logDenial: logDenial, _resetDenialWindow: () => recentDenials.clear(), _denialMapSize: () => recentDenials.size };

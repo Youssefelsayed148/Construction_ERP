@@ -122,7 +122,7 @@ describePg('golden chain: requirement -> PR -> PO -> GRN -> invoice -> payment -
 
     // PR approvals: budget check -> authority -> procurement.
     for (let i = 0; i < 3 && (await one('SELECT status FROM purchase_requests WHERE id = $1', [pr.id])).status !== 'procurement'; i += 1) {
-      expect((await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve' })).status).toBe(200);
+      expect((await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve', comment: 'owner decision' })).status).toBe(200);
     }
     expect((await one('SELECT status FROM purchase_requests WHERE id = $1', [pr.id])).status).toBe('procurement');
 
@@ -136,7 +136,7 @@ describePg('golden chain: requirement -> PR -> PO -> GRN -> invoice -> payment -
     expect(num(po.total_amount)).toBe(num(pr.amount));                              // RECONCILE: PO total = PR amount
     expect((await call('POST', `/api/procurement/po/${po.id}/issue`)).status).toBe(200);
     for (let i = 0; i < 6 && (await one('SELECT status FROM purchase_orders WHERE id = $1', [po.id])).status !== 'issued'; i += 1) {
-      const step = await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve' });
+      const step = await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve', comment: 'owner decision' });
       expect([step.status, step.body.error, (await one('SELECT status FROM purchase_orders WHERE id = $1', [po.id])).status]).toEqual([200, undefined, expect.any(String)]);
     }
     expect((await one('SELECT status FROM purchase_orders WHERE id = $1', [po.id])).status).toBe('issued');
@@ -189,7 +189,7 @@ describePg('golden chain: requirement -> PR -> PO -> GRN -> invoice -> payment -
     const invoice = inv.body.data.invoice || inv.body.data;
     const exceptions = (inv.body.data.match && inv.body.data.match.exceptions) || (inv.body.data.exceptions) || [];
     expect(exceptions).toEqual([]);                                                 // three-way match: clean
-    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`)).status).toBe(200);
+    expect((await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { comment: 'owner decision' })).status).toBe(200);
     expect(num(invoice.total_amount) - num(invoice.tax_amount || 0)).toBe(netCost); // RECONCILE: invoice net = kept goods at the PO rate
     // The GRN already owns the cost: approving the invoice adds NO second cost row and no second accrual.
     expect(await all("SELECT id FROM project_costs WHERE source_type = 'supplier_invoice' AND source_id = $1", [invoice.id])).toHaveLength(0);

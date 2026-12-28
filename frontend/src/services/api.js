@@ -32,6 +32,13 @@ export const authApi = {
       headers: headers(),
       body: JSON.stringify(data),
     }),
+
+  changePassword: (currentPassword, newPassword) =>
+    request('/auth/change-password', {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
 };
 
 // Users API

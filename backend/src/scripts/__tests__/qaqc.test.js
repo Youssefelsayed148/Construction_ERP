@@ -149,6 +149,19 @@ describe('WIR workflow', () => {
     expect(decided.decided_by).toBe(CONSULTANT.id);
   });
 
+  test('the canonical roles take the same WIR stages as the legacy ones, and no other stage', async () => {
+    const as = (id, role) => ({ id, name: role, role });
+    const refused = { status: 403, error_code: 'not_authorized_for_action' };
+    const w = await qaqcEngine.createWir(q, { project_id: 1, work_package: 'Blockwork L3' }, SITE);
+    await expect(qaqcEngine.submitWir(q, w.id, as(31, 'qa_qc_manager'))).rejects.toMatchObject(refused);
+    await qaqcEngine.submitWir(q, w.id, as(30, 'site_engineer'));
+    await expect(qaqcEngine.wirStepDecision(q, w.id, null, as(30, 'site_engineer'), 'approve', null)).rejects.toMatchObject(refused);
+    await qaqcEngine.wirStepDecision(q, w.id, null, as(31, 'qa_qc_manager'), 'approve', null);
+    await qaqcEngine.wirStepDecision(q, w.id, null, as(32, 'coo'), 'approve', null);
+    await expect(qaqcEngine.decideWir(q, w.id, as(31, 'qa_qc_manager'), 'approved', {})).rejects.toMatchObject(refused);
+    expect((await qaqcEngine.decideWir(q, w.id, as(33, 'consultant_reviewer'), 'approved', {})).status).toBe('approved');
+  });
+
   test('an invalid result string is rejected', async () => {
     await expect(qaqcEngine.decideWir(q, 1, CONSULTANT, 'maybe', {})).rejects.toThrow(/Invalid WIR result/);
   });
@@ -179,6 +192,17 @@ describe('punch items', () => {
     const closed = await qaqcEngine.transitionPunchItem(q, punch.id, 'closed', PM, { comment: 'ok' });
     expect(closed.status).toBe('closed');
     expect(closed.closed_by).toBe(PM.id);
+  });
+
+  test('the canonical roles run the punch chain', async () => {
+    const as = (id, role) => ({ id, name: role, role });
+    const punch = await qaqcEngine.createPunchItem(q, { project_id: 1, description: 'Door misaligned' }, PM);
+    await qaqcEngine.transitionPunchItem(q, punch.id, 'assigned', as(34, 'site_manager'));
+    await expect(qaqcEngine.transitionPunchItem(q, punch.id, 'rectified', as(31, 'qa_qc_manager'))).rejects.toThrow(/Not authorized/);
+    await qaqcEngine.transitionPunchItem(q, punch.id, 'rectified', as(35, 'subcontractor_manager'));
+    await expect(qaqcEngine.transitionPunchItem(q, punch.id, 'verified', as(35, 'subcontractor_manager'))).rejects.toThrow(/Not authorized/);
+    await qaqcEngine.transitionPunchItem(q, punch.id, 'verified', as(31, 'qa_qc_manager'));
+    expect((await qaqcEngine.transitionPunchItem(q, punch.id, 'closed', PM)).status).toBe('closed');
   });
 
   test('illegal transitions are refused (cannot verify before rectification)', async () => {

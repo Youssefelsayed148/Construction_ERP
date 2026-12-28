@@ -63,7 +63,7 @@ describe('R0.8 context auth and sidebar preserve session behavior', () => {
 
 // C5: the canonical role map (migration 0031) against the rendered sidebar.
 // Menu entries are module-gated by the session's effective policy grants;
-// adminWorkspaces/settings/agent-activity are additionally role-gated.
+// settings/agent-activity are additionally limited to the company authorities, administration to permitted areas.
 describe('C5 canonical role map: rendered sidebar entries', () => {
   const Grants = {
     owner_ceo: ['dashboard', 'projects', 'inventory', 'clients', 'suppliers', 'assets', 'hr', 'invoices', 'finance-ledger', 'warehouses', 'notifications', 'legal', 'approvals', 'actions'],
@@ -72,13 +72,13 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
     accountant_ar: ['dashboard', 'clients', 'invoices', 'payments', 'finance', 'finance-ledger', 'approvals', 'actions', 'notifications'],
     site_engineer: ['projects', 'boq', 'locations', 'quantities', 'schedule', 'site', 'work-orders', 'qhse', 'hse', 'actions', 'notifications'],
     hr_manager: ['hr', 'payroll', 'users', 'organizations', 'delegations', 'projects', 'dashboard', 'reports', 'actions', 'notifications'],
-    client_executive: ['projects', 'docs', 'qhse', 'boq'],
-    client_reviewer: ['projects', 'docs', 'qhse', 'boq'],
-    pmc_manager: ['projects', 'boq', 'locations', 'quantities', 'site', 'schedule', 'docs', 'documents', 'qhse', 'reports'],
+    client_executive: ['projects', 'docs', 'qhse', 'boq', 'client-portal'],
+    client_reviewer: ['projects', 'docs', 'qhse', 'boq', 'client-portal'],
+    pmc_manager: ['projects', 'boq', 'locations', 'quantities', 'site', 'schedule', 'docs', 'documents', 'qhse', 'reports', 'client-portal'],
     consultant_coordinator: ['projects', 'consultant', 'documents'],
-    consultant_reviewer: ['projects', 'consultant', 'documents'],
+    consultant_reviewer: ['projects', 'consultant', 'documents', 'qhse', 'boq', 'docs', 'work-orders'],
     subcontractor_manager: ['portal', 'subcontractors', 'documents'],
-    subcontractor_site_engineer: ['portal', 'documents'],
+    subcontractor_site_engineer: ['portal', 'documents', 'subcontractors'],
     supplier_sales: ['portal', 'items', 'warehouses'],
     testing_lab: ['portal', 'qhse'],
   };
@@ -101,10 +101,15 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
       unmount() { act(() => r.unmount()); c.remove(); } };
   };
 
-  test('owner_ceo: full internal menu plus admin workspaces; settings and agent activity stay owner/admin', () => {
+  test.each(['owner_ceo', 'storekeeper', 'client_executive', 'consultant_reviewer', 'supplier_sales'])('%s: the change-password screen is reachable', (role) => {
+    const view = renderFor(role);
+    expect(document.querySelector('.sidebar-footer a[href="/account/password"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('owner_ceo: full internal menu plus settings and administration; agent activity needs its grant', () => {
     const view = renderFor('owner_ceo');
-    expect(view.links).toEqual(expect.arrayContaining(['/dashboard', '/projects', '/inventory', '/hr', '/invoices', '/my-actions', '/cash-flow', '/reservations', '/notification-preferences', '/admin/organizations']));
-    expect(view.links).not.toContain('/settings');
+    expect(view.links).toEqual(expect.arrayContaining(['/dashboard', '/projects', '/inventory', '/hr', '/invoices', '/my-actions', '/cash-flow', '/reservations', '/notification-preferences', '/settings', '/admin']));
     expect(view.links).not.toContain('/agent-activity');
     view.unmount();
   });
@@ -147,7 +152,7 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
     expect(view.links).not.toContain('/inventory');
     expect(view.links).not.toContain('/reservations');
     expect(view.links).not.toContain('/cash-flow');
-    expect(view.links).not.toContain('/admin/organizations');
+    expect(view.links).not.toContain('/admin');
     view.unmount();
   });
 
@@ -158,10 +163,11 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
     expect(view.links).not.toContain('/inventory');
     expect(view.links).not.toContain('/reservations');
     expect(view.links).not.toContain('/cash-flow');
-    expect(view.links).not.toContain('/admin/organizations');
+    expect(view.links).not.toContain('/admin');
     view.unmount();
   });
 
+  // F3: the grants above mirror migration 0072 (canonical external roles hold their alias family's portal modules).
   test('FINDING C5 (fixed): every canonical external role renders its alias family portal menu', () => {
     // The 0031 canonical external roles map to the portal menu of their legacy
     // alias family: same path, nothing beyond what the legacy roles reach.

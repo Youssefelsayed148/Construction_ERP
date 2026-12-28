@@ -77,6 +77,13 @@ export function notifySiteReportQueueChanged() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('site-report-queue-updated'));
 }
 
+// Failures that say nothing about the report itself: the server has not confirmed it, so it is sent again later.
+export function isRetryableSyncError(error) {
+  const status = Number(error?.status || 0);
+  return error instanceof TypeError || navigator.onLine === false || error?.code === 'network_error'
+    || error?.code === 'idempotency_in_progress' || [401, 408, 425, 429].includes(status) || status >= 500;
+}
+
 async function readResponse(response) {
   const body = await response.json().catch(() => ({}));
   return { response, body };
@@ -139,9 +146,13 @@ export async function syncQueuedSiteReports({
     } catch (error) {
       const isNetworkError = error instanceof TypeError || navigator.onLine === false;
       const status = Number(error.status || 0);
-      const nextStatus = isNetworkError ? 'queued' : status === 409 ? 'conflict' : 'failed';
+      const nextStatus = isRetryableSyncError(error) ? 'queued' : status === 409 ? 'conflict' : 'failed';
       const attempts = (item.attempts || 0) + 1;
+      // A request that failed inside the server keeps its Idempotency-Key claimed, so that key answers
+      // "in progress" forever. A new key is safe: a project has one report per date.
+      const staleClaim = error.code === 'idempotency_in_progress' && attempts >= 4;
       await storage.update(item.id, {
+        ...(staleClaim ? { idempotencyKey: `${item.idempotencyKey}-${attempts}`.slice(-200) } : {}),
         status: nextStatus,
         errorCode: error.code || (isNetworkError ? 'offline' : 'sync_failed'),
         attempts,

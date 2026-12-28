@@ -72,6 +72,7 @@ describePg('A2.3 cost posting: material issue, expenses, payroll (real PostgreSQ
       supplier_id: w.supplier.id, project_id: projectId, warehouse_id: warehouse.id,
       lines: [{ material_id: w.material.id, quantity, unit_rate: 100 }], created_by: owner.id,
     }));
+    await db.query("UPDATE purchase_orders SET status = 'issued' WHERE id = $1", [po.id]); // goods are only received against an issued PO
     const delivery = await tx((q) => svc.createDelivery(q, {
       purchase_order_id: po.id, warehouse_id: warehouse.id,
       lines: [{ purchase_order_line_id: po.lines[0].id, material_id: w.material.id, quantity }], received_by: owner.id,
@@ -245,7 +246,7 @@ describePg('A2.3 cost posting: material issue, expenses, payroll (real PostgreSQ
     expect((await call('DELETE', `/api/expenses/${id}`)).status).toBe(409);
     expect(Number((await one('SELECT amount FROM expenses WHERE id = $1', [id])).amount)).toBe(100);
     // Status and notes stay editable.
-    expect((await call('PUT', `/api/expenses/${id}`, { notes: 'checked', status: 'approved' })).status).toBe(200);
+    expect((await call('PUT', `/api/expenses/${id}`, { notes: 'checked', status: 'approved', comment: 'owner decision' })).status).toBe(200);
   });
 
   // ---------------- payroll ----------------
@@ -258,7 +259,7 @@ describePg('A2.3 cost posting: material issue, expenses, payroll (real PostgreSQ
     const b = await one("INSERT INTO employees (name, salary, status) VALUES ($1, 1500, 'active') RETURNING id", [`cp-b-${tag}-${seq}`]);
     const period = await one(
       `INSERT INTO payroll_periods (period_name, month, year, total_employees, total_basic_salary, total_net_salary, status, posted_to_finance, created_by)
-       VALUES ($1, $2, $3, 2, 4500, 4500, 'draft', false, $4) RETURNING *`, [`cp-pay-${tag}-${seq}`, month, year, owner.id]);
+       VALUES ($1, $2, $3, 2, 4500, 4500, 'paid', false, $4) RETURNING *`, [`cp-pay-${tag}-${seq}`, month, year, owner.id]);
     await db.query('INSERT INTO payroll_details (payroll_id, employee_id, basic_salary, net_salary) VALUES ($1, $2, 3000, 3000), ($1, $3, 1500, 1500)', [period.id, a.id, b.id]);
     const day = (n) => `${year}-${String(month).padStart(2, '0')}-${String(n).padStart(2, '0')}`;
     // Employee A: 10 days on P, 5 days on Q. Employee B: no attendance at all (stays overhead).

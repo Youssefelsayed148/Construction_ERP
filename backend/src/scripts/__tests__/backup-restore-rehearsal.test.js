@@ -23,3 +23,14 @@ describe('backup rehearsal target guard', () => {
     });
   });
 });
+
+describe('rehearsal command runner', () => {
+  const { run } = require('../backup-restore-rehearsal');
+  const exit = (code, options) => () => run(process.execPath, ['-e', `process.exit(${code})`], options);
+
+  test('accepts only the listed exit codes (2 = the data-cleaning report found old rows)', () => {
+    expect(exit(2, { okStatuses: [0, 2] })).not.toThrow();
+    expect(exit(1, { okStatuses: [0, 2] })).toThrow('failed (exit 1)');
+    expect(exit(2)).toThrow('failed (exit 2)');
+  });
+});

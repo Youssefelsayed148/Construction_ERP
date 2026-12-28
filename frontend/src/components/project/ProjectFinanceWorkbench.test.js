@@ -69,6 +69,35 @@ describe('ProjectFinanceWorkbench', () => {
     });
   });
 
+  test('requests a retention release against a named certificate and lets an approver approve it', async () => {
+    window.localStorage.setItem('user', JSON.stringify({ id: 6, role: 'finance_manager', policy_permissions: [{ module: 'finance-ledger', action: 'approve' }] }));
+    global.fetch = jest.fn(async (url, options = {}) => {
+      const rows = String(url).includes('/retention/releases?') && (options.method || 'GET') === 'GET'
+        ? [{ id: 9, party_type: 'client', amount: 10, direction: 'release_requested' }, { id: 8, party_type: 'client', amount: 5, direction: 'released' }] : [];
+      return { ok: true, json: async () => ({ success: true, data: rows }) };
+    });
+    await act(async () => { root.render(<ProjectFinanceWorkbench projectId="42" invoices={[{ id: 3, invoice_number: 'INV-3', retention_amount: '10.00' }, { id: 4, invoice_number: 'INV-4', retention_amount: '0' }]} />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => { [...container.querySelectorAll('[role="tab"]')].find((b) => b.textContent.includes('tabs.retention')).click(); });
+    const form = [...container.querySelectorAll('form')].find((f) => f.textContent.includes('finance.workbench.newRetentionRelease'));
+    expect(form.textContent).toContain('INV-3');
+    expect(form.textContent).not.toContain('INV-4');
+    const set = (element, proto, value) => {
+      Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(element, value);
+      element.dispatchEvent(new Event(proto === window.HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+    };
+    Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => '7d2f9c0e-6a43-4a0f-9b63-0d2b7a1c5e11' } });
+    await act(async () => { set(form.querySelectorAll('select')[1], window.HTMLSelectElement, '3'); });
+    await act(async () => { set(form.querySelector('input'), window.HTMLInputElement, '10'); });
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const created = global.fetch.mock.calls.find(([url, options]) => String(url).endsWith('/retention/releases') && options.method === 'POST');
+    expect(JSON.parse(created[1].body)).toMatchObject({ project_id: 42, party_type: 'client', amount: 10, invoice_id: 3 });
+    const approve = [...container.querySelectorAll('button')].filter((b) => b.textContent === 'finance.workbench.approve');
+    expect(approve).toHaveLength(1); // only the request awaiting approval
+    await act(async () => { approve[0].click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(global.fetch.mock.calls.some(([url, options]) => String(url).endsWith('/retention/releases/9/approve') && options.method === 'POST')).toBe(true);
+  });
+
   test('shows the commitments tab, contract table and adjust form for see_internal_cost + approve roles', async () => {
     window.localStorage.setItem('user', JSON.stringify(COMMERCIAL_USER));
     global.fetch = jest.fn(async (url, options = {}) => {
@@ -141,5 +170,16 @@ describe('ProjectFinanceWorkbench', () => {
     const adjustCall = global.fetch.mock.calls.find(([url, options]) => String(url).includes('/commitments/2/adjust') && options.method === 'POST');
     expect(adjustCall).toBeTruthy();
     expect(JSON.parse(adjustCall[1].body)).toEqual({ cancelled_amount: 150.5, reason: 'Scope reduction requested by the owner' });
+  });
+
+  test('a create button stays disabled while its request is running', async () => {
+    await act(async () => { root.render(<ProjectFinanceWorkbench projectId="42" invoices={[]} />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const tab = [...container.querySelectorAll('[role="tab"]')].find((button) => button.textContent.includes('finance.workbench.tabs.batches'));
+    await act(async () => { tab.click(); });
+    global.fetch.mockImplementation(() => new Promise(() => {}));
+    const form = [...container.querySelectorAll('form')].find((node) => node.textContent.includes('finance.workbench.newBatch'));
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect([...form.querySelectorAll('button')].find((button) => button.textContent.includes('finance.workbench.create')).disabled).toBe(true);
   });
 });

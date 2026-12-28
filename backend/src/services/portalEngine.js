@@ -18,7 +18,7 @@
 
 'use strict';
 
-const { canExternalViewDocument } = require('./documentVisibility');
+const { canExternalViewDocument, hasApprovedRevision } = require('./documentVisibility');
 
 const { nextNumber } = require('./numbering');
 
@@ -164,7 +164,7 @@ async function subcontractorDashboard(q, userId, { now = new Date() } = {}) {
 
   // Latest approved drawings.
   const drawings = (await safeAll(q, 'SELECT * FROM project_documents', []))
-    .filter((d) => projectIds.includes(toNum(d.project_id)) && d.status === 'approved'
+    .filter((d) => projectIds.includes(toNum(d.project_id)) && hasApprovedRevision(d)
       && canExternalViewDocument(d, 'subcontractor'));
   dashboard.latest_drawings = { items: drawings.slice(0, 5).map((d) => ({ id: toNum(d.id), title: d.title || d.file_name, file_url: d.file_url })), count: drawings.length, empty_label: 'No approved drawings yet' };
 
@@ -317,6 +317,22 @@ function supplierAssigned(scope, supplierId, projectId) {
   return scope.assignments.some((a) => a.supplier_id === toNum(supplierId) && a.project_id === toNum(projectId));
 }
 
+// A supplier sees an order once it has been issued to them: drafts, orders still in approval and internally rejected
+// ones are not theirs yet. approved / confirmed are the live states of orders from the older approval path.
+const SUPPLIER_VISIBLE_PO_STATUSES = new Set([
+  'issued', 'acknowledged', 'partially_fully_delivered', 'partially_delivered', 'fully_delivered', 'closed', 'approved', 'confirmed',
+]);
+
+// A cancelled order stays visible only if it had been issued: acknowledged, or past its last approval step.
+async function issuedToSupplier(q, orders) {
+  const cancelled = orders.filter((p) => p.status === 'cancelled' && p.acknowledged_at == null && p.workflow_instance_id != null);
+  const issued = new Set(!cancelled.length ? [] : (await safeAll(q,
+    "SELECT instance_id FROM workflow_step_instances WHERE step_key = 'financial_authority' AND status = 'done' AND instance_id = ANY($1::int[])",
+    [cancelled.map((p) => toNum(p.workflow_instance_id))])).map((r) => toNum(r.instance_id)));
+  return orders.filter((p) => SUPPLIER_VISIBLE_PO_STATUSES.has(p.status)
+    || (p.status === 'cancelled' && (p.acknowledged_at != null || issued.has(toNum(p.workflow_instance_id)))));
+}
+
 async function supplierDashboard(q, userId, { now = new Date() } = {}) {
   const scope = await supplierScope(q, userId, { now });
   if (scope.supplierIds.length === 0) {
@@ -349,8 +365,8 @@ async function supplierDashboard(q, userId, { now = new Date() } = {}) {
   };
 
   // Awarded POs.
-  const pos = (await safeAll(q, 'SELECT * FROM purchase_orders', []))
-    .filter((p) => supplierAssigned(scope, p.supplier_id, p.project_id));
+  const pos = await issuedToSupplier(q, (await safeAll(q, 'SELECT * FROM purchase_orders', []))
+    .filter((p) => supplierAssigned(scope, p.supplier_id, p.project_id)));
   dashboard.awarded_pos = {
     items: pos.map((p) => ({ id: toNum(p.id), order_number: p.order_number, total_amount: toNum(p.total_amount), status: p.status })),
     count: pos.length,
@@ -424,7 +440,7 @@ async function supplierPurchaseOrder(q, userId, purchaseOrderId) {
   const scope = await supplierScope(q, userId);
   const po = (await safeAll(q, 'SELECT * FROM purchase_orders WHERE id = $1', [purchaseOrderId]))[0];
   if (!po || !supplierAssigned(scope, po.supplier_id, po.project_id)) return null;
-  return po;
+  return (await issuedToSupplier(q, [po]))[0] || null;
 }
 
 async function supplierRfq(q, userId, rfqId) {

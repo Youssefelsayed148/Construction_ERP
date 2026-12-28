@@ -22,6 +22,7 @@
 'use strict';
 
 const { query } = require('../config/database');
+const { PORTAL_FAMILY_BY_ROLE } = require('./portalFamily');
 
 // Legacy role lists preserved for the fallback path (see middleware/auth.js).
 const INTERNAL_ROLES = new Set([
@@ -39,7 +40,7 @@ const INTERNAL_ROLES = new Set([
   'site_supervisor',
 ]);
 
-const EXTERNAL_ROLES = new Set(['consultant', 'client', 'subcontractor', 'supplier']);
+const EXTERNAL_ROLES = new Set(Object.keys(PORTAL_FAMILY_BY_ROLE));
 
 const METHOD_ACTIONS = {
   GET: 'view',
@@ -174,7 +175,8 @@ const MODULE_OVERRIDES = Object.freeze({
     [/^\/:projectId\/(?:site-reports|instructions|site-visits|workspace|photos|sticky-notes)(?:\/|$)/, 'site'],
   ],
   procurement: [
-    [/^\/deliveries(?:\/|$)/, 'inventory'],
+    // Listing what is due and recording a receipt are procurement:receive; the inspection steps stay inventory.
+    [/^\/deliveries\/:/, 'inventory'],
     [/^\/mir\//, 'inventory'],
     [/^\/grn\//, 'inventory'],
     [/^\/documents\/grn\//, 'inventory'],
@@ -192,6 +194,12 @@ const MODULE_OVERRIDES = Object.freeze({
   team: [
     [/.*/, 'team'],
   ],
+  // G2.2: the workflow-template admin editor is approval configuration; it is
+  // judged under the approvals policy module (owner/admin only, additionally
+  // restricted by role in the router itself).
+  'workflow-templates': [
+    [/.*/, 'approvals'],
+  ],
 });
 
 // [mount module, METHOD, route path pattern, action | (req) => action]
@@ -200,8 +208,15 @@ const ACTION_OVERRIDES = Object.freeze([
     const decision = req.body && (req.body.decision || req.body.result);
     return decision === 'reject' || decision === 'rejected' ? 'reject' : 'approve';
   }],
+  // The RFI and submittal chains have internal steps too; consultantEngine decides which role takes which step.
+  ['consultant', 'POST', /^\/(?:rfis\/:id\/(?:response|close)|submittals\/:id\/response)$/, 'respond'],
+  ['consultant', 'GET', /^\/(?:rfis\/:id\/responses|submittals\/:id\/revisions)$/, 'respond'],
+  ['consultant', 'POST', /^\/observations\/:id\/comments$/, (req) => (req.user && req.user.role === 'consultant_reviewer' ? 'submit' : 'create')],
   ['client-portal', 'POST', /^\/variations\/:id\/response$/, (req) => req.body?.decision === 'reject' ? 'reject' : 'approve'],
   ['client-portal', 'POST', /^\/documents\/:id\/acknowledgement$/, 'approve'],
+  // A user's own notification feed: marking read / retrying a delivery is an edit of their own record, not a
+  // 'create' (no canonical role holds notifications.create, so POST's default would 403 every one of them).
+  ['notifications', 'POST', /^\/(?:deliveries\/)?:id\/(?:read|retry)$/, 'edit'],
   ['approvals', 'PUT', /^\/:id\/approve$/, 'approve'],
   // Phase 3.5: progress columns are derived; setting one by hand is a distinct permission, not 'edit'.
   ['projects', 'PUT', /^\/:id$/, (req) => (req.body && req.body.completion_percentage != null ? 'override_progress' : 'edit')],
@@ -212,7 +227,9 @@ const ACTION_OVERRIDES = Object.freeze([
   ['suppliers', 'POST', /^\/:id\/restore$/, 'delete'],
   ['approvals', 'PUT', /^\/:id\/reject$/, 'reject'],
   ['commercial', 'POST', /^\/variations\/:id\/start$/, 'submit'],
-  ['commercial', 'POST', /^\/variations\/:id\/decide$/, 'approve'],
+  // decide_step: the workflow engine decides who may act at the current step (role, project, own request, amount). The
+  // permission only lets the chain's participants reach it, without giving them the wider 'approve' of the module.
+  ['commercial', 'POST', /^\/variations\/:id\/decide$/, 'decide_step'],
   // Phase 5.5: budget, forecast and commitment figures are INTERNAL cost (decision 8: the Quantity Surveyor does not
   // hold see_internal_cost); the lifecycle verbs are their own actions.
   ['commercial', 'GET', /^\/(?:project\/:projectId\/(?:budget-versions|forecast-versions|commitments)|budget-versions\/:id|forecast-versions\/:id|commitments\/:id)$/, 'see_internal_cost'],
@@ -227,7 +244,7 @@ const ACTION_OVERRIDES = Object.freeze([
   ['commercial', 'POST', /^\/payment-applications\/:id\/reject$/, 'reject'],
   ['commercial', 'POST', /^\/payment-applications\/:id\/withdraw$/, 'void'],
   ['commercial', 'POST', /^\/payment-certificates\/:id\/start$/, 'submit'],
-  ['commercial', 'POST', /^\/payment-certificates\/:id\/decide$/, 'approve'],
+  ['commercial', 'POST', /^\/payment-certificates\/:id\/decide$/, 'decide_step'],
   ['finance-ledger', 'POST', /^\/credit-notes\/:id\/issue$/, 'issue_financial_document'],
   ['finance-ledger', 'POST', /^\/credit-notes\/:id\/void$/, 'void'],
   ['finance-ledger', 'POST', /^\/payment-batches\/:id\/submit$/, 'submit'],
@@ -235,25 +252,28 @@ const ACTION_OVERRIDES = Object.freeze([
   ['finance-ledger', 'POST', /^\/payment-batches\/:id\/release$/, 'record_payment'],
   ['finance-ledger', 'POST', /^\/payment-batches\/:id\/cancel$/, 'void'],
   ['finance-ledger', 'POST', /^\/retention\/releases$/, 'record_payment'],
+  ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/approve$/, 'approve'],
   ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/void$/, 'void'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/start$/, 'submit'],
-  ['procurement', 'POST', /^\/invoices\/:id\/workflow\/decide$/, 'approve'],
+  ['procurement', 'POST', /^\/invoices\/:id\/workflow\/decide$/, 'decide_step'],
   ['docs', 'POST', /^\/documents\/:id\/submit$/, 'submit'],
   ['docs', 'POST', /^\/documents\/:id\/:action/, (req) => (req.params && req.params.action === 'reject' ? 'reject' : 'approve')],
   ['finance-ledger', 'POST', /^\/invoices\/:id\/transition$/, 'issue_financial_document'],
   ['finance-ledger', 'POST', /^\/payments\/:id\/allocate$/, 'record_payment'],
   ['handover', 'POST', /^\/process\/:id\/transition$/, 'approve'],
   ['handover', 'POST', /^\/package\/items\/:id\/verify$/, 'approve'],
+  ['procurement', 'GET', /^\/deliveries\/receiving$/, 'receive'],
+  ['procurement', 'POST', /^\/deliveries$/, 'receive'],
   ['procurement', 'POST', /^\/pr\/:id\/submit$/, 'submit'],
-  ['procurement', 'POST', /^\/pr\/:id\/decide$/, 'approve'],
+  ['procurement', 'POST', /^\/pr\/:id\/decide$/, 'decide_step'],
   ['procurement', 'POST', /^\/rfq\/:id\/award$/, 'approve'],
   ['procurement', 'POST', /^\/po\/:id\/issue$/, 'issue_financial_document'],
-  ['procurement', 'POST', /^\/po\/:id\/decide$/, 'approve'],
+  ['procurement', 'POST', /^\/po\/:id\/decide$/, 'decide_step'],
   ['procurement', 'POST', /^\/mir\/:id\/decide$/, 'approve'],
   // Phase 5.4: the award recommendation is submitted, approved and withdrawn like any other document; cancelling
   // a requisition or an order is the cancel/void action; spend and vendor performance are supplier commercial data.
   ['procurement', 'POST', /^\/award-recommendations\/:id\/submit$/, 'submit'],
-  ['procurement', 'POST', /^\/award-recommendations\/:id\/decide$/, 'approve'],
+  ['procurement', 'POST', /^\/award-recommendations\/:id\/decide$/, 'decide_step'],
   ['procurement', 'POST', /^\/award-recommendations\/:id\/withdraw$/, 'void'],
   ['procurement', 'POST', /^\/(?:pr|po)\/:id\/cancel$/, 'void'],
   ['procurement', 'GET', /^\/analytics\//, 'see_supplier_value'],
@@ -270,7 +290,11 @@ const ACTION_OVERRIDES = Object.freeze([
   ['qhse', 'POST', /^\/wirs\/:id\/submit$/, 'submit'],
   ['subcontractors', 'PUT', /^\/certificates\/:id$/, 'approve'],
   ['work-orders', 'PUT', /^\/:woId\/completions\/:compId\/verify$/, 'approve'],
+  ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
   ['reports', 'GET', /^\/export\//, 'export'],
+  ['reports', 'GET', /^\/scheduled\/:id\/latest$/, 'view'],
+  // Reviewing (approving / rejecting) a measurement is not the same permission as recording one.
+  ['quantities', 'POST', /^\/measurements\/:id\/review$/, 'approve'],
 ]);
 
 function routePathOf(req) {
@@ -316,6 +340,7 @@ const RECORD_SCOPE_RULES = Object.freeze({
     [/^\/forecast-versions\/:id(?:\/|$)/, 'forecast_versions'],
     [/^\/commitments\/:id(?:\/|$)/, 'commitments'],
     [/^\/contracts\/:contractId\/parties(?:\/|$)/, 'client_contracts', 'contractId'],
+    [/^\/contracts\/:id(?:\/|$)/, 'client_contracts'],
     [/^\/subcontracts\/:contractId\/parties(?:\/|$)/, 'sub_contracts', 'contractId'],
     [/^\/parties\/:id(?:\/|$)/, 'SELECT COALESCE(cc.project_id, sc.project_id) AS project_id FROM contract_parties p LEFT JOIN client_contracts cc ON cc.id = p.client_contract_id LEFT JOIN sub_contracts sc ON sc.id = p.sub_contract_id WHERE p.id = $1'],
   ],
@@ -382,6 +407,7 @@ const RECORD_SCOPE_RULES = Object.freeze({
     [/^\/near-misses\/:id(?:\/|$)/, 'near_misses'],
   ],
   legal: [[/^\/:id(?:\/|$)/, 'legal_documents']],
+  reports: [[/^\/scheduled\/:id\/latest$/, 'scheduled_reports']],
   maintenance: [[/^\/:id(?:\/|$)/, 'maintenance_reminders']],
   warehouses: [
     [/^\/:id(?:\/|$)/, 'warehouses'],
@@ -631,10 +657,10 @@ async function evaluateRequest(req, opts = {}) {
 // amount-carrying approval record named in DELEGATION_AMOUNTS.
 const DELEGATION_AMOUNTS = Object.freeze({
   expenses: 'SELECT amount FROM expenses',
-  payroll: 'SELECT total_net_salary FROM payroll_periods',
-  project_budgets: 'SELECT budget_amount FROM project_budgets',
-  sub_contracts: 'SELECT contract_value FROM sub_contracts',
-  purchase_orders: 'SELECT total_amount FROM purchase_orders',
+  payroll: 'SELECT total_net_salary AS amount FROM payroll_periods',
+  project_budgets: 'SELECT budget_amount AS amount FROM project_budgets',
+  sub_contracts: 'SELECT contract_value AS amount FROM sub_contracts',
+  purchase_orders: 'SELECT total_amount AS amount FROM purchase_orders',
 });
 
 async function evaluateViaDelegation(req, module, action, opts = {}) {

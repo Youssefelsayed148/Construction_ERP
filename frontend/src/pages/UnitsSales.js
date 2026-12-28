@@ -5,7 +5,8 @@ import { useLocale } from '../hooks/useLocale';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
 import { ArrowLeft, Plus, Building2, LayoutGrid, Trash2 } from 'lucide-react';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, localizedName } from '../utils/formatters';
+import { errorMessage } from '../utils/errorMessage';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -169,6 +170,7 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [contractTarget, setContractTarget] = useState(null);
+  const [reserveTarget, setReserveTarget] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -187,6 +189,11 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
       setContractTarget(unit);
       return;
     }
+    // A reservation needs a client; a unit that already has one (released from contracted) keeps it.
+    if (status === 'reserved' && !unit.client_id) {
+      setReserveTarget(unit);
+      return;
+    }
     if (status === 'delivered') {
       extra.handover_date = new Date().toISOString().slice(0, 10);
     }
@@ -203,6 +210,14 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
       method: 'POST', body: JSON.stringify({ status: 'contracted', sold_amount: Number(amount) }),
     });
     setContractTarget(null);
+    await load(); onChanged();
+  };
+
+  const reserveUnit = async (clientId) => {
+    await fetchApi(`${API_URL}/sales/units/${reserveTarget.id}/status`, {
+      method: 'POST', body: JSON.stringify({ status: 'reserved', client_id: clientId }),
+    });
+    setReserveTarget(null);
     await load(); onChanged();
   };
 
@@ -288,7 +303,61 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
           ))}
         </div>
       )}
+      {reserveTarget && <ReserveUnitModal unit={reserveTarget} locale={locale} t={t} onSubmit={reserveUnit} onClose={() => setReserveTarget(null)} />}
       <TextEntryDialog open={Boolean(contractTarget)} title={t('common.dialogs.contractUnitTitle')} label={t('common.dialogs.soldAmountLabel')} type="number" min="0" step="any" initialValue={String(contractTarget?.price ?? '')} validate={(value) => Number.isFinite(Number(value)) && Number(value) >= 0 ? '' : t('common.validation.invalid')} onSubmit={submitContractAmount} onCancel={() => setContractTarget(null)} />
+    </div>
+  );
+}
+
+function ReserveUnitModal({ unit, locale, t, onSubmit, onClose }) {
+  const [clients, setClients] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [clientId, setClientId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    fetchApi(`${API_URL}/clients?is_active=true&limit=200`)
+      .then(res => { if (res.success) setClients(res.data || []); })
+      .catch((e) => setError(e))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!clientId) { setError(t('common.validation.required')); return; }
+    setSaving(true); setError('');
+    try { await onSubmit(Number(clientId)); }
+    catch (submitError) { setError(submitError); setSaving(false); }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+        <form onSubmit={handleSubmit}>
+          <div className="modal-header">
+            <h3 className="modal-title">{t('projects.system.reserveUnit', { code: unit.code })}</h3>
+            <button type="button" className="modal-close" onClick={onClose}>&times;</button>
+          </div>
+          <div className="modal-body">
+            <div className="form-group">
+              <label className="form-label">{t('projects.system.client')} *</label>
+              {loading ? <span className="spinner" /> : (
+                <select className="form-select" value={clientId} onChange={e => { setClientId(e.target.value); setError(''); }}>
+                  <option value="">{t('projects.system.selectClient')}</option>
+                  {clients.map(c => <option key={c.id} value={c.id}>{c.code} — {localizedName(c, locale)}</option>)}
+                </select>
+              )}
+              {!loading && !error && clients.length === 0 && <p style={{ color: 'var(--color-text-secondary)' }}>{t('projects.system.noClients')}</p>}
+            </div>
+            {error && <div className="alert alert-danger">{errorMessage(error, t)}</div>}
+          </div>
+          <div className="modal-footer">
+            <button type="button" className="btn" onClick={onClose} disabled={saving}>{t('common.cancel')}</button>
+            <button type="submit" className="btn btn-primary" disabled={saving || loading}>{saving ? <span className="spinner" /> : t('common.save')}</button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

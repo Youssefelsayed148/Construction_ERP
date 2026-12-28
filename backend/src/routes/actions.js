@@ -6,11 +6,11 @@ const actionService = require('../services/actionService');
 const Joi = require('joi');
 const { auditedTransaction } = require('../utils/auditedTransaction');
 const { auditedMutation, auditedChange } = require('../utils/auditedMutation');
-const { typedFail } = require('../utils/typedRoute');
-const { EXTERNAL_ROLES } = require('../services/policy');
+const { typedFail, routeFail } = require('../utils/typedRoute');
+const { isExternalPortalRole } = require('../services/portalFamily');
 
 router.get('/:id/comments', authenticate, authorize(), async (req, res) => {
-  if (EXTERNAL_ROLES.has(req.user.role)) return res.status(403).json({ success: false, error_code: 'action_comments_internal_only' });
+  if (isExternalPortalRole(req.user.role)) return res.status(403).json({ success: false, error_code: 'action_comments_internal_only' });
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 200);
   try {
     const result = await auditedTransaction(async (q) => {
@@ -27,7 +27,7 @@ router.get('/:id/comments', authenticate, authorize(), async (req, res) => {
 });
 
 router.post('/:id/comments', authenticate, authorize(), async (req, res) => {
-  if (EXTERNAL_ROLES.has(req.user.role)) return res.status(403).json({ success: false, error_code: 'action_comments_internal_only' });
+  if (isExternalPortalRole(req.user.role)) return res.status(403).json({ success: false, error_code: 'action_comments_internal_only' });
   const { error, value } = Joi.object({ body: Joi.string().trim().min(1).max(5000).required() }).unknown(false).validate(req.body);
   if (error) return res.status(400).json({ success: false, error_code: 'invalid_action_comment' });
   try {
@@ -52,7 +52,7 @@ router.get('/my', authenticate, authorize(), async (req, res) => {
     res.json({ success: true, buckets, total });
   } catch (e) {
     console.error('Error listing my actions:', e);
-    res.status(500).json({ success: false, error: e.message });
+    routeFail(res, e, 'actions.GET /my', req);
   }
 });
 
@@ -81,7 +81,7 @@ router.post('/', authenticate, authorize(), async (req, res) => {
     });
     res.status(201).json({ success: true, data: item });
   } catch (e) {
-    res.status(e.message && e.message.includes('requires') ? 400 : 500).json({ success: false, error: e.message });
+    routeFail(res, e, 'actions.POST /', req);
   }
 });
 
@@ -96,7 +96,7 @@ router.post('/:id/acknowledge', authenticate, authorize(), async (req, res) => {
     if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error });
     res.json({ success: true });
   } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
+    routeFail(res, e, 'actions.POST /:id/acknowledge', req);
   }
 });
 
@@ -108,10 +108,10 @@ router.post('/:id/complete', authenticate, authorize(), async (req, res) => {
       table: 'action_items', id: itemId, run: (q) => actionService.complete(itemId, req.user.id, { query: q }),
       describe: (row) => `Completed action item #${itemId}`,
     });
-    if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error });
+    if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error, ...(r.error_code ? { error_code: r.error_code, error_params: r.error_params } : {}) });
     res.json({ success: true, data: r.item });
   } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
+    routeFail(res, e, 'actions.POST /:id/complete', req);
   }
 });
 
@@ -128,7 +128,7 @@ router.post('/:id/delegate', authenticate, authorize(), async (req, res) => {
     if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error });
     res.json({ success: true });
   } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
+    routeFail(res, e, 'actions.POST /:id/delegate', req);
   }
 });
 

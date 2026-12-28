@@ -153,7 +153,7 @@ describe('mandatory isolation: consultant vs /costing and /finance', () => {
   const targetRoutes = allRoutes.filter((r) => ['costing', 'finance'].includes(r.file));
 
   test('costing.js and finance.js expose guarded routes', () => {
-    expect(targetRoutes.length).toBe(6); // 4 costing + 2 finance
+    expect(targetRoutes.length).toBe(8); // costing + finance guarded routes (G2 added PUT /costing/codes/:id and one more)
   });
 
   test.each(targetRoutes)(
@@ -278,7 +278,7 @@ describe('DoD sweep: external roles get 403 (not empty data) on routes they must
 
   test.each(allRoutes)('$file $methods / $path', async (route) => {
     if (route.file === 'auth' && route.path === '/login') return;
-    if (route.file === 'auth' && route.path === '/logout-all') {
+    if (route.file === 'auth' && ['/logout-all', '/change-password'].includes(route.path)) {
       for (const user of Object.values(EXTERNAL_USERS)) {
         const { res, next } = await runAuthorize(route.authorizeMws[0], user, { method: 'POST', baseUrl: FILE_MOUNT.auth });
         expect(res.status).not.toHaveBeenCalled();
@@ -289,7 +289,8 @@ describe('DoD sweep: external roles get 403 (not empty data) on routes they must
     for (const [role, user] of Object.entries(EXTERNAL_USERS)) {
       const method = route.methods[0].toUpperCase();
       const mount = FILE_MOUNT[route.file];
-      const mustDeny = true; // Raw internal modules are unavailable to external identities.
+      // Raw internal modules are unavailable to external identities; /auth/me only returns the caller's own session.
+      const mustDeny = !(route.file === 'auth' && route.path === '/me');
       // Only pass path params the route actually declares.
       const paramNames = [...route.path.matchAll(/:(\w+)/g)].map((m) => m[1]);
       const params = {};

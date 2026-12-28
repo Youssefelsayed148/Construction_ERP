@@ -13,6 +13,7 @@
 const { query: defaultQuery } = require('../config/database');
 const { nextNumber, bumpCounter } = require('./numbering');
 const { fireEvent } = require('../utils/activity');
+const { svcError } = require('../utils/serviceErrors');
 
 const CONTROLLED_DOC_TYPES = ['drawing', 'specification', 'contract', 'report', 'method_statement', 'as_built', 'o_m'];
 const DISCIPLINE_CODES = {
@@ -99,13 +100,13 @@ async function nextDocNumber(q, { project_id, discipline, doc_type, rev_code = '
 // code and stamps the register metadata.
 async function registerDocument(q, { documentId, revisionCode = 'R0' }) {
   const doc = (await q('SELECT * FROM project_documents WHERE id = $1', [num(documentId) || documentId])).rows[0];
-  if (!doc) throw new Error('Document not found');
+  if (!doc) throw svcError(404, 'record_not_found', 'Document not found');
   if (doc.doc_number) {
     const dupe = (await q(
       'SELECT id FROM project_documents WHERE project_id = $1 AND doc_number = $2 AND id != $3',
       [doc.project_id, doc.doc_number, doc.id]
     )).rows[0];
-    if (dupe) throw new Error(`Document number ${doc.doc_number} is already used by document #${dupe.id}`);
+    if (dupe) throw svcError(409, 'invalid_state', `Document number ${doc.doc_number} is already used by document #${dupe.id}`);
     return doc;
   }
   const docNumber = await nextDocNumber(q, {
@@ -120,35 +121,73 @@ async function registerDocument(q, { documentId, revisionCode = 'R0' }) {
   return fresh;
 }
 
-// Upload a new revision: the previous current version becomes superseded
-// (immutable — never edited), the document resets to draft pending
-// re-approval, and the revision code bumps. Exactly one current revision.
+// The revision an upload must keep in force: the one already kept, else the approved file being served. An archived or
+// never-approved document keeps none.
+async function approvedVersionOf(q, doc) {
+  if (doc.status === 'archived') return null;
+  if (doc.approved_version_id != null) return num(doc.approved_version_id);
+  if (!['approved', 'awaiting_acknowledgement', 'acknowledged'].includes(doc.status)) return null;
+  const versions = (await q('SELECT * FROM document_versions WHERE document_id = $1 ORDER BY version_no DESC', [doc.id])).rows;
+  const served = versions.find((v) => v.file_url === doc.file_url) || versions[0];
+  if (served) return num(served.id);
+  // Documents entered without a version history: record the approved file before it is replaced.
+  return num((await q(
+    `INSERT INTO document_versions (document_id, version_no, file_url, file_type, file_size_bytes, change_description, uploaded_by, revision_code, is_current, status)
+     VALUES ($1,$2,$3,$4,$5,'Initial version',$6,$7,false,'current') RETURNING id`,
+    [doc.id, Number(doc.version) || 1, doc.file_url, doc.file_type, doc.file_size_bytes, doc.uploaded_by, doc.revision_code]
+  )).rows[0].id);
+}
+
+// Upload a new revision: the document resets to draft pending re-approval and
+// the revision code bumps. Exactly one current revision. The previous one is
+// superseded at once — unless it is the approved revision, which stays in
+// force (approved_version_id) until publishCurrentRevision.
 async function supersedeForNewRevision(q, documentId, newRevisionCode) {
   const doc = (await q('SELECT * FROM project_documents WHERE id = $1', [documentId])).rows[0];
-  if (!doc) throw new Error('Document not found');
+  if (!doc) throw svcError(404, 'record_not_found', 'Document not found');
   const prevVersions = (await q(
     'SELECT id FROM document_versions WHERE document_id = $1 AND is_current = $2',
     [documentId, true]
   )).rows;
+  const approvedVersionId = await approvedVersionOf(q, doc);
   for (const v of prevVersions) {
+    if (num(v.id) === approvedVersionId) {
+      await q('UPDATE document_versions SET is_current = $2 WHERE id = $1', [v.id, false]);
+      continue;
+    }
     await q(
       `UPDATE document_versions SET is_current = $3, status = 'superseded', superseded_at = $1 WHERE id = $2`,
       [new Date(), v.id, false]
     );
   }
   await q(
-    `UPDATE project_documents SET is_current = $4, doc_status = 'draft', revision_code = $1, updated_at = $2 WHERE id = $3`,
-    [newRevisionCode, new Date(), documentId, true]
+    `UPDATE project_documents SET is_current = $4, status = 'draft', doc_status = 'draft', approved_version_id = $5, revision_code = $1, updated_at = $2 WHERE id = $3`,
+    [newRevisionCode, new Date(), documentId, true, approvedVersionId]
   );
   return (await q('SELECT * FROM project_documents WHERE id = $1', [documentId])).rows[0];
+}
+
+// Approval publishes the current revision: its file becomes the document's file and the revision that was in force is superseded.
+async function publishCurrentRevision(q, documentId) {
+  const current = (await q('SELECT * FROM document_versions WHERE document_id = $1 AND is_current = true', [documentId])).rows[0];
+  if (!current) return;
+  await q(
+    `UPDATE document_versions SET status = 'superseded', superseded_at = $3, superseded_by_version_id = $2
+     WHERE document_id = $1 AND id <> $2 AND status IS DISTINCT FROM 'superseded'`,
+    [documentId, current.id, new Date()]
+  );
+  await q(
+    'UPDATE project_documents SET file_url = $2, file_type = $3, file_size_bytes = $4, approved_version_id = NULL WHERE id = $1',
+    [documentId, current.file_url, current.file_type, current.file_size_bytes]
+  );
 }
 
 // Explicit supersede — points the old document at the new revision.
 async function supersedeDocument(q, oldDocumentId, newDocumentId, user) {
   const oldDoc = (await q('SELECT * FROM project_documents WHERE id = $1', [oldDocumentId])).rows[0];
-  if (!oldDoc) throw new Error('Document not found');
+  if (!oldDoc) throw svcError(404, 'record_not_found', 'Document not found');
   const newDoc = (await q('SELECT * FROM project_documents WHERE id = $1', [newDocumentId])).rows[0];
-  if (!newDoc) throw new Error('Replacement document not found');
+  if (!newDoc) throw svcError(404, 'record_not_found', 'Replacement document not found');
   await q(
     `UPDATE project_documents SET is_current = $4, doc_status = 'superseded', superseded_by_doc_id = $1, updated_at = $2 WHERE id = $3`,
     [newDoc.id, new Date(), oldDocumentId, false]
@@ -200,9 +239,9 @@ const TRANSMITTAL_TRANSITIONS = {
 
 async function transitionTransmittal(q, transmittalId, toState, user, { ackNote = null } = {}) {
   const t = (await q('SELECT * FROM transmittals WHERE id = $1', [transmittalId])).rows[0];
-  if (!t) throw new Error('Transmittal not found');
+  if (!t) throw svcError(404, 'record_not_found', 'Transmittal not found');
   if (!TRANSMITTAL_TRANSITIONS[t.status] || !TRANSMITTAL_TRANSITIONS[t.status].includes(toState)) {
-    throw new Error(`Cannot transition transmittal from '${t.status}' to '${toState}'`);
+    throw svcError(409, 'invalid_state', `Cannot transition transmittal from '${t.status}' to '${toState}'`);
   }
   if (toState === 'acknowledged') {
     await q(
@@ -262,9 +301,9 @@ const CORR_TRANSITIONS = {
 
 async function transitionCorrespondence(q, corrId, toState, user, { note = null } = {}) {
   const c = (await q('SELECT * FROM correspondence WHERE id = $1', [corrId])).rows[0];
-  if (!c) throw new Error('Correspondence not found');
+  if (!c) throw svcError(404, 'record_not_found', 'Correspondence not found');
   if (!CORR_TRANSITIONS[c.status] || !CORR_TRANSITIONS[c.status].includes(toState)) {
-    throw new Error(`Cannot transition correspondence from '${c.status}' to '${toState}'`);
+    throw svcError(409, 'invalid_state', `Cannot transition correspondence from '${c.status}' to '${toState}'`);
   }
   const now = new Date();
   if (toState === 'responded') {
@@ -287,8 +326,8 @@ async function transitionCorrespondence(q, corrId, toState, user, { note = null 
 // with an immutable history row (revision-safe).
 async function amendCorrespondence(q, corrId, user, { body = null, subject = null, note = null } = {}) {
   const c = (await q('SELECT * FROM correspondence WHERE id = $1', [corrId])).rows[0];
-  if (!c) throw new Error('Correspondence not found');
-  if (c.status === 'closed') throw new Error('Closed correspondence is read-only');
+  if (!c) throw svcError(404, 'record_not_found', 'Correspondence not found');
+  if (c.status === 'closed') throw svcError(409, 'invalid_state', 'Closed correspondence is read-only');
   const toRevision = num(c.revision) + 1;
   // Read-modify-write keeps the expression portable across PostgreSQL and the
   // test MockDb (COALESCE-with-param UPDATE expressions are not portable).
@@ -316,6 +355,7 @@ module.exports = {
   nextCorrNumber,
   registerDocument,
   supersedeForNewRevision,
+  publishCurrentRevision,
   supersedeDocument,
   createTransmittal,
   transitionTransmittal,

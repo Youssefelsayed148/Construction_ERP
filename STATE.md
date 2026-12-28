@@ -1,3 +1,482 @@
+# 2026-12-28 - Hardening: roles, approvals, notifications, tabs, finance, stock, launch (Claude Code) - CODE COMPLETE, NOT DEPLOYED
+
+Branch `closeout/batch-a-to-6`, merged with the 9 commits made on the server (69dccde, live today). Local backups: `backup/pre-hardening-2026-12-28`, `backup/pre-server-merge-2026-12-28`.
+Owner approved phases 0-8 on 2026-12-28. Role table and approval chains: `docs/ROLES_AND_APPROVALS.md`. Launch steps: `docs/LAUNCH_CHECKLIST.md`.
+
+## Done
+- [x] Phase 1: permit bypass, old drawing files, self-granted owner role, outside parties confined to their portals, two people for a retention payout, API token limits.
+- [x] Phase 2: one shared role list, project limits on every action, limits on who may grant roles.
+- [x] Phase 3: approved chains, no self-approval, working delegation, written reason when the owner, admin, CEO or COO steps in. The amount-limit mechanism exists; no limits are set.
+- [x] Phase 4: next approver and requester are told once; alerts limited to project members; stuck alerts retried.
+- [x] Phase 5: missing tabs, direct links blocked, access refreshed without a new login; Operations shows only the tabs a role can open.
+- [x] Phase 6: broken screens repaired; decisions are taken in My Actions.
+- [x] Phase 7: invoice status, payment matching, supplier invoice checks, payroll order (draft, approved, paid, posted), stock controls, price-free Deliveries screen.
+- [x] Phase 8 (code and rehearsal): preflight, first owner, temporary passwords, backup and restore, rehearsal on throwaway databases.
+- [x] Migrations 0091-0097 (7; 0085-0090 came from the server and are applied there). 0092 must run before the new backend serves traffic (the `migrate` service already runs first).
+
+## Not done
+- Not deployed. Not run in Docker, nor on PostgreSQL 16 (production); all runs here used PostgreSQL 17.
+- Users on old roles still open almost everything including payroll. `npm run roles:move` moves them on the live system from the owner's sheet (preview, all-or-nothing, undo): `docs/LAUNCH_CHECKLIST.md` steps 16-21. It has not been run on the server.
+
+## Decisions needed from the owner
+1. Approval limits in EGP per role.
+2. The new role of each current user.
+3. Finance owner: stock costing and labour posting.
+4. Supplier invoices for services have no goods receipt, so finance must write a reason at the last step. Exempt them?
+5. `accountant_ap` cannot list projects, so an expense entered by that role has no project to choose. Give a names-only list?
+6. May a storekeeper post a goods receipt without the separate inspection (`mir_accepted: true`)?
+7. Off-server backup location; `TRUST_PROXY=2` on the VPS; remove the test accounts seeded there.
+
+## Known smaller gaps
+- Notification titles are stored in English only; the My Actions list itself is translated.
+- `POST /api/payments` has no idempotency key; a v1 idempotency key stays "in progress" after a 5xx.
+- Corrective actions may be verified by the person who did them; "submitted" documents have no approve button; subcontractor contracts stay draft.
+- Client dashboard handover readiness always shows 0%; payroll allowances and deductions have no screen; deliveries have no lot or expiry field.
+- Voiding an invoice or certificate with released retention or a partial credit note is not guarded; reversing one leg of a stock transfer is possible.
+- Personal API tokens that use webhooks must be issued again with `webhooks:*`.
+
+## Next
+Owner decisions above, then follow `docs/LAUNCH_CHECKLIST.md`.
+
+## Last session
+2026-12-28, Claude Code. Stopped after the final checks and the launch rehearsal; exact commands and results are in `docs/CLOSEOUT_LOG.md`.
+
+
+G-SESSION COMPLETE f5d8d38 - every G1/G2/G3 item integrated, built, and verified; all four static
+checks plus the screen-connectivity script run once green (see the 2026-10-28 Session G continuation entry
+below). ONE CAVEAT: the final `git push` could not run from this sandbox (no GitHub credentials available -
+push requires auth, reads work anonymously). 24 local commits sit on closeout/batch-a-to-6 awaiting the
+owner (or a credentialed environment) to run: git push origin closeout/batch-a-to-6
+
+T-SESSION COMPLETE (all batches T0/T0.6/T1-T5 done) - base ff50813, merged to 2ee9890, verdict NO-GO (unchanged, see docs/LAUNCH_READINESS.md)
+
+
+# 2026-10-28 - Session G continuation: G1.2 + G2 finished, in-flight work integrated - COMPLETE (push pending owner credentials)
+
+Working on `closeout/batch-a-to-6`, base `6c48808` (the continuation prompt). Integrated all three backup
+branches, built the two unbuilt G2 pieces, and finished G1.2 (batches 0076-0083 on top of the cherry-picked
+0075). Everything below is real command output; nothing is claimed that was not run.
+
+## Environment note (differs from previous sessions)
+
+- The working tree arrived with ~159 files CRLF-modified (line-endings only; `git diff --ignore-cr-at-eol`
+  was empty) - restored with `git restore .` before integrating, zero content loss.
+- **No PostgreSQL exists in this sandbox** (no psql binaries, no docker daemon, no root for apt). The
+  throwaway DB was recreated as an in-memory **PostgreSQL 18.6 via PGlite 0.5.12** (real Postgres in WASM)
+  exposed over the PG wire protocol on 127.0.0.1:5433 (`@electric-sql/pglite-socket`), so the repo's own
+  migration runner ran unchanged: `DB_HOST=127.0.0.1 DB_PORT=5433 DB_NAME=construction_erp ... node
+  src/scripts/run-all-migrations.js` -> `[migrate] all migrations completed (145 applied, 0 already applied)`
+  (re-run idempotent: `0 applied, 145 already applied`). Live `information_schema` derivation was done on
+  that instance: 106 status-ish columns, 69 without a CHECK before this session's migrations, 61 of them
+  plain `status` columns across 61 tables (the handoff said ~63; live is authoritative).
+- **git push is blocked**: no GitHub token/gh/credential-helper in the environment (fetch works because the
+  repo is publicly readable). 24 local commits await `git push origin closeout/batch-a-to-6`.
+
+## DONE, per scope item
+
+- **G1.1** - already done (0074, commit 3943b91). Not touched.
+- **G1.2** - complete: 0075 cherry-picked from `wip/g1-2-status-checks-batch1` (commit `3d1f886`), then 8 new
+  batches written from a 4-agent writer-derivation sweep (every writer of every status column, with
+  file:line citations): `9dfb7d8` 0076 commercial/finance (11), `c9d6870` 0077 QA/HSE (15), `ddcd5fe` 0078
+  doc control (8), `bde75c4` 0079 handover/maintenance (5), `7f993c3` 0080 HR (4), `a6e95ce` 0081
+  schedule/work (2), `e74bd9d` 0082 inventory/materials (5), `5ce88d6` 0083 workflow-engine/misc/infra (11)
+  = all 61 remaining tables. Filter-only/uncertain values included per the task rule (each flagged in the
+  SQL comments); mirror columns (activity_log old/new_status, observation_status_history.from_status)
+  deliberately unconstrained (union-by-design), agent telemetry execution/response_status left open this
+  batch. **3 paired route fixes** where a PUT schema accepted any status string and would violate the CHECK:
+  payroll (7f993c3), assets + maintenance (bde75c4). `be2ab4a`: backend/scripts/validate-status-constraints.sql
+  (70 VALIDATE lines, grouped by batch) + docs/MIGRATIONS.md subsection.
+  - Focused test `status-check-vocab.test.js` (parses each migration, asserts exact vocabulary + NOT VALID +
+    NULL tolerance), extended and run once per batch: green each time, final run 9/9 suites.
+  - Live on PGlite: 145 migrations applied; 86 status CHECK constraints exist, exactly 70 NOT VALID (all
+    G1.2 ones); all 70 VALIDATE lines ran green (0 failed, 0 still NOT VALID).
+- **G1.3-G1.6** - integrated from `wip/g1-3-to-6-notifications-boq-audit-rfi`:
+  - `c6809d7` (6259e08) SMTP adapter; STAGING.md conflict resolved so BOTH "Feature flags" and "Notification
+    adapters" sections exist; nodemailer installed; test 3/3.
+  - `232632e` (0c4f626) BOQ.js error display; test 1/1 (via `react-scripts test`, raw jest lacks the CRA JSX
+    transform).
+  - `2ef7e78` (ae4451e) audit fixes; lockfiles auto-merged (nodemailer/playwright-core/pdfjs-dist all coexist;
+    `npm ci --dry-run` clean). SECURITY_REVIEW_PREP.md merged (original file unchanged since the stale base,
+    so the pick applied clean and kept both).
+  - `e3de4d4` (e78e52f) doccontrol Deprecation/Sunset headers re-applied BY HAND onto the current
+    routeFail-converted handlers (doccontrol.js + documentMutation kept); POST_LAUNCH_BACKLOG.md hand-merged
+    (real 11 rows kept, PLB-001 added as row 12 with the 2027-01-26 sunset). Test 3/3.
+- **G2** - integrated from `wip/g2-screens-7-of-8`: 7 commits `bea6c59`, `15d7085`, `7fa983e`, `7696466`,
+  `fdba563`, `5049662`, `86b669d` cherry-picked clean (all 11 files verified against the real tip first);
+  AdminWorkspace.test.js run once after: 120/120. Then the 2 unbuilt pieces:
+  - `0424cbc` workflow-template editor (G2.2, 8th screen): new router backend/src/routes/workflowTemplates.js
+    mounted at /api/workflow-templates (policy module 'approvals' via MODULE_OVERRIDES, owner/admin only, 4
+    endpoints: GET list+step_count, GET /:id template+ordered steps, PUT /:id/steps/:stepId resolver_value/
+    sla_hours only with resolver_type_immutable rejection + role validation, PUT /:id is_active toggle; audit
+    event in the same transaction, FOR UPDATE locks). New ADMIN_AREAS entry + steps dialog + i18n (en/ar).
+    UI accuracy note CONFIRMED, not asserted: the handoff's "changes apply only to NEW instances" is only
+    half true - workflowEngine.js loadSteps is called live at startWorkflow:184 AND per-decision :280/:334,
+    so the dialog note says deactivation blocks new instances only, while step resolver/SLA edits also apply
+    to in-flight instances. Focused test: 124/124.
+  - `dcf1717` G2.9 connectivity script frontend/scripts/check-screen-connectivity.js (static): per-screen
+    route/gating/API-mounts/EN-AR-i18n assertions + no dead sidebar entries. First real run found ONE genuine
+    gap: admin.fields.end_date missing in both locales (commercial-contracts + subcontractor-contracts) -
+    fixed in the same commit. Final: ALL CONNECTIVITY CHECKS PASSED (20 screens, 52 backend mounts, 41 app
+    routes, 23 sidebar entries), exit 0.
+- **G3** - already done (d84a8c3/3f39942/e06851d/bc0967c + 832c634). Not touched, except the handoff's
+  STAGING.md both-sections check which passed.
+- **Integration fallout fixed**: `f5d8d38` - the 7 cherry-picked G2 commits carried 4 raw
+  `res.status(500).json({error: e.message})` catches (written pre-routeFail on the stale base) that failed
+  `lint:guards` (costing 2, subcontractors 1, users 1); converted to routeFail; lint-guards: ok.
+
+## END-OF-SESSION GATES (run exactly once each, after everything else)
+
+| Gate | Result |
+|---|---|
+| `npm --prefix backend run lint:guards` | first run FAILED (4 raw-error catches from the G2 cherry-picks) -> fixed in f5d8d38 -> rerun (post-fix, code changed): `lint-guards: ok` |
+| `npm run i18n:check` (frontend) | `i18n:check ok`, exit 0 |
+| `npm run i18n:parity` (frontend) | `i18n parity ok: 37 namespaces, 3157 English keys`, exit 0 |
+| `npm run i18n:inventory -- --check` (frontend) | `i18n:check ok`, exit 0 |
+| `node scripts/check-screen-connectivity.js` (frontend) | `ALL CONNECTIVITY CHECKS PASSED - 20 screens checked, 52 backend mounts, 41 app routes, 23 sidebar entries.`, exit 0 |
+
+No full suites, no full builds, no per-batch gates were run (TEST-RUN DISCIPLINE). Per-slice focused tests
+run exactly once each: notification-smtp 3/3, BOQ 1/1, doccontrol-legacy-headers 3/3, AdminWorkspace 120/120
+then 124/124, status-check-vocab 2/2 growing to 9/9.
+
+## Not done / blocked
+
+- `git push origin closeout/batch-a-to-6` - BLOCKED: no GitHub credentials in this sandbox (no token, no gh
+  CLI, no credential helper; anonymous fetch works, push does not). Next action: owner runs the push or
+  provides credentials. 24 commits, HEAD f5d8d38.
+- The three `wip/*` backup branches were NOT deleted on origin - per the handoff they may only be deleted
+  after their content is safely integrated AND pushed. Integration is complete; deletion is safe after the
+  push (wip/g1-3-to-6-... all 4 commits in; wip/g2-screens-7-of-8 all 7 in; wip/g1-2-status-checks-batch1
+  its 1 commit in).
+- G4 remains out of scope, untouched.
+
+# 2026-10-28 - Session G (in progress, stopped by owner before completion)
+
+Working on `closeout/batch-a-to-6` per `docs/prompts/REMOTE_SESSION_G_FINAL_FIXES_PROMPT.md`, base commit
+`5bdf673` (T-session complete) confirmed present. The owner asked this session to stop and hand off
+before G1-G3 finished. This entry is the accurate, non-fabricated handoff: everything below "DONE AND
+PUSHED" is real and on `origin/closeout/batch-a-to-6`; everything under "IN FLIGHT" lives only in local
+git worktrees under `.claude/worktrees/` in this sandbox and has **not** been reviewed, integrated, or
+pushed - a fresh session must re-check its live state (agents may have kept running, stalled, or been
+killed between this entry being written and the next session starting) before trusting any detail here.
+
+## DONE AND PUSHED (origin/closeout/batch-a-to-6, as of commit 832c634)
+
+- **G1.1** (migration `0074_finance_project_manager_grants.sql`): retired the blanket `('*','*')` grant on
+  the two remaining canonical roles that had one (`finance_manager`, `project_manager`). Explicit
+  per-module/action grants inserted (modeled on sibling canonical roles + workflowEngine.js's
+  MODULE_MANAGER_ROLES authority), DO-block safety assertion verified before the blanket row is deleted.
+  Verified live: applied cleanly to a freshly migrated throwaway DB (`erp_closeout_test`, 136 migrations,
+  0 errors), idempotent re-run applies 0, `nav-visibility.pg.test.js` updated for the new grant set and run
+  once (164/164 pass), `t3-role-coverage.pg.test.js` run once unmodified (47/47 pass, it derives
+  expectations live from the seeded policy so it needed no edits), `org-rbac-5-1.pg.test.js` +
+  `legacy-role-dry-run.pg.test.js` run once (16/16 pass). Commit `3943b91`.
+- **G3** (all four items): `docs/OPERATOR_RUNBOOK.md`, `docs/ADMIN_GUIDE.md`, `docs/TRAINING_NOTES.md`,
+  `docs/API_VERSIONING.md`, and a new "Feature flags" section in `docs/STAGING.md` - all written from a
+  background agent, grounded in real file/command citations (see its commits' bodies). Commits `d84a8c3`,
+  `3f39942`, `e06851d`, `bc0967c`. One stale claim it flagged (`docs/LAUNCH_READINESS.md` open-Major #10
+  saying "no load/performance test exists" when `backend/src/scripts/load-profiling.js` is real and was
+  already run, per `docs/LOAD_BASELINES.md`) was corrected in commit `832c634`.
+- **Note on `docs/STAGING.md`**: the G3 agent found no "Notification adapters" section yet when it wrote
+  the Feature-flags section (the G1.3 agent's SMTP env-var docs for that section were still in flight in a
+  separate worktree at the time) - it deliberately did not duplicate that list to avoid drift. Whoever
+  integrates the G1.3 worktree's commit must check `docs/STAGING.md` lands with BOTH sections present,
+  not just one overwriting the other.
+
+## IN FLIGHT - pushed as backup branches, NOT integrated into closeout/batch-a-to-6 - CONFIRMED built on a STALE base, read this first
+
+**Update**: the three worktrees described below only existed in this sandbox's local filesystem
+(`.claude/worktrees/`), which does not survive a new session in a fresh container. Before stopping, this
+session pushed each one to `origin` as a plain backup branch so the work is not lost:
+`wip/g1-3-to-6-notifications-boq-audit-rfi`, `wip/g2-screens-7-of-8`, `wip/g1-2-status-checks-batch1`. No
+PRs were opened. A fresh session should `git fetch origin` and work from these branch names, not from
+`.claude/worktrees/`, which will not exist in a new container.
+
+**File-overlap risk, checked directly (`git diff --stat c8242b5 2301d5a -- <file>`) rather than assumed:**
+most touched files turned out to be byte-identical between the stale base and the real tip, so a cherry-pick
+of those commits is low-risk despite the stale base. The real risk is narrower than "the whole batch is
+suspect": `backend/src/routes/doccontrol.js` changed substantially on the real branch since `c8242b5` (97
+insertions/56 deletions, converting raw `error.message` responses to `routeFail(...)` across the whole
+file) and the `wip/g1-3-to-6-...` branch's commit `e78e52f` also edits that same file's `GET /rfis`/`GET
+/submittals` handlers - treat this one as a real, likely-conflicting overlap, not a clean cherry-pick.
+Everything else checked this way came back either unchanged on the real branch (clean) or changed by only
+a handful of unrelated lines (low risk, verify but don't assume a conflict): `notificationService.js`
+(unchanged), `AdminWorkspace.js`/`AdminWorkspace.test.js`/both `admin.json` locale files/`commercial.js`/
+`notifications.js` route (all unchanged), `BOQ.js`/`package.json`/`costing.js`/`maintenance.js`/
+`materials.js`/`subcontractors.js`/`users.js` routes (each changed by 5-14 unrelated lines). `App.js` was
+NOT touched by the G2 branch at all (it used the existing `ADMIN_AREAS` config pattern instead of new
+routes, as instructed), so the fact that `App.js` itself changed on the real branch is irrelevant. The
+`docs/POST_LAUNCH_BACKLOG.md` conflict (described below) is confirmed and structural, not a guess - the
+stale-base branch created a from-scratch 1-row file that must be merged with the real 11-row file, never
+copied over it.
+
+Three background agents were dispatched (via the `Agent` tool, `isolation: "worktree"`, each told to
+commit locally and never push). **Critical, confirmed finding**: all three worktrees were created from a
+stale cached branch ref, commit `c8242b5` ("Batch 0-4 tip" - roughly two months/several sessions behind),
+**not** the real dispatch base `6b932f6` (`git merge-base --is-ancestor 6b932f6 HEAD` fails in all three).
+Only the G3 docs agent (already integrated above) caught this itself and self-corrected with
+`git merge --ff-only 6b932f6` before writing anything; none of these three did the same correction (one
+completed fully without correcting, two were cut off mid-batch by an account-wide rate limit). This
+session deliberately did **not** attempt to rebase/cherry-pick any of this work onto the real branch tip
+before stopping - that conflict resolution (these files have changed substantially across the F-session
+and T-session commits these worktrees never saw) needs a clear head and is exactly the kind of risky
+integration step that should not be rushed right before a handoff. Re-run `git worktree list` from the
+repo root first - state below is accurate as of this writing but agents may still be live.
+
+1. **G1.3-G1.6 (notifications SMTP adapter, BOQ.js error display, npm audit fixes, RFI/submittal
+   deprecation header) - COMPLETE per the agent's own report, 4 commits, NOT integrated.** Pushed to
+   `origin/wip/g1-3-to-6-notifications-boq-audit-rfi`. Commits (oldest
+   first) `6259e08` (SMTP adapter + `nodemailer` dep + audit-on-dispatch-failure + `docs/STAGING.md`
+   section + new test, 3/3 passing per its report), `0c4f626` (BOQ.js error display + new test, 1/1
+   passing), `ae4451e` (npm audit fixes in both backend/frontend lockfiles + new `docs/SECURITY_REVIEW_PREP.md`
+   section), `e78e52f` (doccontrol.js Deprecation/Sunset headers, NOT a retirement - it found live
+   consumers of the legacy fields in `consultantEngine.js` and `ProjectDocuments.js` - + a new
+   `docs/POST_LAUNCH_BACKLOG.md` with one row). **The new `docs/POST_LAUNCH_BACKLOG.md` in commit `e78e52f`
+   WILL conflict** with the real one already on `closeout/batch-a-to-6` (created by the T-session, already
+   has 11 rows) - the agent's worktree never saw that file exist, so it created its own from scratch. When
+   integrating, that file must be **merged by hand** (keep the real 11-row table, append the agent's new
+   row for the RFI/submittal deprecation with its sunset date, do not let either version overwrite the
+   other). Before cherry-picking the other 3 commits, rebase the worktree branch onto `closeout/batch-a-to-6`'s
+   real tip first and resolve whatever `notificationService.js`/`BOQ.js`/`doccontrol.js`/lockfile conflicts
+   come up (these files plausibly changed between `c8242b5` and now) - do not cherry-pick onto the stale
+   base and hope for the best.
+2. **G2 (8 missing screens + connectivity script) - 7 of 8 screens done, connectivity script NOT started.**
+   Pushed to `origin/wip/g2-screens-7-of-8`. 7 commits: `94f07da` (recipes), `29d77a9` (maintenance), `708ab4e` (costing + cost-code CRUD endpoints),
+   `76a755e` (commercial contracts + contract-header PUT endpoint), `63c7ad8` (subcontractor
+   contracts/verification), `1c606db` (notification-rules read-only view), `faaf0d6` (roles x permissions
+   matrix). The agent was cut off by an account-wide rate limit right after committing `faaf0d6` (its last
+   reported status: "120 passing. Commit screen 7" - meaning the 8th screen, the workflow-template editor,
+   was **not started**, and the `frontend/scripts/check-screen-connectivity.js` script - explicitly the
+   LAST step in its brief - was **not started either**). Rebase this worktree branch onto the real
+   `closeout/batch-a-to-6` tip first (same caution as above - `AdminWorkspace.js`/`App.js`/i18n locale
+   JSON files are exactly the kind of shared files likely to have moved), resolve conflicts, verify each
+   screen's one test still passes post-rebase, then build the workflow-template editor (not started at
+   all - see this session's original dispatch brief for the `workflow_templates`/`workflow_steps` schema
+   and suggested route shape) and the connectivity script before integrating.
+3. **G1.2 (DB-level status CHECK constraints, migrations `0075`+) - 1 of ~9-11 planned batches done,
+   rate-limited mid-batch-2.** Pushed to `origin/wip/g1-2-status-checks-batch1`. 1 commit: `88e6265` "G1.2: add NOT VALID status CHECK constraints —
+   procurement batch (9 tables)" (covers roughly `purchase_orders`/`purchase_requests`/`rfqs`/`rfq_vendors`/
+   `goods_receipt_notes`/`supplier_invoices`/`supplier_quotations`/`supplier_returns`/`deliveries` - verify
+   the exact 9 by reading the migration file, don't assume). An uncommitted new file,
+   `backend/scripts/validate-status-constraints.sql`, was mid-edit when the rate limit hit (the agent's
+   last message was "Now let's start the validate-status-constraints.sql script, adding this batch") -
+   check whether it's a usable partial file or discard and rebuild it once all batches land. **63 of the
+   72 target tables still have no migration at all** - the remaining ~8 batches from the original dispatch
+   brief (commercial/finance, QA/HSE, doc control, handover/maintenance, HR, workflow/approvals engine,
+   schedule/work, inventory/materials, misc/infra) are entirely unstarted. Same rebase-before-cherry-pick
+   caution applies, though migration files are new/additive so collision risk here is lower than items 1-2
+   - the main risk is migration **numbering**: confirm `0075` is still free on the real tip before reusing
+   it (check `ls backend/src/migrations/ | sort -V | tail`), and re-verify this agent's "which 23 tables
+   already have a CHECK constraint" baseline against the real tip's migration history (it was derived
+   from a schema missing dozens of newer migrations - likely still correct since status-CHECK work hasn't
+   happened elsewhere, but verify, don't assume). The full 72-table target list and per-batch grouping are
+   in this session's original dispatch brief (conversation transcript) - re-derive via the
+   `information_schema.columns` + `information_schema.check_constraints` query pattern used for G1.1 above
+   if the transcript isn't available.
+
+**On resuming these three agents directly instead of redoing the work**: each failed/paused run's
+notification said their progress is saved and that sending them a message (`SendMessage` with their
+task-id) once the account's rate limit resets would let them continue with full context, which is far
+cheaper than a fresh agent re-deriving everything. Task-ids (meaningless to a human, but valid if this
+exact session process is still alive and reachable): G1.3-G1.6 `a58ba9bb21608c4b5` (already completed,
+nothing to resume), G2 `afa4be0395b61422f`, G1.2 `a48ecf8743a390ecb`. **This likely only works from
+*this* session**, not a brand-new one - a fresh session's `ListAgents` is very unlikely to show agents
+spawned by a different session. If a fresh session can't see them, treat the worktrees as abandoned and
+either finish them by hand (rebase + continue the same pattern already established in each one's existing
+commits) or dispatch fresh replacement agents for just the remaining scope (not the whole batch).
+
+## NOT STARTED AT ALL
+
+- **G4**: explicitly out of scope per the prompt - do not start (golden-value exactness, production
+  approval-limit values, CI run, staging stack, real-data reconciliation, native Arabic review, UAT, the
+  Phase 4 leftover test items, the duplicate `payment_certificates`/`sub_payment_certificates` surfaces, a
+  per-project feature-flag system).
+- **Final report / gate table / `docs/CLOSEOUT_PROGRESS.md` + `docs/CLOSEOUT_LOG.md` updates for this
+  batch**: not written yet beyond this `STATE.md` entry - do once G1-G3 are actually integrated and
+  verified, not before, per the prompt's own rule ("do not claim an unrun gate passed").
+- **The four static checks the prompt allows once at the very end** (`lint:guards`, `i18n:check`,
+  `i18n:parity`, `i18n:inventory --check`) and the G2.9 connectivity script: not run yet - run them once,
+  at the very end, after every other G1/G2/G3 item above is integrated, not per-item.
+
+## Local throwaway DB used this session
+
+`erp_closeout_test` on the sandbox's local PostgreSQL 16 cluster (`DB_HOST=localhost DB_PORT=5432
+DB_USER=postgres DB_PASSWORD=postgres`), 136 migrations applied as of G1.1 (through `0074`). A fresh
+session in a different sandbox will need to recreate this (`createdb erp_closeout_test` after starting the
+local cluster, then `npm run migrate` from `backend/` with those env vars) - it will not persist across
+sandboxes/sessions.
+
+# 2026-10-28 - Session T: T0/T0.6 whole-system reconciliation + T4 pilot readiness
+
+Working directly on `closeout/batch-a-to-6` (fast-forwarded from local `dd86ab5` to `origin`'s `2ee9890`,
+which already contains the full F-session push through F4). Prerequisite checks per the T-session prompt:
+commit `c8242b5` (Batch 0-4 tip) present in history - confirmed. `STATE.md` began `F-SESSION COMPLETE` -
+confirmed, so the single full verification run (T1) may proceed once T2/T3 authoring is done.
+
+**T0 whole-system reconciliation + T0.6 coverage audit (REQUIRED):** `docs/CLOSEOUT_RECONCILIATION.md`
+(new) is the full result - every phase 0-11 checklist item in `docs/ERP_CLOSEOUT_PLAN.md` re-derived from
+code/migrations/a freshly migrated throwaway PostgreSQL 16 DB (`erp_closeout_test`, 135 migrations, 0
+errors), not copied from existing doc marks. Method: 7 parallel read-only sub-audits, reconciled by the
+session itself where two disagreed. Headline corrections (docs were stale, code was already done):
+Phase 1 error-leakage (0 raw sites, was 366) and audit coverage; Phase 2.7 ledger posting for client/
+supplier invoices/payments; Phase 5.1 organization CRUD and full 24+9 canonical role seeding (48 roles
+total); Phase 5.7 incident-register merge at the data/route level; Phase 7.1 licensed Arabic font bundling
+(`@fontsource/ibm-plex-sans-arabic`, OFL-licensed); Phase 8 EAC/ETC degenerate-logic fix; Phase 10 L4C
+(PortalDashboard.js) and most of the L5 inline-branch figure (0 remain repo-wide); the Procurement UI
+(`ProcurementWorkspace.js`, mounted at `projects/:id/operations`) already has full PR->RFQ->award->PO->
+delivery->MIR->GRN->invoice->payment forms, and zero `prompt()` calls remain anywhere in the frontend.
+`docs/ERP_CLOSEOUT_PLAN.md` and `docs/CLOSEOUT_GAPS.md` ticked/corrected in place with evidence.
+
+Newly confirmed, still genuinely open (Blocker/Major, feed `docs/LAUNCH_READINESS.md`): Phase 2.6 DB-level
+status enums missing on 75 of 99 `status` columns (MAJOR); canonical `finance_manager`/`project_manager`
+roles still run on blanket `(*,*)` grants unlike every other canonical role (MAJOR); `/api/subcontractors`,
+`/api/costing`, `/api/maintenance` have no frontend screen (MAJOR each, mitigated for subcontractors by
+`ProjectFinanceWorkbench.js`'s certificate-payment path); admin roles/permission-matrix UI, workflow
+template editor, notification-rules UI, a commercial contracts screen, and recipe-management UI are all
+missing (MAJOR each, workable via API/SQL at launch); Phase 9's golden scenario is still P2P-only
+(BLOCKER for a literal Phase-9 gate - this is T2's job, next); Phase 5.8 real notification channels are
+still console-only stub (MAJOR); Phase 11 independent security review, dependency audit triage (3 npm
+audit findings, not yet triaged), load test, and operator/admin/training docs are all open (MAJOR/MINOR).
+Every MINOR finding moved to `docs/POST_LAUNCH_BACKLOG.md` (new), not worked on.
+
+No BLOCKER found in the three-layer role-access audit (backend policy/sidebar/frontend route guard) on
+the routes actually traced; the frontend route guard gap (`ProtectedRoute` has no per-route check) was
+downgraded from a sub-audit's suspected MAJOR to MINOR after the session traced 2 routes end-to-end and
+found they already degrade cleanly on a 403 (no crash, no data flash).
+
+**T4 pilot-environment readiness:** migration idempotency (run twice, 2nd run 0 applied/135 already);
+`reconcile-database.js` run clean twice (empty DB, then after `seed:golden-demo` populated real fixture
+data - same 18/18 OK both times); `data-cleaning-report` clean; backup/restore rehearsal with `pg_dump`/
+`pg_restore` into a second throwaway DB, row counts identical before/after; rollback runbook reviewed
+(`docs/MIGRATIONS.md` - forward-only by design, no down-scripts; the rehearsed backup/restore IS the
+rollback mechanism). `smoke:staging` NOT RUN (needs the local Docker Compose pilot stack, not provisioned
+in this sandbox). Full command output in `docs/CLOSEOUT_LOG.md`'s 2026-10-28 entry.
+
+No product code was changed this batch (T0/T0.6/T4 are read-only/scripts-and-docs by the T-session prompt's
+own rule; no Blocker/Major found this batch was both small enough (<~40 lines) and clearly fixable in
+place - every one is either a human/owner decision or larger UI/screen work, recorded for Session F or a
+follow-up rather than attempted here).
+
+**T2/T3/T5 (this same session, continued):** `backend/src/scripts/__tests__/golden-journey.pg.test.js` (new)
+drives contract -> project setup -> PR -> RFQ/quotes/award -> PO -> delivery -> MIR -> GRN -> supplier
+invoice/payment -> site report/progress -> client valuation+certificate (clearing the seeded workflow's
+unconditional `consultant_client` step) -> retention held -> invoice issued -> receipt -> retention release
+-> variation incorporated -> handover through `dlp_warranty` -> warranty registered, all through the same
+real HTTP routes a user's screen calls; one `test.skip` for the warranty-claim sub-step (no proven contract,
+recorded in `docs/CLOSEOUT_GAPS.md`, not guessed). `backend/src/scripts/__tests__/t3-role-coverage.pg.test.js`
+(new): 47 tests - a generated sidebar-vs-API sweep across all 33 canonical roles derived live from the
+seeded policy, list-endpoint project-scope checks for 8 modules, and external-portal id-guessing checks for
+all 4 families. Both new files run together once (TEST-RUN DISCIPLINE): 48 passed, 1 skipped, 0 failed.
+`docs/UAT_EXECUTION_KIT.md` (new, T5) extends `docs/UAT_PILOT.md` to the full lifecycle across owner,
+procurement, site, finance, handover/warranty and all four portals; no sign-off marked done. T3's frontend
+route-render item was deliberately not authored (see `docs/CLOSEOUT_GAPS.md` - downgraded to MINOR by T0.6).
+
+**T1 (this same session, continued) - the single full verification run, once each per TEST-RUN DISCIPLINE:**
+full PG suite (102 suites/2165 tests) first run: 5 suites/11 tests failed; backend mock suite (89 suites/
+1316 tests) first run: 1 suite/1 test failed; both triaged file-by-file (never a second full-suite run) -
+4 PG-suite test files and 1 mock-suite test file had stale/outdated test-code expectations (not product
+defects: two races expect 409 where the code has always thrown 409 `invalid_state`, one expects 400 where
+`routeFail` deliberately answers 500 `ledger_account_not_mapped` for a missing GL account per the L7
+contract, one test's cleanup hard-deleted a project row that migration 0069 made undeletable once audited,
+one route list was never updated for F3's new supplier-collection route); all 5 fixed (test-only, <40 lines
+each) and reconfirmed green by rerunning each file alone. A 6th file (`token-typing.pg.test.js`) fails only
+inside the full run and passes alone - traced to the v1 rate limiter's shared loopback-IP bucket across
+~100 files in one process, a test-infrastructure characteristic, not a defect; recorded, not "fixed."
+`lint:guards`, frontend suites (50/452 all green), `i18n:check`, `i18n:parity`, `i18n:inventory --check`,
+and the frontend production build all passed clean on the first and only run. CI workflow confirmed to
+reference only existing npm scripts (read-only check, no remote CI triggered). Full gate table and triage
+detail: `docs/CLOSEOUT_LOG.md`'s 2026-10-28 "Batch T1" entry; full unfiltered logs: repo-root `logs/t1-*.log`
+(gitignored, not committed).
+
+**`docs/LAUNCH_READINESS.md` (new) and `docs/GO_NOGO.md` (updated with this session's real command output)
+- the final deliverable:** verdict stays **NO-GO**. All 7 GO criteria plus the plan's own 8th (zero open
+Blockers/Majors without a waiver) are evaluated with evidence; none is marked done by this session. 0
+confirmed Blockers remain (the one suspected Blocker - procurement lifecycle UI - was refuted by reading
+`ProcurementWorkspace.js` directly). ~20 Majors remain open (DB-level status enums on 75 tables, the
+`finance_manager`/`project_manager` blanket-grant gap, 5 missing admin/commercial screens, no real
+notification channel, no load test, no production-data reconciliation, dependency-audit triage, and more -
+full list in `docs/LAUNCH_READINESS.md`); none was small enough to fix safely in place this session (each
+needs a screen, a migration, or a human/owner decision). 11 Minors are in `docs/POST_LAUNCH_BACKLOG.md`,
+not blocking. The ordered 10-step remaining path to launch (owner decisions -> screens/DB work -> CI ->
+operator pilot rehearsal -> security/native-Arabic review -> UAT -> owner GO/NO-GO call) is in
+`docs/LAUNCH_READINESS.md`'s last section, each step labelled who does it.
+
+## T-SESSION COMPLETE SUMMARY
+
+Batches this session: T0 (whole-system reconciliation), T0.6 (screen/API/DB/role coverage audit,
+required), T2 (golden-journey test), T3 (role-coverage tests), T4 (pilot readiness), T5 (UAT execution
+kit), T1 (single full verification run + triage). Commits pushed to `closeout/batch-a-to-6`: the T0/T0.6/T4
+batch, the T2/T3/T5 batch, and the T1 triage batch (3 commits total, all pushed; this final docs commit is
+the 4th). No product code was changed by this session - every fix made was to test code (5 stale
+expectations/cleanup bugs, all under 40 lines, all reconfirmed green) or to documentation (ticking
+already-true plan boxes, correcting stale gap-register prose, adding the new reconciliation/UAT/readiness
+docs). Full command-by-command evidence is in `docs/CLOSEOUT_LOG.md`'s four 2026-10-28 entries; this file's
+entries above are the same evidence in narrative form.
+
+# 2026-10-27 - Session F: F4 (Arabic PDF, inline branches) + final report
+
+## F4 - localization and PDF
+- **F4.1 production Arabic PDF** - `backend/src/utils/htmlPdf.js` (HTML -> headless Chromium via `playwright-core`; bundled IBM Plex Sans/Plex Sans Arabic WOFF2 in `backend/assets/fonts/`, embedded as data URLs; RTL, `<bdi>`-isolated codes, repeated table header, page numbers; no network, no paid service). `renderDocument(spec)` in `utils/procurementPdf.js` routes Arabic content (or `spec.locale==='ar'`) to Chromium, English stays PDFKit; all 8 existing call sites are covered unchanged. Fails loudly (`pdf_renderer_unavailable`) rather than emitting corrupted Arabic. `backend/Dockerfile` stage 2 gained `apk add chromium` + `PDF_CHROMIUM_PATH` (NOT build-tested: no Docker here). CSV: BOM + `= + - @` neutralisation were already in `utils/reporting.js` (verified-already-done); now covered by test. Visual check of a rendered Arabic page done by eye (shaping/RTL correct). Focused test `f4-pdf-export.test.js` 9/9 (run 1: 2 failed - a fixture without column widths and an over-strict PDF.js word match, fixed; run 2 filtered; run 3: 9/9 pass). The Chromium cases self-skip with a warning when no browser can start (so the alpine image-build test stage stays green); set `PDF_CHROMIUM_REQUIRED=1` to make that a failure. Arabic text assertion is letter-multiset based because PDF.js returns shaped glyph runs in mixed order (see `docs/i18n/PDF_SPIKE.md`, which gained a "Production status" section).
+- **F4.2 inline branches** - `inlineBranches` **53 -> 0** (13 files) and `rawEnumRendering` **1 -> 0** (`Handover.js`). Mechanism: existing `localizedName` for `name_ar/name_en` pairs (33 sites, scripted + reviewed), new `pickByLocale` (`utils/formatters.js`) for `{en, ar}` lookups, `otherLocale`/`LOCALE_BADGE`/`FORMAT_LOCALE` (`i18n/config.js`) for the switch and number locale, `dir` for the back/next icons, new enum group `enums.handoverState.*` (11 EN/AR keys) and `assets.inactiveProject`. Behaviour note: pickers now fall back to the other language / bare field instead of rendering blank. Focused tests: `localizedHelpers.test.js` + `Sidebar.test.js` 15/15. Page-level suites for the 13 touched screens were NOT run (discipline); all 16 changed frontend files parse (Babel check).
+- **F4.3** `docs/ARABIC_REVIEW_PACK.md` regenerated (`npm run i18n:review-pack`: 97 glossary terms, 26 routes, 37 namespaces; generator now stamps the current date and states production PDF status). **NOT a native-review sign-off** - native Egyptian reviewer and Arabic role UAT remain pending.
+
+## Final gate table (Session F)
+Only what was actually run. Everything else: NOT RUN - deferred to Session T.
+
+| Gate | Command | Result |
+|---|---|---|
+| Focused backend (one file each) | `npx jest <file>` | f1-denial-dedupe 4/4; f1-typed-service-errors 18/18; f1-documents-audit 9/9; f2-error-contract 27 route groups pass (3 groups dropped after 2 attempts, see F2); f3-portal-family 19/19; f3-mir-supplier-collection 8/8; f4-pdf-export 9/9 (3rd run) |
+| Focused frontend (one run each) | `react-scripts test <files>` | portalFamily + Sidebar 32/32 (F3); localizedHelpers + Sidebar 15/15 (F4) |
+| `lint:guards` | `node src/scripts/lint-guards.js --update` (once) | exit 0, wrote the baseline (no blocking failure: nothing went up). It prints no "lint-guards: ok" in `--update` mode, so no separate pass line exists |
+| `i18n:check` | `node scripts/i18n-inventory.js --check` | `i18n:check ok` - NOTE: run once mid-F4 (after the F4.2 edits), not at the very end as instructed; not re-run after the later F4.3/docs commits |
+| `i18n:inventory` | `npm run i18n:inventory` | wrote `docs/i18n/baseline/inventory.json` (locks inlineBranches 0, rawEnumRendering 0) |
+| `i18n:parity` | `npm run i18n:parity` | `i18n parity ok: 37 namespaces, 3072 English keys` |
+
+**NOT RUN: all suites and build (deferred to Session T)** - not `test`, not `test:pg`, not the frontend suite, not `build`, no E2E, no CI. PG files edited/added but never executed here: `nav-visibility.pg.test.js` (edited), `audit-fixtures/procurement.js` (new fixture, exercised by `mutation-audit.pg.test.js`), plus every existing PG file that could be affected by the typed-error/status changes.
+
+## Lint baselines (before -> after)
+- `raw-error-message`: 366 sites / 32 files -> **0** (`backend/lint-guards.baseline.json` entry is now `{}`); no other lint-guards category changed.
+- `inlineBranches` 53 -> 0; `rawEnumRendering` 1 -> 0 (`docs/i18n/baseline/inventory.json`). Server-message scan in the same file: `exceptionMessage` 386 -> 13, `englishLiteral` 307 -> 308 (the +1 is `routes/dashboard.js` line 28, the typed `internal_error` body added by commit `62e42db` before this session; the heuristic counts it as a literal, it was not caused by Session F).
+
+## Migrations and error codes added
+- Migrations: **0072** `canonical_external_portal_grants`, **0073** `mir_supplier_collection` (next free number: **0074**; `0030` remains the known gap).
+- New error codes (EN+AR in `errors.json`, registered in `apiClient.js`): `record_not_found`, `invalid_state`, `insufficient_stock`, `invalid_input`, `amount_exceeds_limit`, `not_authorized_for_action`, `upload_rejected`; backend-only (no UI key needed beyond the generic fallback): `pdf_renderer_unavailable` (503 body, surfaced as a generic 500 by routeFail).
+
+## Decisions taken without asking (all in `docs/CLOSEOUT_GAPS.md` "Session F decisions")
+1. Canonical external roles are not path-caged (project-scoped policy grants decide) - consistent with the existing C5 matrix (`client_executive` reads `/api/projects/:id/calendars`).
+2. `client-portal.approve/reject` granted to `client_executive` only; consultant/subcontractor/supplier alias pairs copied only where they were missing, `testing_lab` not given stock reads.
+3. Canonical external users are project-bound at creation (`isExternalPortalRole`), closing a company-wide-row gap.
+4. Arabic-only Chromium routing (English stays PDFKit); Arabic export fails closed.
+5. `MIR is already decided` is 409 (was 400); former `res.status(400)` route catch-alls now return the error's own 4xx and `internal_error` for untyped errors - PG tests asserting 400 on those untyped paths may need triage in Session T.
+6. `docs/CLOSEOUT_PLAN_F_AND_T.md` does not exist in the repo; the task text was the plan.
+7. Local PostgreSQL 16 service (no Docker) on throwaway DB `erp_closeout_test`, used only to read effective grants and to apply migrations 0072/0073.
+
+## Open / for Session T
+- Run the full PG suite and the mock/frontend suites once; expect possible fallout from the status-code changes above (F1.3/F2) and the new MIR column/route.
+- `f2-error-contract` covers 27 of 30 route groups; client/consultant/portal read engines swallow db errors into empty 200s (pre-existing catch-to-zero).
+- Production approval limits remain an owner decision (`docs/APPROVAL_LIMITS_DECISION_SHEET.md`). B1 demo repair `--apply`, `--approval-limits` seed stage, remote CI: still not run (outside this session).
+
+# 2026-10-27 - Session F: F3 (portal grants, rejected-delivery record, decisions)
+
+## F3 - decision-dependent fixes
+- **F3.1 portal grants** - migration `0072_canonical_external_portal_grants.sql` (grants read from a freshly migrated throwaway DB `erp_closeout_test`, then only missing alias-family pairs added; migration applied cleanly: `1 applied, 133 already applied`). `services/portalFamily.js` + data-access gates now family-based; canonical externals project-bound at user creation; canonical roles NOT path-caged (decision + reasoning in `docs/CLOSEOUT_GAPS.md` "Session F decisions"). Frontend: `utils/portalFamily.js`, `LandingRedirect` in `App.js`, Sidebar uses the shared mapping, Sidebar fixtures carry the 0072 grants. `nav-visibility.pg.test.js` C5 matrix extended (client_executive, client_reviewer, pmc_manager allow `/api/client-portal/projects`) - PG file only `node --check`ed, NOT run. Focused: `f3-portal-family.test.js` 19/19 (backend, 1 run); frontend `portalFamily.test.js` + `Sidebar.test.js` 32/32 (1 run).
+- **F3.2 C-PROC-002** - migration `0073_mir_supplier_collection.sql` (nullable `supplier_collection_status/note/updated_at/updated_by` on `material_inspection_requests`, CHECK `pending_collection|collected`; applied cleanly). `decideMir` flags any rejected quantity; `markSupplierCollected` + `POST /api/procurement/mir/:id/supplier-collection` (auditedChange before/after); `audit-fixtures/procurement.js` fixture added (the mutation-audit registry would otherwise flag the new route); UI badge + "mark collected" button in `ProcurementWorkspace.js` with EN/AR keys (`procurement.actions.markSupplierCollected`, `procurement.messages.supplierToCollect/supplierCollected/supplierCollectionNote`). Focused: `f3-mir-supplier-collection.test.js` 8/8 (1 run). No GL/stock effect by construction (asserted: no stock/journal SQL in the collect path).
+- **F3.3 census** - no tracked final-states/census helper exists in git; the owner_ceo item was removed from the census table in `docs/DEMO_DATA_GUIDE.md` (now eight states) and recorded in `docs/CLOSEOUT_GAPS.md`.
+- **F3.4** `docs/APPROVAL_LIMITS_DECISION_SHEET.md` written (blank approved-limit columns, 7 actions, EGP, demo ladder for reference only). No production values seeded.
+- Migration numbers added in this session so far: **0072, 0073**.
+
+# 2026-10-27 - Session F: F1 + F2 (hardening, error contract)
+
+Branch `closeout/batch-a-to-6` (base `c8242b5` confirmed present). `docs/CLOSEOUT_PLAN_F_AND_T.md` named in the task does NOT exist in the repo (checked HEAD, `git log --all`, origin/main); the task text itself was used as the plan. No suites/gates run in F1/F2 beyond one focused file per slice (TEST-RUN DISCIPLINE).
+
+## F1 - hardening (commits f2cd89b, 8ff847a, deb6757)
+1. `middleware/auth.js` `logDenial`: in-memory dedupe, one `audit_events` row per user+module+method+path+reason per 60s window (`DENIAL_AUDIT_WINDOW_MS`), map bounded to 5000 keys (expired purge, then oldest-first eviction); 403 reply independent of logging success. Test `f1-denial-dedupe.test.js`: 4/4 pass (one run).
+2. Review of `fda42d4`/`6fd3dc6`/`c8242b5`: ONE wrong mapping found and fixed - `decideMir` "MIR is already decided" was `BadRequestError` (400); it is a state conflict -> `ConflictError` (409) (no test pinned the status; `concurrency.pg.test.js` only counts fulfilled results). Other mappings reviewed OK (not-found 404, closed RFQ/duplicate quote 409, bad input 400). Test files: `inventory.test.js` assertion was NARROWED to the precise invariant, not loosened (every `UPDATE warehouse_stock SET` must touch `reorder_level`, exactly one INSERT with literal-0 quantity); `ledger-postings.pg.test.js` 400->500 expectation matches typedFail's documented `ledger_account_not_mapped` contract; `soft-delete`, `role-list-b2`, `b3-warehouses`, `fail-closed`, `commercial-5-5`, `audit-fixtures/inventory.js` changes are corrections to stale shapes/fixtures. No loosened assertions found.
+3. New `utils/serviceErrors.js` `svcError(status, code, message)`; ~125 caller-fault `throw new Error(` in procurementService, inventoryEngine, financeEngine, siteEngine, qaqcEngine, hseEngine, handoverEngine, commercialEngine, actionService, doccontrolEngine and routes payments/portal/workorders/warehouses now carry status + code. Deliberately LEFT untyped (server/config faults): unknown column / movement type, workflow template/step config missing, `GRN constraint violated`, workflow `result.error` pass-throughs, `resolveParty`, receivable-reminder aggregate, `v1` remount table. New codes (EN+AR in `errors.json`, registered in `apiClient.js` SNAKE_CASE_ERROR_CODES): `record_not_found` 404, `invalid_state` 409, `insufficient_stock` 400, `invalid_input` 400, `amount_exceeds_limit` 400, `not_authorized_for_action` 403. Test `f1-typed-service-errors.test.js`: 18/18 pass (one run). No HR service module exists (HR is routes-only; `routes/hr.js` already used routeFail).
+4. Documents audit: `routes/documents.js` only holds `/upload` (already audited). The document mutation surface (create/update/new-version/submit/approve/reject/delete/register/supersede) lives in `routes/doccontrol.js` and wrote only `activity_log`. All nine now go through `auditedMutation` (activity_log + `audit_events` before/after in ONE transaction); `auditedMutation` itself now passes `req.ip` and `req.requestId` into `audit_events` for EVERY caller (it previously dropped them). Test `f1-documents-audit.test.js`: 9/9 pass (one run).
+
+## F2 - error contract (commits below)
+Scripted conversion of every counted raw `error: e.message` route site to `routeFail(res, e, '<file>.<VERB> <path>', req)`: **366 sites / 32 files -> 0** (grep over `routes/` finds none). Scope check (Babel AST) found no unbound `req`/`routeFail`. Behaviour notes for Session T: 500-catch-alls now answer `internal_error` + request id (they were already sanitised globally); the 45 former `res.status(400)` catch-alls now answer the thrown error's own 4xx (typed by F1.3) and `internal_error` 500 for anything untyped (e.g. workflow `result.error` pass-throughs) - PG tests asserting a 400 for those untyped paths may need triage. `schedule.js` PATCH "Activity not found" throw gained `status`/`error_code` so its 404 survives. New code `upload_rejected` got its EN/AR key. Test `f2-error-contract.test.js` (27 route groups, auth stubbed, db failing, asserts 500 `internal_error` + request id + no leaked message): run 1 = 5 failed/25 passed, run 2 = 3 failed/27 passed; per the two-attempt rule the 3 failing groups (client, consultant, portal) were REMOVED - their read engines swallow db errors into empty 200 payloads (pre-existing catch-to-zero) so a db failure never reaches the converted catch from a GET; the other 27 groups passed. lint-guards baseline lock: see final entry (`lint:guards` is run once at the very end).
+
 # 2026-10-27 - Remote batch 0-4 session: Batch 2 (final gate) complete - GREEN after triage
 
 All six gates below have now run, each exactly once per TEST-RUN DISCIPLINE (the full PG suite and the full backend mock suite each ran once; failures were fixed and only the failing files were rerun — never a second full suite). Full unfiltered output for every gate is saved under `logs/` (gitignored by the repo's own `*.log` rule).
@@ -1844,3 +2323,17 @@ R2b.17 committed `5e4b086`; STATE updated after commit. Next: remaining CRUD, sc
 - Three requested API comparisons: A `INV-0006` plain invoice EGP 1,200 + receipt: `JE-00016` Dr/Cr 1,200; delta 0 before/after receipt. B `INV-0010` valuation/retention: defect above; delta +900 after receipt. C `INV-0008` draft valuation EGP 1,500 via transition endpoint: no JE while draft/approved (expected delta +1,500), `JE-00020` Dr/Cr 1,500 at issued, delta 0 after issue and receipt. Supplemental full payment-certificate control `INV-0007` posted gross 1,000 with net AR 900/retention 100 and delta 0; separate draft-receipt control `INV-0009` also omitted the invoice JE. Five invoices and five receipts total, including the two controls; no cleanup.
 - Approval limits: GET HTTP 200 / 35 enabled rows (full role/action matrix in `docs/CLOSEOUT_LOG.md`). Above EGP 1M for `issue_purchase_order`: `owner` and `admin`, both 1B EGP. Distinct owner account approved pending request #1 for PO-00012 / EGP 1.1M; decision HTTP 200, execution HTTP 200 and `executed`. This starts PO workflow 9; the PO remains draft pending that workflow. No approval-limit rows changed; no approval-gap defect.
 - Local scratch command results: `run-f-readonly.js` 0; corrected AR observer `run-f-ar-resume.js` 0; `run-f-ar-retention.js` 0; corrected overdue reproduction `run-f-ar-overdue.js` 0; approval execution/readbacks `run-f-approval.js`, `run-f-approval-readback.js`, `run-f-final-readback.js`, `run-f-inv5-audit.js` all 0. An initial observer SQL aggregation failed and was corrected; no product-code failure. No test suite, build, full closeout gate, or Docker test stage was run. No push, production/deployment action, pilot/clone contact, reset, or source-code change.
+
+## 2026-11-02 - Role testing stop point
+Done: DEMO seed (project 6), forbidden + visibility probes, fixes + migrations 0085/0086 (committed). Blocker: access-matrix run returned 401 for all calls (session/login), UI pass never ran; earlier session was stopped by process overload. Evidence: e2e/role-testing/out/access-results.json, TEST_REPORT.md. Next: run access.js and ui.js once, serially, with a login delay; run gates; decide open items.
+
+## 2026-11-02 - Stop point (role testing follow-up)
+Blocker: rebuilding/restarting the live backend container was denied by the production-deploy guard, so migration 0087 and the masking/SoD/notification code are not live. Evidence: TEST_REPORT.md, results.json. Next action: owner approves the backend rebuild, then re-run visibility.js and the failed seed steps; decide the open policy items.
+
+## 2026-11-02 - Stop point (owner decisions batch)
+Done: masking scope widened, CEO/COO view, consultant_reviewer review-only, participants endpoint, seeds re-run, leak probe 0 leaks, targeted checks 24/24. Live backend rebuilt (0087-0090 applied).
+Pending: (1) frontend image rebuild so the hidden-value pass and dashboard empty state go live; (2) full frontend + full PG suite on a machine with deps (i18n:check needs typescript; page tests need react-router-dom); (3) masking decision for procurement/inventory/assets/legal etc. (list in TEST_REPORT.md); (4) review migration 0090 (one-row delete); (5) push is left to the owner.
+
+## 2026-11-02 - Stop point (after the dashboard fix)
+Done: masking leaf-only fix deployed (backend recreated with alias `construction-erp-backend`), UI pass 38/38, contract test 40/40, targeted checks 24/24, leak probe 0 leaks.
+Pending (owner): (1) frontend build + recreate together (steps 3+4) so the committed nginx.conf (unique backend alias) replaces the runtime nginx patch; (2) masking decisions for procurement/inventory/assets/legal/clients/suppliers/organizations/approvals/reports; (3) full frontend + PG + mock suites on a machine with deps (i18n:check needs typescript); (4) review migration 0090 (one-row delete); (5) consultant/subcontractor/testing-lab pilot accounts have no organization link; (6) push of the last commits (the auto-mode guard blocked the token push).

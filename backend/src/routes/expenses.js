@@ -1,6 +1,7 @@
 const { authorizedProjectId, authorizeProjectPayload } = require('../services/authorizedProject');
 const express = require('express');
 const router = express.Router();
+const { assertDirectDecision } = require('../services/directDecision');
 const Joi = require('joi');
 const { query, transaction } = require('../config/database');
 const { queryPaginated } = require('../utils/pagination');
@@ -8,7 +9,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
 const { journalExpenseCreated } = require('../utils/journal');
 const costAccrual = require('../services/costAccrual');
-const { typedFail } = require('../utils/typedRoute');
+const { typedFail, routeFail } = require('../utils/typedRoute');
 
 // An expense is posted once it has a ledger entry or a cost row (every expense since 2.7a). Its amount and
 // project then cannot change and it cannot be deleted: the ledger and the project cost would describe
@@ -51,7 +52,7 @@ router.get('/:id', authenticate, authorize(), async (req, res) => {
     const result = await query('SELECT e.*, u.name as created_by_name FROM expenses e LEFT JOIN users u ON e.created_by = u.id WHERE e.id = $1', [req.params.id]);
     if (result.rows.length === 0) return res.status(404).json({ success: false, error: 'Expense not found' });
     res.json({ success: true, data: result.rows[0] });
-  } catch (error) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error) { routeFail(res, error, 'expenses.GET /:id', req); }
 });
 
 router.post('/', authenticate, authorize(), async (req, res) => {
@@ -93,9 +94,9 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
       category: Joi.string().valid(...EXPENSE_CATEGORIES), description: Joi.string().allow(''),
       amount: Joi.number().positive(), date: Joi.date().iso(),
       project_id: Joi.number().integer().optional().allow(null), paid_by: Joi.string().allow(''),
-      notes: Joi.string().allow(''), status: Joi.string().valid('pending', 'approved', 'rejected'),
+      notes: Joi.string().allow(''), status: Joi.string().valid('pending', 'approved', 'rejected'), comment: Joi.string().trim().max(1000).allow('', null),
     }).min(1);
-    const { error, value } = schema.validate(req.body);
+    const { error, value: { comment, ...value } = {} } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
     authorizeProjectPayload(req, value);
 
@@ -111,12 +112,15 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
     params.push(req.params.id);
     const result = await transaction(async (client) => {
       const q = client.query.bind(client);
+      if (value.status !== undefined && value.status !== (row.status || 'pending')) {
+        await assertDirectDecision(q, { user: req.user, entityType: 'expenses', entityId: row.id, reason: comment });
+      }
       const updated = await q(`UPDATE expenses SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${idx} RETURNING *`, params);
-      if (updated.rows[0]) await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'update', module: 'expenses', description: `Updated expense #${req.params.id}`, entityId: req.params.id, entityType: 'expense' }, { query: q });
+      if (updated.rows[0]) await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'update', module: 'expenses', description: `Updated expense #${req.params.id}${comment ? `: ${comment}` : ''}`, entityId: req.params.id, entityType: 'expense' }, { query: q });
       return updated;
     });
     res.json({ success: true, data: result.rows[0] });
-  } catch (error) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error) { routeFail(res, error, 'expenses.PUT /:id', req); }
 });
 
 router.delete('/:id', authenticate, authorize(), async (req, res) => {
@@ -130,7 +134,7 @@ router.delete('/:id', authenticate, authorize(), async (req, res) => {
     });
     if (result.rows.length === 0) return res.status(404).json({ success: false, error: 'Expense not found' });
     res.json({ success: true, message: 'Expense deleted' });
-  } catch (error) { res.status(500).json({ success: false, error: error.message }); }
+  } catch (error) { routeFail(res, error, 'expenses.DELETE /:id', req); }
 });
 
 module.exports = router;

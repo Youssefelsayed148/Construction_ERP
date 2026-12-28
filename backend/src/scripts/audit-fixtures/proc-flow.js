@@ -14,7 +14,7 @@ const tableOf = { pr: 'purchase_requests', po: 'purchase_orders' };
 const decideUntil = async (ctx, kind, id, want) => {
   for (let i = 0; i < 8; i += 1) {
     if ((await ctx.one(`SELECT status FROM ${tableOf[kind]} WHERE id = $1`, [id])).status === want) return;
-    await ctx.api('POST', `/api/procurement/${kind}/${id}/decide`, { decision: 'approve' });
+    await ctx.api('POST', `/api/procurement/${kind}/${id}/decide`, { decision: 'approve', comment: 'owner decision' });
   }
   throw new Error(`${kind} ${id} did not reach ${want}`);
 };

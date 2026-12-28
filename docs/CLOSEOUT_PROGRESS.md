@@ -1,3 +1,66 @@
+# 2026-10-28 - Session G continuation COMPLETE (push pending owner credentials)
+
+All G-scope items closed. G1.2 finished: 0075 (procurement, cherry-picked) + 0076-0083 (commercial/finance,
+QA/HSE, doc control, handover/maintenance, HR, schedule/work, inventory/materials, workflow-engine/misc/infra)
+= 70 tables with NOT VALID status CHECK constraints; vocabularies derived from every writer via a 4-agent
+sweep with file:line citations; 3 unvalidated PUT status schemas tightened (payroll, assets, maintenance) so
+the API cannot violate the CHECKs; `backend/scripts/validate-status-constraints.sql` + docs/MIGRATIONS.md
+note added. G1.3-G1.6 integrated from `wip/g1-3-to-6-notifications-boq-audit-rfi` (SMTP adapter, BOQ error
+display, npm audit fixes, doccontrol Deprecation/Sunset headers with a hand-merged POST_LAUNCH_BACKLOG row).
+G2 completed: 7 screens cherry-picked from `wip/g2-screens-7-of-8`, then the workflow-template editor (new
+`/api/workflow-templates` router + 8th AdminWorkspace screen) and the G2.9 connectivity script were built;
+first script run found and fixed a real gap (admin.fields.end_date missing in both locales). End-of-session
+gates each run once: lint-guards ok (after converting 4 raw-error catches the cherry-picks reintroduced),
+i18n:check ok, i18n:parity ok (37 namespaces / 3157 keys), i18n:inventory --check ok, connectivity ALL
+PASSED (20 screens). Live PG verification was done on an in-memory PostgreSQL 18.6 (PGlite) instance because
+the sandbox has no local Postgres/docker: 145 migrations applied, idempotent re-run 0 applied, all 70
+VALIDATE lines green. BLOCKED: final `git push` (no GitHub credentials in sandbox) - 24 local commits, HEAD
+f5d8d38, await `git push origin closeout/batch-a-to-6`. Full detail: STATE.md and docs/CLOSEOUT_LOG.md.
+
+# 2026-10-28 - Session T COMPLETE: launch readiness verdict
+
+`docs/LAUNCH_READINESS.md` (new) and `docs/GO_NOGO.md` (evidence columns updated with this session's real
+command output) are the closing deliverables. Verdict: **NO-GO**, unchanged. 0 confirmed Blockers, ~20
+Majors still open (owner/human decisions or screens/migrations an agent session can pick up next - full
+list and an ordered 10-step remaining path to launch, each step labelled agent/owner/operator/UAT, are in
+`docs/LAUNCH_READINESS.md`), 11 Minors in `docs/POST_LAUNCH_BACKLOG.md` not blocking. See `STATE.md`'s
+"T-SESSION COMPLETE SUMMARY" for the full batch list and what changed vs. what's left.
+
+# 2026-10-28 - Session T, Batch T1 (single full verification run)
+
+Full PG suite and backend mock suite each run exactly once; both found a handful of pre-existing stale
+test expectations (never a product defect - each traced to code that has always behaved the documented
+way) plus one test-infrastructure artifact (shared rate-limit bucket across the full PG run, not fixed,
+recorded as understood). All 5 test-code fixes applied are under 40 lines, test-only, and reconfirmed green
+by rerunning each file alone. `lint:guards`, frontend suites, all three i18n gates, and the frontend
+production build all passed clean on the first run. Full detail: `docs/CLOSEOUT_LOG.md`'s 2026-10-28
+"Batch T1" entry. Next: the launch-readiness verdict and final report.
+
+# 2026-10-28 - Session T, Batch T2/T3/T5
+
+New real-PG tests authored and run together once: `golden-journey.pg.test.js` (contract through warranty,
+the RFQ/award step `golden-chain.pg.test.js` skips, plus everything past procurement - site progress,
+client valuation/retention, invoice issue/receipt, variation, handover/warranty) and
+`t3-role-coverage.pg.test.js` (47 tests: generated sidebar-vs-API sweep for all 33 canonical roles,
+list-endpoint project-scope checks, external-portal id-guessing). Combined result: 48 passed, 1 skipped
+(warranty-claim sub-step, no proven contract, documented), 0 failed. `docs/UAT_EXECUTION_KIT.md` (new, T5)
+extends `docs/UAT_PILOT.md` to the full lifecycle across all roles and portals. Full detail and the four
+bugs found/fixed while authoring the journey test are in `docs/CLOSEOUT_LOG.md`'s and `STATE.md`'s
+2026-10-28 entries. Next: the single T1 verification run, then the launch-readiness verdict.
+
+# 2026-10-28 - Session T, Batch T0/T0.6/T4
+
+Whole-system reconciliation (T0) and screen/API/DB/role coverage audit (T0.6, required) complete:
+`docs/CLOSEOUT_RECONCILIATION.md` (new) is the full phase-by-phase evidence table, re-derived from code
+rather than copied from prior docs. `docs/ERP_CLOSEOUT_PLAN.md` and `docs/CLOSEOUT_GAPS.md` corrected in
+place for items found DONE but still marked open or stale; `docs/POST_LAUNCH_BACKLOG.md` (new) holds every
+Minor finding. Pilot-environment readiness (T4) run against a throwaway PostgreSQL 16 database: migration
+idempotency, reconciliation (`reconcile-database.js`), data-cleaning report, and a full backup/restore
+rehearsal all passed; `smoke:staging` NOT RUN (needs a Docker Compose pilot stack not provisioned here).
+Full command output and the complete finding list are in `docs/CLOSEOUT_LOG.md`'s and `STATE.md`'s
+2026-10-28 entries. No product code changed this batch. Next: T2 golden journey test, T3 role/permission
+tests, T5 UAT kit, then the single T1 verification run.
+
 # 2026-10-19 - Screen 5 project calendars section
 
 - Placement: ProjectDetail.js project setup area (above Phases). New component `frontend/src/components/project/ProjectCalendars.js` mounted with locale/t props; ProjectWizard.js rejected (creation-time only) and Schedule.js rejected (different `calendars` entity at `/api/schedule/calendars`).
@@ -1872,3 +1935,33 @@ Implementation 854e8bd and LF checkpoint 855ee52 committed. Pilot migrate exited
 - lint:guards, frontend i18n:check, i18n:parity, lint:api: all green on first run.
 - Commits: fda42d4 (PG triage), 6fd3dc6 (mock triage), plus this docs commit. Full session commit list and gate table in STATE.md.
 - NOT RUN: demo-stack items (B1 repair --apply, --approval-limits stage), remote CI.
+
+## 2026-10-27 - Session F: F1 + F2 (hardening, error contract)
+
+- F1: denial-audit dedupe (bounded, 60s window); MIR-already-decided 400->409 review fix; svcError typed throws (~125 sites, 6 new EN/AR codes); document mutations on auditedMutation + ip/request id for all auditedMutation callers.
+- F2: raw error-message route sites 366 -> 0 via routeFail (32 files); `upload_rejected` EN/AR key.
+- Focused tests: f1-denial-dedupe 4/4, f1-typed-service-errors 18/18, f1-documents-audit 9/9, f2-error-contract 27 groups pass (3 groups dropped, see STATE.md).
+- NOT RUN: all suites, build (deferred to Session T).
+
+## 2026-10-27 - Session F: F3 (portal grants, rejected-delivery record, decisions)
+
+- F3: portal grants 0072 + family-based data gates + LandingRedirect; C-PROC-002 supplier-collection record 0073 (service, route, audit fixture, UI, EN/AR); owner_ceo census item dropped (docs); approval-limits decision sheet written.
+- Focused tests: f3-portal-family 19/19, f3-mir-supplier-collection 8/8, frontend portalFamily + Sidebar 32/32.
+- NOT RUN: all suites, build, PG files (nav-visibility.pg.test.js edited, node --check only).
+
+## 2026-10-27 - Session F: F4 (Arabic PDF, inline branches) + final report
+
+- F4: production Arabic PDF (Chromium + bundled fonts, fails closed), CSV hygiene tested; inlineBranches 53->0 and rawEnumRendering 1->0 via shared helpers/enum keys; ARABIC_REVIEW_PACK regenerated (NOT a native sign-off).
+- Final static checks run once: lint:guards --update (baseline wrote; raw-error-message {} ), i18n:inventory (baseline), i18n:parity ok (37 namespaces, 3072 keys); i18n:check ok (run mid-F4, not at the very end).
+- NOT RUN: all suites and build (deferred to Session T).
+
+- 2026-11-02: role testing + DEMO data partially done (see TEST_REPORT.md). Remaining: access matrix run, UI pass, open items 1-7, gates.
+
+- 2026-11-02: role-testing follow-up done except live deploy of the new code (blocked) and re-running failed seed steps; see TEST_REPORT.md.
+
+- 2026-11-02: owner decisions 1-5 implemented and deployed (backend); frontend rebuild + full-suite re-run pending; see TEST_REPORT.md.
+
+## 2026-12-28 - Hardening phases 0-8 (owner approved)
+
+- Code complete on `closeout/batch-a-to-6`, local only. Done, not done, decisions and gaps: top of `STATE.md`. Results: end of `docs/CLOSEOUT_LOG.md`.
+- New reference: `docs/ROLES_AND_APPROVALS.md` (tabs of every role, approval chains).

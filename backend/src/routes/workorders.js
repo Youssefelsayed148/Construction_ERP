@@ -10,8 +10,28 @@ const { auditedTransaction } = require('../utils/auditedTransaction');
 const { auditedMutation } = require('../utils/auditedMutation');
 const inventoryEngine = require('../services/inventoryEngine');
 const { reasonFrom } = require('../utils/reason');
+const { svcError } = require('../utils/serviceErrors');
+const { routeFail } = require('../utils/typedRoute');
+const { PORTAL_FAMILY_BY_ROLE } = require('../services/portalFamily');
 
 const WO_STATUSES = ['planned', 'in_progress', 'completed', 'cancelled'];
+
+// Who a work order on this project may be assigned to: id, name and role only. Judged as work-orders 'edit'
+// (ACTION_OVERRIDES), so it does not open the user directory. Portal users are never assignable.
+router.get('/project/:projectId/assignable-people', authenticate, authorize(), async (req, res) => {
+  try {
+    const data = await queryPaginated(req, res, query, {
+      sql: `SELECT u.id, u.name, u.role FROM users u
+             WHERE u.is_active = TRUE AND NOT (u.role = ANY($2))
+               AND EXISTS (SELECT 1 FROM user_project_roles upr
+                            WHERE upr.user_id = u.id AND (upr.project_id IS NULL OR upr.project_id = $1)
+                              AND (upr.expires_at IS NULL OR upr.expires_at >= CURRENT_DATE))`,
+      params: [req.params.projectId, Object.keys(PORTAL_FAMILY_BY_ROLE)],
+      orderBy: [{ column: 'name' }, { column: 'id' }],
+    });
+    res.json({ success: true, data: data.rows });
+  } catch (e) { routeFail(res, e, 'workorders.GET /project/:projectId/assignable-people', req); }
+});
 
 router.get('/project/:projectId', authenticate, authorize(), async (req, res) => {
   try {
@@ -29,7 +49,7 @@ router.get('/project/:projectId', authenticate, authorize(), async (req, res) =>
        LEFT JOIN boq_sections bs ON wo.boq_section_id = bs.id
        WHERE ${conds.join(' AND ')} ORDER BY wo.created_at DESC`, params: p, orderBy: [{"column":"created_at","direction":"DESC"}] });
     res.json({ success: true, data: data.rows });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.GET /project/:projectId', req); }
 });
 
 router.get('/:id', authenticate, authorize(), async (req, res) => {
@@ -45,7 +65,7 @@ router.get('/:id', authenticate, authorize(), async (req, res) => {
     ]);
 
     res.json({ success: true, data: { ...wo.rows[0], materials: materials.rows, labor: labor.rows, equipment: equipment.rows, completions: completions.rows } });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.GET /:id', req); }
 });
 
 router.post('/', authenticate, authorize(), async (req, res) => {
@@ -68,7 +88,7 @@ router.post('/', authenticate, authorize(), async (req, res) => {
       [authorizedProjectId(req, value), value.phase_id, value.boq_section_id, value.title_ar, value.title_ar, value.title_en || value.title_ar, value.description, value.planned_start_date, value.planned_end_date, value.assigned_to, value.notes]
     ), (result) => ({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'work_orders', description: `Created WO: ${value.title_ar}`, entityId: result.rows[0].id, entityType: 'work_order' }));
     res.status(201).json({ success: true, data: r.rows[0] });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.POST /', req); }
 });
 
 router.put('/:id', authenticate, authorize(), async (req, res) => {
@@ -95,7 +115,7 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
     });
     if (!out.data) return res.status(404).json({ success: false, error: 'Work order not found' });
     res.json({ success: true, data: out.data });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.PUT /:id', req); }
 });
 
 // A work order carries cost records (materials issued from stock, labor, equipment, completions), so it is
@@ -119,7 +139,7 @@ router.delete('/:id', authenticate, authorize(), async (req, res) => {
     }
 
     res.json({ success: true, message: 'Work order cancelled' });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.DELETE /:id', req); }
 });
 
 // Materials
@@ -129,7 +149,7 @@ router.get('/:id/materials', authenticate, authorize(), async (req, res) => {
     if (wo.rows.length === 0) return res.status(404).json({ success: false, error: 'Work order not found' });
     const r = await queryPaginated(req, res, query, { sql: 'SELECT wom.*, im.code as item_code, im.name_en, im.name_ar FROM work_order_materials wom LEFT JOIN item_master im ON wom.item_id = im.id WHERE wom.work_order_id = $1 ORDER BY wom.id', params: [req.params.id], orderBy: [{"column":"id","direction":"ASC"}] });
     res.json({ success: true, data: r.rows });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.GET /:id/materials', req); }
 });
 
 router.post('/:id/materials', authenticate, authorize(), async (req, res) => {
@@ -150,7 +170,7 @@ router.post('/:id/materials', authenticate, authorize(), async (req, res) => {
       if (value.warehouse_id && value.actual_quantity > 0) {
         const balances = await inventoryEngine.getBalances(txQuery, value.warehouse_id, value.item_id);
         if (balances.available < value.actual_quantity) {
-          throw new Error(`Insufficient stock: ${balances.available} available, ${value.actual_quantity} requested`);
+          throw svcError(400, 'insufficient_stock', `Insufficient stock: ${balances.available} available, ${value.actual_quantity} requested`);
         }
       }
 
@@ -181,7 +201,7 @@ router.post('/:id/materials', authenticate, authorize(), async (req, res) => {
     });
 
     res.status(201).json({ success: true, message: 'Material issued' });
-  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.POST /:id/materials', req); }
 });
 
 // Labor (planning only, no cost)
@@ -191,7 +211,7 @@ router.get('/:id/labor', authenticate, authorize(), async (req, res) => {
     if (wo.rows.length === 0) return res.status(404).json({ success: false, error: 'Work order not found' });
     const r = await queryPaginated(req, res, query, { sql: 'SELECT * FROM work_order_labor WHERE work_order_id = $1 ORDER BY work_date, id', params: [req.params.id], orderBy: [{"column":"work_date","direction":"ASC"},{"column":"id","direction":"ASC"}] });
     res.json({ success: true, data: r.rows });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.GET /:id/labor', req); }
 });
 
 router.post('/:id/labor', authenticate, authorize(), async (req, res) => {
@@ -212,7 +232,7 @@ router.post('/:id/labor', authenticate, authorize(), async (req, res) => {
       return { data: r.rows[0], entityId: r.rows[0].id, after: r.rows[0], description: `Recorded labor for WO #${req.params.id}: ${value.skill_category} x${value.worker_count}` };
     });
     res.status(201).json({ success: true, data: out.data });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.POST /:id/labor', req); }
 });
 
 // Equipment
@@ -222,7 +242,7 @@ router.get('/:id/equipment', authenticate, authorize(), async (req, res) => {
     if (wo.rows.length === 0) return res.status(404).json({ success: false, error: 'Work order not found' });
     const r = await queryPaginated(req, res, query, { sql: 'SELECT woe.*, a.code as equipment_code FROM work_order_equipment woe LEFT JOIN assets a ON woe.equipment_id = a.id WHERE woe.work_order_id = $1 ORDER BY woe.work_date, woe.id', params: [req.params.id], orderBy: [{"column":"work_date","direction":"ASC"},{"column":"id","direction":"ASC"}] });
     res.json({ success: true, data: r.rows });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.GET /:id/equipment', req); }
 });
 
 router.post('/:id/equipment', authenticate, authorize(), async (req, res) => {
@@ -243,7 +263,7 @@ router.post('/:id/equipment', authenticate, authorize(), async (req, res) => {
       return { data: r.rows[0], entityId: r.rows[0].id, after: r.rows[0], amount: total_cost, description: `Recorded equipment for WO #${req.params.id}: asset ${value.equipment_id} ${value.hours}h` };
     });
     res.status(201).json({ success: true, data: out.data });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.POST /:id/equipment', req); }
 });
 
 // Work Completions
@@ -253,7 +273,7 @@ router.get('/:id/completions', authenticate, authorize(), async (req, res) => {
     if (wo.rows.length === 0) return res.status(404).json({ success: false, error: 'Work order not found' });
     const r = await queryPaginated(req, res, query, { sql: 'SELECT wc.*, u.name as verified_name FROM work_completions wc LEFT JOIN users u ON wc.verified_by = u.id WHERE wc.work_order_id = $1 ORDER BY wc.completion_date, wc.id', params: [req.params.id], orderBy: [{"column":"completion_date","direction":"ASC"},{"column":"id","direction":"ASC"}] });
     res.json({ success: true, data: r.rows });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.GET /:id/completions', req); }
 });
 
 router.post('/:id/completions', authenticate, authorize(), async (req, res) => {
@@ -310,7 +330,7 @@ router.post('/:id/completions', authenticate, authorize(), async (req, res) => {
     });
 
     res.status(201).json({ success: true, data: completionAudit.data });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.POST /:id/completions', req); }
 });
 
 router.put('/:woId/completions/:compId/verify', authenticate, authorize(), async (req, res) => {
@@ -357,7 +377,7 @@ router.put('/:woId/completions/:compId/verify', authenticate, authorize(), async
       await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: status, module: 'work_orders', description: `${status === 'verified' ? 'Verified' : 'Rejected'} work completion #${req.params.compId}`, entityId: req.params.compId, entityType: 'work_completion' }, { query: (text, params) => client.query(text, params) });
     });
     res.json({ success: true, message: status === 'verified' ? 'Verified' : 'Rejected' });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'workorders.PUT /:woId/completions/:compId/verify', req); }
 });
 
 module.exports = router;

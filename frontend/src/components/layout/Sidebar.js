@@ -1,22 +1,28 @@
+import { portalFamilyOf } from '../../utils/portalFamily';
 import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../store';
 import { authService } from '../../services/api';
 import { useLocale } from '../../hooks/useLocale';
 import { translateRole } from '../../i18n/enums';
-import { LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, LogOut, Globe, HardHat, Bot, Settings as SettingsIcon, Warehouse, Bell, TrendingUp } from 'lucide-react';
+import { isMenuItemVisible } from '../../utils/access';
+import { permittedAdminAreas } from '../../pages/AdminWorkspace';
+import { otherLocale, LOCALE_BADGE } from '../../i18n/config';
+import { LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, PackageCheck, KeyRound, LogOut, Globe, HardHat, Bot, Settings as SettingsIcon, Warehouse, Bell, TrendingUp, Wallet } from 'lucide-react';
 
-// Labels are catalog keys (navigation.items.*), never literal text.
-const mainMenuItems = [
+// Labels are catalog keys (navigation.items.*), never literal text. App.js guards each page with the same item.
+export const mainMenuItems = [
   { path: '/dashboard', icon: LayoutDashboard, labelKey: 'dashboard', module: 'dashboard' },
   { path: '/projects', icon: Briefcase, labelKey: 'projects', module: 'projects' },
-  { path: '/inventory', icon: Package, labelKey: 'inventory', module: 'inventory' },
+  { path: '/inventory', icon: Package, labelKey: 'inventory', module: 'inventory', openWith: ['items', 'view'] },
+  { path: '/deliveries', icon: PackageCheck, labelKey: 'deliveries', module: 'procurement', action: 'receive' },
   { path: '/reservations', icon: Warehouse, labelKey: 'reservations', module: 'warehouses' },
   { path: '/procurement/comparison', icon: ClipboardList, labelKey: 'procurementComparison', module: 'procurement', action: 'see_supplier_value' },
   { path: '/clients', icon: Users, labelKey: 'clients', module: 'clients' },
   { path: '/suppliers', icon: Truck, labelKey: 'suppliers', module: 'suppliers' },
   { path: '/assets', icon: Wrench, labelKey: 'assets', module: 'assets' },
-  { path: '/hr', icon: Users, labelKey: 'hr', module: 'hr' },
+  { path: '/hr', icon: Users, labelKey: 'hr', module: 'hr', end: true },
+  { path: '/hr/payroll', icon: Wallet, labelKey: 'payroll', module: 'payroll' },
   { path: '/expenses', icon: DollarSign, labelKey: 'expenses', module: 'expenses' },
   { path: '/invoices', icon: Receipt, labelKey: 'invoices', module: 'invoices' },
   { path: '/cash-flow', icon: TrendingUp, labelKey: 'cashFlow', module: 'finance-ledger' },
@@ -24,10 +30,10 @@ const mainMenuItems = [
   { path: '/approvals', icon: ClipboardList, labelKey: 'approvals', module: 'approvals' },
   { path: '/my-actions', icon: ListChecks, labelKey: 'myActions', module: 'actions' },
   { path: '/notification-preferences', icon: Bell, labelKey: 'notificationPreferences', module: 'notifications' },
-  { path: '/settings', icon: SettingsIcon, labelKey: 'settings', module: 'settings', roles: ['owner', 'admin'] },
-  { path: '/admin/organizations', icon: SettingsIcon, labelKey: 'adminWorkspaces', roles: ['owner', 'admin', 'owner_ceo', 'coo'] },
-  // Phase 27 — owner/admin only (filtered below).
-  { path: '/agent-activity', icon: Bot, labelKey: 'agentActivity', module: 'agent', action: 'view', roles: ['owner', 'admin'] },
+  // Settings is the ledger account mapping, which the API limits to the company authorities.
+  { path: '/settings', icon: SettingsIcon, labelKey: 'settings', module: 'finance-ledger', topRole: true },
+  { path: '/admin', icon: SettingsIcon, labelKey: 'adminWorkspaces', when: (user) => permittedAdminAreas(user).length > 0 },
+  { path: '/agent-activity', icon: Bot, labelKey: 'agentActivity', module: 'agent', topRole: true },
 ];
 
 const portalMenuItems = {
@@ -37,28 +43,9 @@ const portalMenuItems = {
   supplier: [{ path: '/supplier-portal', icon: Truck, labelKey: 'portals.supplier', module: 'portal', action: 'view' }],
 };
 
-// The canonical external roles of migration 0031 are project-bound mirrors of
-// the four legacy alias roles, so each one maps to the portal menu of its
-// alias family: the same single entry and the same path the legacy role
-// already gets - nothing is added beyond what those legacy roles reach.
-// The mapping is role-authoritative (the legacy keys only pass the grant
-// filter because their own grants include their portal module); the backend
-// policy remains the enforcement point for every portal API.
-const CANONICAL_PORTAL_FAMILY = {
-  client_executive: 'client',
-  client_reviewer: 'client',
-  // 0031 describes pmc_manager as client-side supervision reads with the
-  // see_client_value lens and grants it no consultant-module permissions.
-  pmc_manager: 'client',
-  consultant_coordinator: 'consultant',
-  consultant_reviewer: 'consultant',
-  subcontractor_manager: 'subcontractor',
-  subcontractor_site_engineer: 'subcontractor',
-  // An external service provider mirroring the supplier shape: ('portal','view')
-  // plus its own domain module.
-  testing_lab: 'supplier',
-  supplier_sales: 'supplier',
-};
+// The canonical external roles of migration 0031 are project-bound mirrors of the four legacy alias roles
+// (utils/portalFamily.js), so each one gets the portal menu of its alias family. Role-authoritative: the backend
+// policy (migration 0072 grants the same portal modules) remains the enforcement point for every portal API.
 
 const labelFor = (t, item) => t(item.labelKey.startsWith('portals.') ? `navigation.${item.labelKey}` : `navigation.items.${item.labelKey}`);
 
@@ -67,24 +54,10 @@ function Sidebar({ mobileOpen = false, onNavigate }) {
   const navigate = useNavigate();
   const { t, setLocale, locale } = useLocale();
   const user = authService.getCurrentUser();
-  const portalFamily = CANONICAL_PORTAL_FAMILY[user?.role];
-  const portalMenu = portalMenuItems[user?.role] || (portalFamily ? portalMenuItems[portalFamily] : null);
-  const base = portalMenu || mainMenuItems;
-  const modules = Array.isArray(user?.policy_modules) ? user.policy_modules : user?.module_permissions;
-  const permissions = user?.policy_permissions;
-  const hasModule = (module) => !module || (Array.isArray(modules)
-    && (modules.includes('*') || modules.includes('all') || modules.includes(module)));
-  const hasPermission = (module, action = 'view') => {
-    if (!module) return true;
-    if (Array.isArray(permissions)) return permissions.some((grant) =>
-      (grant.module === '*' || grant.module === module) && (grant.action === '*' || grant.action === action));
-    // Compatibility for sessions created before the API returned effective policy grants.
-    return action === 'view' && hasModule(module);
-  };
-  // Portally mapped canonical external roles get their alias's menu verbatim;
-  // every other session keeps the grant-filtered menu.
-  const menuItems = base.filter((item) => (!item.roles || item.roles.includes(user?.role))
-    && (Boolean(portalFamily) || (hasModule(item.module) && hasPermission(item.module, item.action))));
+  const portalFamily = portalFamilyOf(user?.role);
+  const portalMenu = portalFamily ? portalMenuItems[portalFamily] : null;
+  // External roles get their portal menu verbatim; every other session keeps the grant-filtered menu.
+  const menuItems = portalMenu || mainMenuItems.filter((item) => isMenuItemVisible(user, item));
 
   const handleLogout = () => {
     logout();
@@ -92,7 +65,7 @@ function Sidebar({ mobileOpen = false, onNavigate }) {
   };
 
   const toggleLocale = () => {
-    setLocale(locale === 'ar' ? 'en' : 'ar');
+    setLocale(otherLocale(locale));
   };
 
   return (
@@ -109,6 +82,7 @@ function Sidebar({ mobileOpen = false, onNavigate }) {
           <NavLink
             key={item.path}
             to={item.path}
+            end={item.end}
             className={({ isActive }) =>
               `nav-item${isActive ? ' active' : ''}`
             }
@@ -123,8 +97,8 @@ function Sidebar({ mobileOpen = false, onNavigate }) {
       <div className="sidebar-footer">
         <button onClick={toggleLocale} className="locale-toggle" title={t('navigation.actions.switchLanguage')} aria-label={t('navigation.actions.switchLanguage')}>
           <Globe size={16} aria-hidden="true" />
-          <span style={{ fontSize: '12px', marginInlineStart: '6px' }} lang={locale === 'ar' ? 'en' : 'ar'}>
-            {locale === 'ar' ? 'EN' : 'ع'}
+          <span style={{ fontSize: '12px', marginInlineStart: '6px' }} lang={otherLocale(locale)}>
+            {LOCALE_BADGE[otherLocale(locale)]}
           </span>
         </button>
 
@@ -132,6 +106,10 @@ function Sidebar({ mobileOpen = false, onNavigate }) {
           <span className="user-name-sidebar">{user?.name || t('navigation.user.fallbackName')}</span>
           <span className="user-role-sidebar">{user?.role ? translateRole(t, user.role) : ''}</span>
         </div>
+
+        <NavLink to="/account/password" className="account-password-link" onClick={onNavigate} title={t('navigation.actions.changePassword')} aria-label={t('navigation.actions.changePassword')}>
+          <KeyRound size={18} aria-hidden="true" />
+        </NavLink>
 
         <button onClick={handleLogout} className="logout-btn" title={t('navigation.actions.logout')} aria-label={t('navigation.actions.logout')}>
           <LogOut size={18} aria-hidden="true" />

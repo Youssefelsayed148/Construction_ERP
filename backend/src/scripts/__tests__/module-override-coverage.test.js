@@ -13,12 +13,15 @@ describe('module overrides', () => {
     for (const r of routesOf('projects')) expect([r.path, policy.effectiveModule({ policyRoute: r.path }, 'projects')]).toEqual([r.path, 'projects']);
   });
 
-  test('delivery, MIR and GRN routes are "inventory"; PR, RFQ and PO routes stay "procurement"', () => {
+  test('MIR and GRN routes are "inventory"; PR, RFQ, PO and receiving routes are "procurement"', () => {
     const inventory = routesOf('procurement').filter((r) => policy.effectiveModule({ policyRoute: r.path }, 'procurement') === 'inventory').map((r) => `${r.method} ${r.path}`);
+    // POST /mir/:id/supplier-collection (migration 0073, F3's C-PROC-002 rejected-delivery flow) closes out
+    // a rejected MIR's supplier-collection status - same inventory domain as the rest of this list; the
+    // expectation was simply never updated when that route was added (closeout T1, 2026-10-28).
     expect(inventory.sort()).toEqual([
-      'GET /documents/grn/:id', 'POST /deliveries', 'POST /deliveries/:id/mir', 'POST /grn/:id/returns', 'POST /mir/:id/decide', 'POST /mir/:id/grn',
+      'GET /documents/grn/:id', 'POST /deliveries/:id/mir', 'POST /grn/:id/returns', 'POST /mir/:id/decide', 'POST /mir/:id/grn', 'POST /mir/:id/supplier-collection',
     ]);
-    for (const p of ['/pr', '/pr/:id/decide', '/rfq', '/po/:id/issue', '/invoices']) {
+    for (const p of ['/pr', '/pr/:id/decide', '/rfq', '/po/:id/issue', '/invoices', '/deliveries', '/deliveries/receiving']) {
       expect(policy.effectiveModule({ policyRoute: p }, 'procurement')).toBe('procurement');
     }
   });
@@ -28,7 +31,7 @@ describe('action overrides', () => {
   const MOUNT_FILES = {
     approvals: 'approvals', commercial: 'commercial', consultant: 'consultant', 'client-portal': 'client', docs: 'doccontrol', 'finance-ledger': 'financeLedger', handover: 'handover',
     procurement: 'procurement', projects: 'projects', qhse: 'qhse', subcontractors: 'subcontractors', 'work-orders': 'workorders', reports: 'reports',
-    invoices: 'invoices', items: 'items', payments: 'payments', suppliers: 'suppliers', inventory: 'inventory', materials: 'materials',
+    invoices: 'invoices', quantities: 'quantities', items: 'items', payments: 'payments', suppliers: 'suppliers', inventory: 'inventory', materials: 'materials', notifications: 'notifications',
   };
 
   test('every override matches a real route with that method', () => {
@@ -45,7 +48,13 @@ describe('action overrides', () => {
     expect(act('docs', 'POST', '/documents/:id/submit')).toBe('submit');
     expect(act('procurement', 'POST', '/po/:id/issue')).toBe('issue_financial_document');
     expect(act('procurement', 'GET', '/rfq/:id/comparison')).toBe('see_supplier_value');
+    expect(act('procurement', 'GET', '/deliveries/receiving')).toBe('receive');
+    expect(act('procurement', 'POST', '/deliveries')).toBe('receive');
+    expect(act('procurement', 'POST', '/deliveries/:id/mir')).toBe('create');
     expect(act('docs', 'POST', '/rfis')).toBe('create');
+    // a user's own notification feed: mark-read / retry are edits, since no canonical role holds notifications.create
+    expect(act('notifications', 'POST', '/:id/read')).toBe('edit');
+    expect(act('notifications', 'POST', '/deliveries/:id/retry')).toBe('edit');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'approved' })).toBe('approve');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'rejected' })).toBe('reject');
     expect(act('consultant', 'POST', '/variations/:id/recommendation', null, { decision: 'approve' })).toBe('approve');

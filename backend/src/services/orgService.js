@@ -15,6 +15,7 @@
 'use strict';
 
 const database = require('../config/database');
+const { isTopRole } = require('./roles');
 
 const query = database.query.bind(database);
 
@@ -304,7 +305,7 @@ const DELEGATION_SCOPES = ['*', 'approvals'];
 
 async function listDelegations(q, actor) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
-  const privileged = actor && (actor.role === 'owner' || actor.role === 'admin');
+  const privileged = actor && isTopRole(actor.role);
   if (privileged) {
     return (await q(
       `SELECT d.*, du.name AS delegate_name, du.role AS delegate_role, fu.name AS delegator_name, fu.role AS delegator_role
@@ -377,7 +378,7 @@ async function deactivateDelegation(q, actor, id) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
   const existing = (await q('SELECT * FROM delegations WHERE id = $1', [toNum(id)])).rows[0];
   if (!existing) throw new OrgNotFoundError(`Delegation #${id} not found`, 'delegation_not_found', { delegation_id: toNum(id) });
-  const privileged = actor && (actor.role === 'owner' || actor.role === 'admin');
+  const privileged = actor && isTopRole(actor.role);
   if (!privileged && toNum(actor.id) !== toNum(existing.delegate_from_user_id)) {
     throw new OrgForbiddenError('Only the delegator (or an owner/admin) can deactivate a delegation', 'delegation_not_mine', { delegation_id: toNum(id) });
   }
@@ -395,7 +396,7 @@ async function deactivateDelegation(q, actor, id) {
 async function listQualifications(q, actor, { user_id = null } = {}) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
   const target = toNum(user_id) ?? toNum(actor.id);
-  const privileged = actor && (actor.role === 'owner' || actor.role === 'admin');
+  const privileged = actor && isTopRole(actor.role);
   const rows = (await q(
     `SELECT oq.*, u.name AS user_name FROM org_qualifications oq JOIN users u ON u.id = oq.user_id
       WHERE ($1::int IS NULL OR oq.user_id = $1) ORDER BY oq.id DESC`, [target])).rows;
@@ -409,7 +410,7 @@ async function listQualifications(q, actor, { user_id = null } = {}) {
 async function createQualification(q, actor, { user_id = null, name_ar, name_en, issuer, issued_on, expires_on }) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
   const target = user_id == null ? toNum(actor.id) : toNum(user_id);
-  const privileged = actor && (actor.role === 'owner' || actor.role === 'admin');
+  const privileged = actor && isTopRole(actor.role);
   if (target !== toNum(actor.id) && !privileged) {
     throw new OrgForbiddenError('Only an owner/admin can record a qualification for someone else', 'qualification_not_mine');
   }
@@ -428,7 +429,7 @@ async function deleteQualification(q, actor, id) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
   const existing = (await q('SELECT * FROM org_qualifications WHERE id = $1', [toNum(id)])).rows[0];
   if (!existing) throw new OrgNotFoundError(`Qualification #${id} not found`, 'qualification_not_found', { qualification_id: toNum(id) });
-  const privileged = actor && (actor.role === 'owner' || actor.role === 'admin');
+  const privileged = actor && isTopRole(actor.role);
   if (toNum(existing.user_id) !== toNum(actor.id) && !privileged) {
     throw new OrgForbiddenError('Only the qualification holder (or an owner/admin) can delete it', 'qualification_not_mine', { qualification_id: toNum(id) });
   }

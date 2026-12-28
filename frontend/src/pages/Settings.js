@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { accountMappingsApi, authService } from '../services/api';
 import { useLocale } from '../hooks/useLocale';
 import { ErrorState, LoadingState } from '../components/common/States';
+import { isTopRole, roleMatches } from '../utils/roles';
 
 export default function Settings() {
   const { t, locale } = useLocale();
@@ -12,8 +13,8 @@ export default function Settings() {
   const [busyKey, setBusyKey] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const canManage = ['owner', 'admin'].includes(user?.role);
-  const canConfirm = user?.role === 'owner';
+  const canManage = isTopRole(user?.role);
+  const canConfirm = roleMatches(user?.role, ['owner']);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');

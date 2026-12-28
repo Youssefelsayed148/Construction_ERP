@@ -2,7 +2,7 @@ const { authorizeProjectPayload } = require('../services/authorizedProject');
 const express = require('express');
 const router = express.Router();
 const Joi = require('joi');
-const { query, transaction } = require('../config/database');
+const { query, rawQuery, transaction } = require('../config/database');
 const { queryPaginated, paginateRows } = require('../utils/pagination');
 const { authenticate, authorize } = require('../middleware/auth');
 const { logActivity, fireEvent } = require('../utils/activity');
@@ -11,6 +11,8 @@ const pdf = require('../utils/procurementPdf');
 const { auditedTransaction } = require('../utils/auditedTransaction');
 const { auditedChange } = require('../utils/auditedMutation');
 const { typedFail: commonTypedFail, routeFail } = require('../utils/typedRoute');
+const { portalFamily } = require('../services/portalFamily');
+const { svcError } = require('../utils/serviceErrors');
 const atomic = (fn) => transaction((client) => fn(client.query.bind(client)));
 
 // Phase 12 — the PR → RFQ → PO → GRN procurement surface. All state lives in
@@ -214,7 +216,7 @@ router.get('/rfq/:id/quotations/vendor/:supplierId', authenticate, authorize(), 
   try {
     const rfqId = parseInt(req.params.id, 10);
     const supplierId = parseInt(req.params.supplierId, 10);
-    if (req.user.role === 'supplier') {
+    if (portalFamily(req.user.role) === 'supplier') {
       const scope = await require('../services/portalEngine').supplierScope(query, req.user.id);
       if (!scope.supplierIds.includes(supplierId)) {
         return res.status(404).json({ success: false, error: 'Quotation not found', error_code: 'quotation_not_found', error_params: {} });
@@ -344,9 +346,11 @@ router.post('/award-recommendations/:id/withdraw', authenticate, authorize(), as
 
 // ---------------------------------------------------------------------------
 // Phase 5.5: the seeded supplier_subcontract_invoice workflow for a supplier invoice. The 'approval' step runs the
-// invoice approval (the cost accrual point) in the same transaction; POST /invoices/:id/approve stays as the shortcut.
+// invoice approval (the cost accrual point) in the same transaction; POST /invoices/:id/approve is the owner's
+// shortcut, with a written reason.
 // ---------------------------------------------------------------------------
 const invoiceFlow = require('../services/financeDocuments');
+const { assertDirectDecision } = require('../services/directDecision');
 
 router.get('/invoices/:id/workflow', authenticate, authorize(), async (req, res) => {
   try { res.json({ success: true, data: await invoiceFlow.workflowState(query, req.params.id) }); } catch (e) { return typedFail(res, e); }
@@ -363,8 +367,10 @@ router.get('/invoices', authenticate, authorize(), async (req, res) => {
       return res.status(403).json({ success: false, error: 'Insufficient permissions', error_code: 'forbidden', error_params: {} });
     }
     const page = await queryPaginated(req, res, query, {
-      sql: `SELECT si.*, s.name_en AS supplier_name, po.project_id, po.order_number
+      sql: `SELECT si.*, s.name_en AS supplier_name, po.project_id, po.order_number,
+                wi.status AS review_status, wi.current_step_key AS review_step
          FROM supplier_invoices si
+         LEFT JOIN workflow_instances wi ON wi.id = si.workflow_instance_id
          JOIN purchase_orders po ON po.id = si.purchase_order_id
          LEFT JOIN suppliers s ON s.id = si.supplier_id
         WHERE po.project_id = $1`, params: [projectId],
@@ -382,10 +388,10 @@ router.post('/invoices/:id/workflow/start', authenticate, authorize(), async (re
 });
 router.post('/invoices/:id/workflow/decide', authenticate, authorize(), async (req, res) => {
   try {
-    const value = typedBody(Joi.object({ decision: Joi.string().valid('approve', 'reject').required(), comment: Joi.string().allow('', null) }), req, res);
+    const value = typedBody(Joi.object({ decision: Joi.string().valid('approve', 'reject').required(), comment: Joi.string().allow('', null), override_reason: Joi.string().trim().max(1000).allow('', null) }), req, res);
     if (!value) return;
-    const out = await auditedProc(req, (q) => invoiceFlow.decideSupplierInvoice(q, parseInt(req.params.id, 10), req.user, value.decision, value.comment),
-      (row) => ({ action: value.decision === 'approve' ? 'approve' : 'reject', description: `Supplier invoice ${row.invoice.invoice_number} workflow decision: ${value.decision}`, entityType: 'supplier_invoice', entityId: row.invoice.id }));
+    const out = await auditedProc(req, (q) => invoiceFlow.decideSupplierInvoice(q, parseInt(req.params.id, 10), req.user, value.decision, value.comment, { overrideReason: value.override_reason }),
+      (row) => ({ action: value.decision === 'approve' ? 'approve' : 'reject', description: `Supplier invoice ${row.invoice.invoice_number} workflow decision: ${value.decision}${row.approval?.match_override ? ` despite ${row.approval.match_override.exceptions.join(', ')}: ${row.approval.match_override.reason}` : ''}`, entityType: 'supplier_invoice', entityId: row.invoice.id }));
     res.json({ success: true, data: out });
   } catch (e) { return typedFail(res, e); }
 });
@@ -557,6 +563,61 @@ router.post('/po/:id/decide', authenticate, authorize(), async (req, res) => {
 // Deliveries → MIR → GRN → returns
 // ---------------------------------------------------------------------------
 
+// The receiving screen (procurement:receive). The storekeeper must never see a price, so every column is named here:
+// no rate, amount or total is selected.
+const RECEIVABLE_STATUSES = svc.PO_OPEN_STATUSES.filter((status) => status !== 'fully_delivered');
+const RECENT_DELIVERIES = 20;
+
+router.get('/deliveries/receiving', authenticate, authorize(), async (req, res) => {
+  try {
+    const projectId = req.policy.project_id;
+    const projects = projectId != null ? [Number(projectId)] : req.accessScope.companyWide ? null : req.accessScope.projectIds.map(Number);
+    const orders = await queryPaginated(req, res, query, {
+      sql: `SELECT po.id, po.order_number, po.status, po.project_id, po.needed_by::text AS needed_by, po.created_at,
+                   s.name_en AS supplier_name_en, s.name_ar AS supplier_name_ar
+              FROM purchase_orders po LEFT JOIN suppliers s ON s.id = po.supplier_id
+             WHERE po.status = ANY($1::text[]) AND ($2::int[] IS NULL OR po.project_id = ANY($2::int[]))`,
+      params: [RECEIVABLE_STATUSES, projects],
+      orderBy: [{ column: 'po.created_at', direction: 'DESC' }, { column: 'po.id', direction: 'DESC' }], tieBreaker: 'po.id',
+    });
+    const lines = (await query(
+      `SELECT l.id, l.purchase_order_id, l.material_id, im.code AS material_code, im.name_en AS material_name_en, im.name_ar AS material_name_ar,
+              l.description, l.unit, l.quantity AS ordered_quantity, COALESCE(l.delivered_quantity, 0) AS delivered_quantity,
+              GREATEST(l.quantity - COALESCE(l.delivered_quantity, 0), 0) AS remaining_quantity
+         FROM purchase_order_lines l LEFT JOIN item_master im ON im.id = l.material_id
+        WHERE l.purchase_order_id = ANY($1::int[]) ORDER BY l.id`, [orders.rows.map((po) => po.id)])).rows;
+    // rawQuery: the scoped query hides company-level warehouses, which every project may receive into.
+    const warehouses = (await rawQuery(
+      `SELECT id, name, name_en, name_ar, project_id FROM warehouses
+        WHERE $1::int[] IS NULL OR project_id IS NULL OR project_id = ANY($1::int[]) ORDER BY name, id`, [projects])).rows;
+    const deliveries = (await query(
+      `SELECT d.id, d.delivery_number, d.delivery_date::text AS delivery_date, d.status, d.warehouse_id, w.name AS warehouse_name, w.name_en AS warehouse_name_en,
+              w.name_ar AS warehouse_name_ar, po.id AS order_id, po.order_number, po.project_id,
+              s.name_en AS supplier_name_en, s.name_ar AS supplier_name_ar
+         FROM deliveries d JOIN purchase_orders po ON po.id = d.purchase_order_id
+         LEFT JOIN suppliers s ON s.id = d.supplier_id LEFT JOIN public.warehouses w ON w.id = d.warehouse_id
+        WHERE $1::int[] IS NULL OR po.project_id = ANY($1::int[]) ORDER BY d.created_at DESC, d.id DESC LIMIT ${RECENT_DELIVERIES}`, [projects])).rows;
+    res.json({ success: true, data: {
+      purchase_orders: orders.rows.map((po) => ({ ...po, lines: lines.filter((line) => line.purchase_order_id === po.id) })),
+      warehouses, deliveries,
+    } });
+  } catch (e) { return routeFail(res, e, 'PROCUREMENT', req); }
+});
+
+// A project-bound receiver works on the orders of their projects, into those projects' warehouses or a company-level
+// one. An order outside them answers exactly like one that does not exist.
+async function requireReceivingScope(req, q, { purchase_order_id: orderId, warehouse_id: warehouseId }) {
+  if (req.accessScope.companyWide) return;
+  const mine = req.accessScope.projectIds.map(Number);
+  const po = (await q('SELECT project_id FROM purchase_orders WHERE id = $1', [orderId])).rows[0];
+  if (!po || !mine.includes(Number(po.project_id))) throw svcError(404, 'record_not_found', `Purchase order #${orderId} not found`);
+  const warehouse = (await q('SELECT project_id FROM warehouses WHERE id = $1', [warehouseId])).rows[0];
+  if (!warehouse) throw svcError(404, 'warehouse_not_found', `Warehouse #${warehouseId} not found`, { warehouse_id: warehouseId });
+  if (warehouse.project_id != null && !mine.includes(Number(warehouse.project_id))) {
+    throw svcError(403, 'warehouse_out_of_scope', `Warehouse #${warehouseId} is outside your projects`, { warehouse_id: warehouseId });
+  }
+}
+
 router.post('/deliveries', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
@@ -577,7 +638,10 @@ router.post('/deliveries', authenticate, authorize(), async (req, res) => {
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
     const delivery = await auditedChange(req, { action: 'create', module: 'procurement', entityType: 'delivery' }, {
-      table: 'deliveries', run: (q) => svc.createDelivery(q, { ...value, received_by: req.user.id }),
+      table: 'deliveries', run: async (q) => {
+        await requireReceivingScope(req, q, value);
+        return svc.createDelivery(q, { ...value, received_by: req.user.id });
+      },
       describe: (row) => `Recorded delivery ${row?.delivery_number || row?.id} against PO #${value.purchase_order_id}`,
     });
     res.status(201).json({ success: true, data: delivery });
@@ -616,6 +680,22 @@ router.post('/mir/:id/decide', authenticate, authorize(), async (req, res) => {
       }, { query: q });
       return decided;
     } });
+    res.json({ success: true, data: mir });
+  } catch (e) { return routeFail(res, e, 'PROCUREMENT', req); }
+});
+
+// C-PROC-002: the supplier collected a rejected delivery (no return document; stock-neutral, no GL effect).
+router.post('/mir/:id/supplier-collection', authenticate, authorize(), async (req, res) => {
+  try {
+    const schema = Joi.object({ note: Joi.string().max(2000).allow('', null) });
+    const { error, value } = schema.validate(req.body || {});
+    if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
+    const mirId = parseInt(req.params.id, 10);
+    const mir = await auditedChange(req, { action: 'update', module: 'procurement', entityType: 'material_inspection_request' }, {
+      table: 'material_inspection_requests', id: mirId,
+      describe: (row) => `MIR ${row?.mir_number || mirId}: rejected goods collected by supplier`,
+      run: (q) => svc.markSupplierCollected(q, mirId, req.user, { note: value.note || null }),
+    });
     res.json({ success: true, data: mir });
   } catch (e) { return routeFail(res, e, 'PROCUREMENT', req); }
 });
@@ -705,14 +785,20 @@ router.post('/invoices', authenticate, authorize(), async (req, res) => {
 router.post('/invoices/:id/approve', authenticate, authorize(), async (req, res) => {
   try {
     const invoiceId = parseInt(req.params.id, 10);
+    const { error, value } = Joi.object({ override_reason: Joi.string().trim().max(1000).allow('', null), comment: Joi.string().trim().max(1000).allow('', null) }).unknown(true).validate(req.body || {});
+    if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
     const result = await auditedChange(req, { action: 'approve', module: 'procurement', entityType: 'supplier_invoice' }, {
-      table: 'supplier_invoices', id: invoiceId, run: (q) => svc.approveSupplierInvoice(q, invoiceId, req.user),
-      describe: (row) => `Approved supplier invoice ${row?.invoice_number || invoiceId}`,
+      table: 'supplier_invoices', id: invoiceId, run: async (q) => {
+        const reason = value.override_reason || value.comment;
+        await assertDirectDecision(q, { user: req.user, entityType: 'supplier_invoice', entityId: invoiceId, reason });
+        return svc.approveSupplierInvoice(q, invoiceId, req.user, { overrideReason: reason });
+      },
+      describe: (row, data) => `Approved supplier invoice ${row?.invoice_number || invoiceId}${data?.match_override ? ` despite ${data.match_override.exceptions.join(', ')}: ${data.match_override.reason}` : ''}`,
       amountOf: (row) => (row?.total_amount == null ? undefined : Number(row.total_amount)),
     });
     res.json({ success: true, data: result });
   } catch (e) {
-    if (e.status === 404) return routeFail(res, e, 'PROCUREMENT', req);
+    if (e.status === 404 || e.error_code) return routeFail(res, e, 'PROCUREMENT', req);
     if (e.status === 409) return res.status(409).json({ success: false, error: e.message, error_code: 'supplier_invoice_not_approvable', error_params: {} });
     if (e.key) return res.status(500).json({ success: false, error: e.message, error_code: 'ledger_account_not_mapped', error_params: { key: e.key } });
     return routeFail(res, e, 'PROCUREMENT', req);

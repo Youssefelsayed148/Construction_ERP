@@ -10,6 +10,9 @@ const { auditedTransaction } = require('../utils/auditedTransaction');
 const engine = require('../services/inventoryEngine');
 const lots = require('../services/inventoryLots');
 const { routeFail } = require('../utils/typedRoute');
+const { svcError } = require('../utils/serviceErrors');
+const policy = require('../services/policy');
+const { hideStockCosts } = require('../services/stockCostVisibility');
 
 // Phase 10 — inventory surface. Stock is ledgered: every change enters as a
 // stock_movements row through the movement API; warehouse_stock is a derived
@@ -47,6 +50,44 @@ const movementBodySchema = {
   }).optional(),
 };
 const COST_BEARING_TYPES = ['grn', 'quarantine', 'return', 'adjustment'];
+// Direct movements that correct the count without the document that explains them (inventory adjustment/return,
+// supplier return). They need what posting an adjustment document needs: inventory approve, and a written reason.
+const CORRECTION_TYPES = ['adjustment', 'return', 'waste', 'damage', 'supplier_return'];
+
+async function requireAdjustmentAuthority(req, q, warehouseId, reason) {
+  const wh = (await q('SELECT id, project_id FROM warehouses WHERE id = $1', [warehouseId])).rows[0];
+  if (!wh) throw svcError(404, 'warehouse_not_found', 'Warehouse not found', { warehouse_id: warehouseId });
+  const decision = await policy.evaluate({ user: req.user, module: 'inventory', action: 'approve', projectId: wh.project_id }, { query: q });
+  if (!decision.allowed || (wh.project_id == null && !decision.company_wide)) {
+    throw svcError(403, 'stock_correction_not_authorized', 'A direct stock correction needs the permission to post adjustments; use an inventory document instead');
+  }
+  if (!String(reason || '').trim()) {
+    throw svcError(400, 'adjustment_reason_required', 'A stock correction needs a written reason');
+  }
+}
+
+// A project-bound caller only reaches warehouses of its own projects. Both ends of a transfer are named in the body
+// (or on the record), so the route checks them; a company-level warehouse needs a company-wide seat there, while a
+// project may still reserve from it (companyLevel: true).
+async function requireWarehousesInScope(req, q, ids, { companyLevel = false } = {}) {
+  const rows = (await q('SELECT id, project_id FROM warehouses WHERE id = ANY($1::int[])', [ids])).rows;
+  const scope = req.accessScope;
+  const mine = (scope?.projectIds || []).map(Number);
+  for (const id of ids) {
+    const wh = rows.find((r) => Number(r.id) === Number(id));
+    if (!wh) throw svcError(404, 'warehouse_not_found', `Warehouse #${id} not found`, { warehouse_id: id });
+    if (scope?.companyWide || (companyLevel && wh.project_id == null)) continue;
+    if (wh.project_id == null || !mine.includes(Number(wh.project_id))) {
+      throw svcError(403, 'warehouse_out_of_scope', `Warehouse #${id} is outside your projects`, { warehouse_id: id });
+    }
+  }
+}
+
+// A movement posted by an inventory document or a delivery is undone or released through that record, so its
+// status, returnable quantity, project cost and inspection decision stay true.
+function movementOwnedByDocument(movementId) {
+  return svcError(409, 'movement_belongs_to_document', `Movement #${movementId} belongs to a document; void or decide that document instead`, { movement_id: movementId });
+}
 
 // ---------------------------------------------------------------------------
 // Warehouses
@@ -70,7 +111,7 @@ router.get('/', authenticate, authorize(), async (req, res) => {
 // ---------------------------------------------------------------------------
 
 // GET /api/warehouses/:id/movements?movement_type=&material_id=
-router.get('/:id/movements', authenticate, authorize(), async (req, res) => {
+router.get('/:id/movements', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     let conds = ['warehouse_id = $1']; const p = [parseInt(req.params.id, 10)]; let i = 2;
     if (req.query.movement_type) { conds.push(`movement_type = $${i++}`); p.push(req.query.movement_type); }
@@ -89,7 +130,7 @@ router.get('/:id/movements', authenticate, authorize(), async (req, res) => {
 // POST /api/warehouses/:id/movements — the movement API. A 'grn' requires MIR
 // evidence (mir_accepted: true + mir reference); received-but-uninspected
 // material must be posted as movement_type 'quarantine'.
-router.post('/:id/movements', authenticate, authorize(), async (req, res) => {
+router.post('/:id/movements', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const schema = Joi.object(movementBodySchema);
     const { error, value } = schema.validate(req.body);
@@ -112,6 +153,8 @@ router.post('/:id/movements', authenticate, authorize(), async (req, res) => {
 
     const { movement, balances } = await transaction(async (client) => {
       const tq = client.query.bind(client);
+      const correction = CORRECTION_TYPES.includes(value.movement_type);
+      if (correction) await requireAdjustmentAuthority(req, tq, parseInt(req.params.id, 10), value.notes);
       let lotId = value.lot_id || null;
       if (value.lot) {
         lotId = (await lots.getOrCreateLot(tq, {
@@ -134,7 +177,7 @@ router.post('/:id/movements', authenticate, authorize(), async (req, res) => {
       await logActivity({
         userId: req.user.id, userName: req.user.name, userRole: req.user.role,
         action: 'create', module: 'inventory',
-        description: `Stock movement ${value.movement_type}: ${value.quantity} of item #${value.material_id} at warehouse #${req.params.id}`,
+        description: `Stock movement ${value.movement_type}: ${value.quantity} of item #${value.material_id} at warehouse #${req.params.id}${correction ? `: ${value.notes.trim()}` : ''}`,
         entityId: created.id, entityType: 'stock_movement',
       }, { query: tq });
       return { movement: created, balances };
@@ -145,19 +188,25 @@ router.post('/:id/movements', authenticate, authorize(), async (req, res) => {
 
 // POST /api/warehouses/movements/:id/reverse — append-only correction: posts a
 // reversal/adjustment movement referencing the original. The original row is
-// never updated or deleted.
-router.post('/movements/:id/reverse', authenticate, authorize(), async (req, res) => {
+// never updated or deleted. A correction, so it needs the adjustment permission and a reason.
+router.post('/movements/:id/reverse', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const schema = Joi.object({ reason: Joi.string().optional().allow(null, '') });
     const { error, value } = schema.validate(req.body || {});
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
 
-    const movement = await auditedTransaction((q) => engine.reverseMovement(q, parseInt(req.params.id, 10), {
-      reason: value.reason || null, created_by: req.user.id,
-    }), (result) => ({
+    const movementId = parseInt(req.params.id, 10);
+    const movement = await auditedTransaction(async (q) => {
+      const original = (await q('SELECT warehouse_id FROM stock_movements WHERE id = $1', [movementId])).rows[0];
+      if (!original) throw svcError(404, 'stock_movement_not_found', 'Stock movement not found');
+      await requireAdjustmentAuthority(req, q, original.warehouse_id, value.reason);
+      const owned = (await q('SELECT document_id FROM inventory_document_lines WHERE movement_id = $1', [movementId])).rows[0];
+      if (owned) throw movementOwnedByDocument(movementId);
+      return engine.reverseMovement(q, movementId, { reason: value.reason.trim(), created_by: req.user.id });
+    }, (result) => ({
       userId: req.user.id, userName: req.user.name, userRole: req.user.role,
       action: 'create', module: 'inventory',
-      description: `Reversed stock movement #${req.params.id} with movement #${result.id}`,
+      description: `Reversed stock movement #${req.params.id} with movement #${result.id}: ${value.reason.trim()}`,
       entityId: result.id, entityType: 'stock_movement',
     }));
     res.status(201).json({ success: true, data: movement });
@@ -167,7 +216,7 @@ router.post('/movements/:id/reverse', authenticate, authorize(), async (req, res
 // POST /api/warehouses/movements/:id/mir — the MIR gate. result 'accepted'
 // releases the quarantined receipt into usable stock; 'rejected' removes it
 // from quarantine (it was never usable, so Available never increased).
-router.post('/movements/:id/mir', authenticate, authorize(), async (req, res) => {
+router.post('/movements/:id/mir', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const schema = Joi.object({
       result: Joi.string().valid('accepted', 'rejected').required(),
@@ -182,6 +231,8 @@ router.post('/movements/:id/mir', authenticate, authorize(), async (req, res) =>
     if (original.movement_type !== 'quarantine') {
       return res.status(400).json({ success: false, error: `Movement #${original.id} is not a quarantined receipt`, error_code: 'movement_not_quarantined_receipt', error_params: { movement_id: original.id } });
     }
+    // A delivery's quarantine is cleared by the decision on its MIR (procurement), never around it.
+    if (original.reference_type === 'delivery') throw movementOwnedByDocument(original.id);
 
     const { movement, balances } = await transaction(async (client) => {
       const tq = client.query.bind(client);
@@ -217,6 +268,10 @@ router.get('/transfers', authenticate, authorize(), async (req, res) => {
     const { status } = req.query;
     let conds = []; let p = []; let i = 1;
     if (status) { conds.push(`t.status = $${i++}`); p.push(status); }
+    if (!req.accessScope?.companyWide) {
+      conds.push(`fw.project_id = ANY($${i}::int[]) AND tw.project_id = ANY($${i++}::int[])`);
+      p.push(req.accessScope?.projectIds || []);
+    }
     const w = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const data = await queryPaginated(req, res, query, {
       sql: `SELECT t.*, fw.name as from_name, tw.name as to_name
@@ -242,6 +297,7 @@ router.post('/transfers', authenticate, authorize(), async (req, res) => {
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
 
     const result = await transaction(async (client) => {
+      await requireWarehousesInScope(req, client.query.bind(client), [value.from_warehouse_id, value.to_warehouse_id]);
       const transfer = await client.query(
         `INSERT INTO inventory_transfers (from_warehouse_id, to_warehouse_id, requested_by) VALUES ($1,$2,$3) RETURNING *`,
         [value.from_warehouse_id, value.to_warehouse_id, req.user.id]
@@ -267,6 +323,7 @@ router.put('/transfers/:id/complete', authenticate, authorize(), async (req, res
   try {
     const transfer = await query('SELECT * FROM inventory_transfers WHERE id = $1', [req.params.id]);
     if (transfer.rows.length === 0) return res.status(404).json({ success: false, error: 'Transfer not found', error_code: 'transfer_not_found', error_params: {} });
+    await requireWarehousesInScope(req, query, [transfer.rows[0].from_warehouse_id, transfer.rows[0].to_warehouse_id]);
     if (transfer.rows[0].status !== 'draft') return res.status(400).json({ success: false, error: 'Transfer already processed', error_code: 'transfer_already_processed', error_params: {} });
 
     const items = await query('SELECT * FROM inventory_transfer_items WHERE transfer_id = $1', [req.params.id]);
@@ -279,7 +336,7 @@ router.put('/transfers/:id/complete', authenticate, authorize(), async (req, res
           WHERE id = $2 AND status = 'draft' RETURNING id`,
         [req.user.id, req.params.id]
       );
-      if (claimed.rows.length === 0) throw new Error('Transfer already processed');
+      if (claimed.rows.length === 0) throw svcError(409, 'invalid_state', 'Transfer already processed');
       // Lock every (warehouse, material) pair up front, in sorted order, so concurrent transfers cannot deadlock.
       await engine.lockPairs(txQuery, items.rows.flatMap((item) => [
         [transfer.rows[0].from_warehouse_id, item.item_id], [transfer.rows[0].to_warehouse_id, item.item_id],
@@ -288,7 +345,7 @@ router.put('/transfers/:id/complete', authenticate, authorize(), async (req, res
       for (const item of items.rows) {
         const balances = await engine.getBalances(txQuery, transfer.rows[0].from_warehouse_id, item.item_id);
         if (balances.available < engine.toNum(item.quantity)) {
-          throw new Error(`Insufficient stock for item #${item.item_id}: ${balances.available} available, ${item.quantity} requested`);
+          throw svcError(400, 'insufficient_stock', `Insufficient stock for item #${item.item_id}: ${balances.available} available, ${item.quantity} requested`);
         }
       }
       // Paired movements in one transaction: transfer_out + transfer_in.
@@ -374,6 +431,8 @@ router.post('/reservations', authenticate, authorize(), async (req, res) => {
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
     authorizeProjectPayload(req, value);
+
+    if (value.warehouse_id != null) await requireWarehousesInScope(req, query, [value.warehouse_id], { companyLevel: true });
 
     const reservation = await auditedTransaction((q) => engine.createReservation(q, {
       material_id: value.material_id,
@@ -490,7 +549,7 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
 
 // PUT /api/warehouses/:id/stock/:itemId/reorder-level — the reorder-level setter
 // (C-INVENTORY-001): stock is never touched, only the alert threshold.
-router.put('/:id/stock/:itemId/reorder-level', authenticate, authorize(), async (req, res) => {
+router.put('/:id/stock/:itemId/reorder-level', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const { error, value } = Joi.object({ reorder_level: Joi.number().min(0).required() }).validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
@@ -529,7 +588,7 @@ router.put('/:id/stock/:itemId/reorder-level', authenticate, authorize(), async 
 });
 
 // Register the catch-all warehouse detail route after named collection routes.
-router.get('/:id', authenticate, authorize(), async (req, res) => {
+router.get('/:id', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const wh = await query('SELECT * FROM warehouses WHERE id = $1', [req.params.id]);
     if (wh.rows.length === 0) return res.status(404).json({ success: false, error: 'Warehouse not found', error_code: 'warehouse_not_found', error_params: {} });

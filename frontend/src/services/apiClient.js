@@ -43,7 +43,13 @@ export function errorCodeToTranslationKey(code, status) {
 // instead of a missing key.
 export const SNAKE_CASE_ERROR_CODES = new Set([
   'invoice_not_found', 'invoice_posted', 'void_reason_required', 'invoice_already_terminal',
-  'invoice_has_live_payments', 'invoice_not_issued', 'payment_not_found', 'payment_already_void',
+  'invoice_has_live_payments', 'invoice_not_issued', 'invoice_status_from_payments', 'payment_not_found', 'payment_already_void',
+  'approval_in_progress', 'approval_chain_required', 'approval_record_not_open', 'action_needs_decision', 'payroll_finance_only',
+  'payroll_transition_invalid', 'payroll_not_paid', 'payroll_already_posted', 'payroll_period_locked',
+  'maker_checker_violation', 'retention_source_reserved', 'retention_reference_required',
+  'retention_reference_ambiguous', 'retention_reference_not_found', 'retention_release_exceeds_balance',
+  'retention_release_amount_invalid', 'retention_release_not_found', 'retention_release_not_pending',
+  'retention_release_already_void',
   'purchase_request_not_found', 'purchase_order_not_found', 'invalid_document_id',
   'no_compliant_quotation', 'supplier_return_not_found', 'unknown_document_type',
   'grn_requires_accepted_mir', 'unit_cost_not_accepted', 'stock_movement_not_found',
@@ -53,10 +59,23 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'project_not_found', 'project_template_not_found', 'phase_not_found', 'team_member_duplicate',
   'team_member_not_found', 'milestone_not_found', 'project_provisioning_rolled_back',
   'unknown_approval_module', 'approval_not_found', 'agent_request_not_found', 'agent_request_forbidden',
+  'permit_self_approval', 'permit_same_approver', 'permit_expired', 'override_reason_required',
+  'ncr_self_verification',
   'business_rule_violation', 'ledger_account_not_mapped', 'database_conflict',
   'database_reference_violation', 'database_check_violation', 'invalid_notification_preference',
-  'supplier_invoice_duplicate', 'supplier_invoice_not_approvable', 'cancel_reason_required',
+  'supplier_invoice_duplicate', 'supplier_invoice_not_approvable', 'supplier_invoice_match_exception',
+  'supplier_invoice_override_forbidden', 'supplier_invoice_rejected', 'supplier_invoice_not_payable', 'cancel_reason_required',
   'reason_required', 'commitment_not_found', 'commitment_cancelled', 'commitment_unchanged',
+  'record_not_found', 'invalid_state', 'insufficient_stock', 'invalid_input', 'amount_exceeds_limit',
+  'not_authorized_for_action', 'upload_rejected', 'scheduled_report_not_found', 'scheduled_report_no_output',
+  'team_role_privileged', 'team_self_assignment', 'team_project_out_of_scope', 'team_role_account_mismatch',
+  'user_own_role_change', 'user_owner_level_required', 'user_last_owner', 'user_self_password_reset', 'user_not_found',
+  'password_too_short', 'password_current_incorrect', 'password_unchanged', 'password_change_required',
+  'stock_correction_not_authorized', 'adjustment_reason_required', 'movement_belongs_to_document',
+  'return_exceeds_issue', 'issue_not_posted',
+  'warehouse_out_of_scope',
+  'approval_own_request', 'approval_step_not_yours', 'approval_override_reason_required', 'approval_amount_exceeded',
+  'approval_already_processed', 'approval_step_changed', 'approval_step_not_pending', 'workflow_not_found',
 ]);
 
 function withAuthHeaders(options) {
@@ -89,6 +108,8 @@ export async function apiFetch(input, options = {}) {
   if (response.status === 401 && redirectOn401 && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('api:unauthorized'));
   }
+  // A refusal may mean the user's permissions changed since login: useSessionRefresh re-reads them.
+  if (response.status === 403 && auth && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('api:forbidden'));
   if (response.status === 503 || response.status === 504) {
     const data = await readError(response);
     throw new ApiError({
@@ -138,6 +159,15 @@ export async function apiResponseJson(response) {
     Object.defineProperty(data, 'totalCount', { value: totalCount, configurable: true });
   }
   return data;
+}
+
+// The JSON body of a call, or the error it carries: with its code (and so its translation) when the API names one.
+export async function apiBody(input, options) {
+  const response = await apiFetch(input, options);
+  if (response.ok) return apiResponseJson(response);
+  const body = await response.json().catch(() => ({}));
+  if (body.error_code) throw new ApiError({ status: response.status, code: body.error_code, message: body.error, params: body.error_params, data: body });
+  throw new Error(body.error || 'Request failed');
 }
 
 export function apiUrl(path) {

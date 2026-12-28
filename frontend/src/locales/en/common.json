@@ -128,6 +128,8 @@
     "dismiss": "Dismiss"
   },
   "dialogs": {
+    "overrideReasonTitle": "Management override",
+    "overrideReasonLabel": "Reason (kept on record)",
     "typeToConfirm": "Type \"{value}\" to confirm.",
     "handoverClaimTitle": "New warranty claim",
     "handoverClaimLabel": "Claim title",
@@ -173,5 +175,9 @@
   },
   "system": {
     "kb": "KB"
+  },
+  "actionsMenu": {
+    "sendForApproval": "Send for approval",
+    "sentForApproval": "Sent for approval."
   }
 }

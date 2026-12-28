@@ -28,6 +28,7 @@
 const { query: defaultQuery } = require('../config/database');
 const { convertQuantity } = require('../utils/units');
 const unitConversions = require('./unitConversions');
+const { dateOnlyValue } = require('../utils/dateOnly');
 
 function toNum(v) {
   if (v == null) return 0;
@@ -135,6 +136,28 @@ async function loadConsumed(q, { projectId, boqItemId, materialIds, allocationId
 }
 
 // ---------------------------------------------------------------------------
+// Demand date - the planned start of the schedule activity this allocation is linked to. The closest link wins:
+// the allocation itself, then the same BOQ item at the same location, then an activity for the whole BOQ item
+// (no location). Work still to be done counts before completed work, and the earliest start before a later one.
+// No linked activity, or none with a planned start: null, never a guess.
+// ---------------------------------------------------------------------------
+
+async function linkedActivityStart(q, alloc, item) {
+  const direct = (await q('SELECT * FROM schedule_activities WHERE boq_location_allocation_id = $1', [alloc.id])).rows;
+  const byItem = (await q('SELECT * FROM schedule_activities WHERE boq_item_id = $1', [item.id])).rows
+    .filter((a) => a.boq_location_allocation_id == null);
+  const groups = [
+    direct,
+    byItem.filter((a) => a.project_location_id != null && a.project_location_id === alloc.project_location_id),
+    byItem.filter((a) => a.project_location_id == null),
+  ].map((group) => group.filter((a) => a.project_id === item.project_id && a.planned_start != null));
+  const group = groups.find((g) => g.length > 0);
+  if (!group) return null;
+  const open = group.filter((a) => a.status !== 'completed');
+  return (open.length > 0 ? open : group).map((a) => dateOnlyValue(a.planned_start)).sort()[0];
+}
+
+// ---------------------------------------------------------------------------
 // Recomputation (upsert — one row per allocation × recipe line)
 // ---------------------------------------------------------------------------
 
@@ -163,7 +186,7 @@ async function recomputeAllocation(q, allocationId, opts = {}) {
     allocationId: alloc.id,
     plannedQuantity: alloc.planned_quantity,
   });
-  const activityDate = opts.activityDate || null;
+  const activityDate = opts.activityDate || await linkedActivityStart(q, alloc, item);
   const now = new Date();
 
   let written = 0;
@@ -290,6 +313,7 @@ module.exports = {
   convertQuantity,
   resolveRecipe,
   loadConsumed,
+  linkedActivityStart,
   recomputeAllocation,
   recomputeBoqItem,
   recomputeProject,

@@ -7,7 +7,8 @@ import LoadMore from '../components/common/LoadMore';
 import { ArrowLeft, Edit, Plus, Users, Calendar, Flag, MapPin, X, Briefcase, TrendingUp, TrendingDown } from 'lucide-react';
 import { formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
 import { authService } from '../services/api';
-import { canSeeFinancials, hasProjectPermission } from '../utils/projectNav';
+import { hasProjectPermission } from '../utils/projectNav';
+import { canSeeProjectMoney, mayLoad } from '../utils/access';
 import ProjectCalendars from '../components/project/ProjectCalendars';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -137,6 +138,7 @@ function ProjectDetail() {
   useEffect(() => { loadProject(); }, [loadProject]);
   useEffect(() => {
     const loadFinance = async () => {
+      if (!mayLoad(authService.getCurrentUser(), 'finance', 'view', id)) return;
       try {
         const res = await fetchApi(`${API_URL}/finance/project/${id}`);
         if (res.success) setFinance(res.data);
@@ -187,7 +189,7 @@ function ProjectDetail() {
   if (!project) return null;
 
   // Presentation only: the API still decides what each role may read (utils/projectNav.js).
-  const showFinancials = canSeeFinancials(authService.getCurrentUser(), Number(id));
+  const showFinancials = canSeeProjectMoney(authService.getCurrentUser());
   const canManageCalendars = hasProjectPermission(authService.getCurrentUser(), 'projects', 'edit', Number(id))
     || hasProjectPermission(authService.getCurrentUser(), 'projects', 'create', Number(id));
   const infoCards = [
@@ -563,6 +565,8 @@ function EditProjectModal({ project, locale, t, onClose, onSave, clients, manage
         budget: Number(form.budget) || 0,
         client_id: form.client_id ? Number(form.client_id) : null,
         project_manager_id: form.project_manager_id ? Number(form.project_manager_id) : null,
+        start_date: form.start_date || null,
+        expected_completion: form.expected_completion || null,
       };
       const res = await fetchApi(`${API_URL}/projects/${project.id}`, { method: 'PUT', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
@@ -690,15 +694,24 @@ function EditProjectModal({ project, locale, t, onClose, onSave, clients, manage
   );
 }
 
-function PhaseModal({ phase, locale, t, projectId, onClose, onSave }) {
+// Value for <input type="date"> from a stored date (the API may answer with a full timestamp).
+const toDateInput = (value) => {
+  if (!value) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  const pad = (part) => String(part).padStart(2, '0');
+  return Number.isNaN(date.getTime()) ? '' : `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+export function PhaseModal({ phase, locale, t, projectId, onClose, onSave }) {
   const isEdit = !!phase && !!phase.id;
   const [form, setForm] = useState({
     name_en: phase?.name_en || '',
     name_ar: phase?.name_ar || '',
     status: phase?.status || 'planning',
     completion_percentage: phase?.completion_percentage || 0,
-    start_date: phase?.start_date || '',
-    expected_completion: phase?.expected_completion || '',
+    start_date: toDateInput(phase?.start_date),
+    end_date: toDateInput(phase?.end_date),
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -714,7 +727,13 @@ function PhaseModal({ phase, locale, t, projectId, onClose, onSave }) {
         ? `${API_URL}/projects/${projectId}/phases/${phase.id}`
         : `${API_URL}/projects/${projectId}/phases`;
       const method = isEdit ? 'PUT' : 'POST';
-      const body = { ...form, completion_percentage: Number(form.completion_percentage) || 0 };
+      const body = { name_en: form.name_en, name_ar: form.name_ar, start_date: form.start_date || null, end_date: form.end_date || null };
+      if (isEdit) {
+        body.status = form.status;
+        // Sending progress at all is a manual override (its own permission), so only a changed value goes.
+        const completion = Number(form.completion_percentage) || 0;
+        if (completion !== (Number(phase.completion_percentage) || 0)) body.completion_percentage = completion;
+      }
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
@@ -745,20 +764,22 @@ function PhaseModal({ phase, locale, t, projectId, onClose, onSave }) {
                 </div>
               </div>
 
-              <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
-                <div className="form-group">
-                  <label className="form-label">{t('projects.operations.fields.status')}</label>
-                  <select className="form-select" value={form.status} onChange={e => handleChange('status', e.target.value)}>
-                    {ALL_PHASE_STATUSES.map(s => (
-                      <option key={s} value={s}>{PHASE_STATUS_LABELS[locale]?.[s] || s}</option>
-                    ))}
-                  </select>
+              {isEdit && (
+                <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
+                  <div className="form-group">
+                    <label className="form-label">{t('projects.operations.fields.status')}</label>
+                    <select className="form-select" value={form.status} onChange={e => handleChange('status', e.target.value)}>
+                      {ALL_PHASE_STATUSES.map(s => (
+                        <option key={s} value={s}>{PHASE_STATUS_LABELS[locale]?.[s] || s}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{t('projects.system.completion')}</label>
+                    <input className="form-input" type="number" min="0" max="100" value={form.completion_percentage} onChange={e => handleChange('completion_percentage', e.target.value)} />
+                  </div>
                 </div>
-                <div className="form-group">
-                  <label className="form-label">{t('projects.system.completion')}</label>
-                  <input className="form-input" type="number" min="0" max="100" value={form.completion_percentage} onChange={e => handleChange('completion_percentage', e.target.value)} />
-                </div>
-              </div>
+              )}
 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
@@ -767,7 +788,7 @@ function PhaseModal({ phase, locale, t, projectId, onClose, onSave }) {
                 </div>
                 <div className="form-group">
                   <label className="form-label">{t('projects.system.expectedCompletion')}</label>
-                  <input className="form-input" type="date" value={form.expected_completion} onChange={e => handleChange('expected_completion', e.target.value)} />
+                  <input className="form-input" type="date" value={form.end_date} onChange={e => handleChange('end_date', e.target.value)} />
                 </div>
               </div>
 
@@ -855,14 +876,13 @@ function TeamModal({ locale, t, employees, totalCount, loadingMore, onLoadMore, 
   );
 }
 
-function MilestoneModal({ milestone, locale, t, projectId, onClose, onSave }) {
+export function MilestoneModal({ milestone, locale, t, projectId, onClose, onSave }) {
   const isEdit = !!milestone && !!milestone.id;
   const [form, setForm] = useState({
     title_en: milestone?.title_en || '',
     title_ar: milestone?.title_ar || '',
-    description: milestone?.description || '',
-    target_date: milestone?.target_date || '',
-    achieved_date: milestone?.achieved_date || '',
+    target_date: toDateInput(milestone?.target_date),
+    achieved_date: toDateInput(milestone?.achieved_date),
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -908,11 +928,6 @@ function MilestoneModal({ milestone, locale, t, projectId, onClose, onSave }) {
                   <label className="form-label">العنوان العربي *</label>
                   <input className="form-input" value={form.title_ar} onChange={e => handleChange('title_ar', e.target.value)} required />
                 </div>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">{t('projects.system.description')}</label>
-                <textarea className="form-textarea" value={form.description} onChange={e => handleChange('description', e.target.value)} />
               </div>
 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>

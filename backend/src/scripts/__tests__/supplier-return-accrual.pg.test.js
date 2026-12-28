@@ -53,9 +53,13 @@ describePg('A2.1 supplier-return reversal and accrual pairing (real PostgreSQL, 
     return Math.round(total * 100) / 100;
   };
 
-  const newPo = (lines) => tx((q) => svc.createPurchaseOrder(q, {
-    supplier_id: ids.supplier, project_id: ids.project, warehouse_id: ids.warehouse, lines, created_by: owner.id,
-  }));
+  const newPo = async (lines) => {
+    const po = await tx((q) => svc.createPurchaseOrder(q, {
+      supplier_id: ids.supplier, project_id: ids.project, warehouse_id: ids.warehouse, lines, created_by: owner.id,
+    }));
+    await db.query("UPDATE purchase_orders SET status = 'issued' WHERE id = $1", [po.id]); // goods are only received against an issued PO
+    return po;
+  };
   const receive = async (po, quantity) => {
     const stocked = po.lines.find((l) => l.material_id != null);
     const delivery = await tx((q) => svc.createDelivery(q, {
@@ -74,7 +78,8 @@ describePg('A2.1 supplier-return reversal and accrual pairing (real PostgreSQL, 
     });
     expect(created.status).toBe(201);
     const invoice = created.body.data.invoice || created.body.data;
-    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`);
+    // Some of these invoices arrive before their goods or bill a service: the owner approves those over the match exception.
+    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { override_reason: 'billed before receipt' });
     expect(approved.status).toBe(200);
     return invoice;
   };
@@ -312,7 +317,7 @@ describePg('A2.1 supplier-return reversal and accrual pairing (real PostgreSQL, 
     const [entry] = await entries('supplier_invoice_cost', invoice.id);
     expect(bySide(await shape(entry))).toEqual(bySide([[await mapped('vat_input'), 140, 0], [await mapped('payable'), 0, 140]]));
     expect(await payableCredits([['grn_cost', grn.id], ['supplier_invoice_cost', invoice.id]])).toBe(1140);
-    const again = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`);
+    const again = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { comment: 'owner decision' });
     expect(again.status).toBe(409);
     expect(await entries('supplier_invoice_cost', invoice.id)).toHaveLength(1);
   });

@@ -165,6 +165,8 @@
     "unit": "وحدة",
     "bulkGenerate": "توليد وحدات",
     "all": "الكل",
+    "reserveUnit": "حجز الوحدة {code}",
+    "noClients": "لا يوجد عملاء نشطون.",
     "noUnits": "لا توجد وحدات.",
     "floor": "طابق",
     "sold": "بيعت بـ",

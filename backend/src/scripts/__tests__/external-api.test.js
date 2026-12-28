@@ -141,6 +141,7 @@ query.mockImplementation(async (sql, params = []) => {
     if (acct && acct.client_secret_hash === params[2]) acct.client_secret_hash = params[0];
     return { rows: [] };
   }
+  if (/auth_login_attempts/i.test(s)) return { rows: [] }; // the password grant shares the login lockout
   // OAuth password-grant tests exercise the R4 legacy-hash upgrade transaction.
   if (/UPDATE users SET password\s*=\s*\$1/i.test(s)) return { rows: [] };
   if (/INSERT INTO webhooks/i.test(s)) {

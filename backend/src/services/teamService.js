@@ -6,8 +6,13 @@
 //      project's approval/action events),
 //   4. an optional expires_at honors expiry (policy ignores expired rows),
 //   5. organization_id records which subcontractor/supplier the seat belongs to,
-//   6. revocation removes the row (hard delete of the ASSIGNMENT — never the user) and is audited.
+//   6. revocation removes the row (hard delete of the ASSIGNMENT — never the user) and is audited,
+//   7. who may grant or remove what is decided here (assertMayChangeSeat), so every caller gets the same rule.
 'use strict';
+
+const policy = require('./policy');
+const { portalFamily } = require('./portalFamily');
+const { TOP_ROLES, isTopRole } = require('./roles');
 
 class TeamValidationError extends Error {
   constructor(message, code, params = {}) { super(message); this.status = 400; this.error_code = code; this.error_params = params; }
@@ -18,6 +23,13 @@ class TeamNotFoundError extends Error {
 class TeamConflictError extends Error {
   constructor(message, code, params = {}) { super(message); this.status = 409; this.error_code = code; this.error_params = params; }
 }
+class TeamForbiddenError extends Error {
+  constructor(message, code, params = {}) { super(message); this.status = 403; this.error_code = code; this.error_params = params; }
+}
+
+// Only TOP_ROLES accounts (users.role) hand out or take away privileged roles, or change their own seats.
+// Privileged by name; every role holding a ('*','*') grant is privileged too (looked up, not listed).
+const PRIVILEGED_ROLES = new Set([...TOP_ROLES, 'projects_director', 'finance_manager']);
 
 function toNum(v) {
   if (v == null) return null;
@@ -30,10 +42,39 @@ function toNum(v) {
 // in-app only, matching notificationService.resolveChannels' default.
 const MEMBER_SUBSCRIPTIONS = ['approval.requested', 'action.overdue'];
 
+async function isPrivilegedRole(q, role) {
+  if (PRIVILEGED_ROLES.has(role.key)) return true;
+  return (await q(
+    `SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+      WHERE rp.role_id = $1 AND p.module = '*' AND p.action = '*' LIMIT 1`, [role.id]
+  )).rows.length > 0;
+}
+
+// Point 7. actorId is the signed-in user; null only for server-side provisioning that has no user behind it.
+// newProject: the project was created in this same transaction by the actor, so there is no earlier seat to
+// check; its creator may seat themself only in the role their account already has.
+async function assertMayChangeSeat(q, { actorId, action, role, targetUserId, projectId, newProject = false }) {
+  if (toNum(actorId) == null) return;
+  const actor = (await q('SELECT id, role FROM users WHERE id = $1', [toNum(actorId)])).rows[0];
+  if (actor && isTopRole(actor.role)) return;
+  if (!actor || await isPrivilegedRole(q, role)) {
+    throw new TeamForbiddenError(`You may not grant or remove the role "${role.key}"`, 'team_role_privileged', { role_key: role.key });
+  }
+  if (Number(actor.id) === Number(targetUserId) && !(newProject && actor.role === role.key)) {
+    throw new TeamForbiddenError('You may not change your own project roles', 'team_self_assignment', {});
+  }
+  if (newProject) return;
+  const decision = projectId == null ? { allowed: false }
+    : await policy.evaluate({ user: { id: actor.id }, module: 'team', action, projectId: Number(projectId) }, { query: q });
+  if (!decision.allowed) {
+    throw new TeamForbiddenError('You may change team roles only on projects you are assigned to', 'team_project_out_of_scope', { project_id: toNum(projectId) });
+  }
+}
+
 // Grant access: creates the assignment row + the subscriptions; the caller (route) audits and checks
-// that the acting user may do so (policy module "team", action "create").
+// that the acting user holds policy module "team", action "create"; assertMayChangeSeat checks the rest.
 async function assignTeamMember(q, {
-  project_id, user_id, role_key, organization_id = null, expires_at = null, granted_by = null,
+  project_id, user_id, role_key, organization_id = null, expires_at = null, granted_by = null, new_project = false,
 }) {
   if (toNum(project_id) == null) throw new TeamValidationError('project_id is required', 'team_project_required');
   if (toNum(user_id) == null) throw new TeamValidationError('user_id is required', 'team_user_required');
@@ -41,11 +82,17 @@ async function assignTeamMember(q, {
 
   const project = (await q('SELECT id, name FROM projects WHERE id = $1', [toNum(project_id)])).rows[0];
   if (!project) throw new TeamNotFoundError(`Project #${project_id} not found`, 'project_not_found', { project_id: toNum(project_id) });
-  const user = (await q('SELECT id, name, is_active FROM users WHERE id = $1', [toNum(user_id)])).rows[0];
+  const user = (await q('SELECT id, name, role, is_active FROM users WHERE id = $1', [toNum(user_id)])).rows[0];
   if (!user) throw new TeamNotFoundError(`User #${user_id} not found`, 'user_not_found', { user_id: toNum(user_id) });
   if (!user.is_active) throw new TeamValidationError(`User #${user_id} is deactivated`, 'user_deactivated', { user_id: toNum(user_id) });
   const role = (await q('SELECT id, key, name FROM roles WHERE key = $1', [role_key])).rows[0];
   if (!role) throw new TeamNotFoundError(`Role "${role_key}" not found`, 'role_not_found', { role_key });
+  await assertMayChangeSeat(q, { actorId: granted_by, action: 'create', role, targetUserId: user.id, projectId: project.id, newProject: new_project });
+  // A portal account keeps to its own portal family and an internal account never takes a portal role.
+  if (portalFamily(user.role) !== portalFamily(role.key)) {
+    throw new TeamValidationError(`Role "${role_key}" does not match the account type of user #${user.id}`,
+      'team_role_account_mismatch', { role_key, user_id: user.id });
+  }
   if (organization_id != null) {
     const org = (await q('SELECT id FROM organizations WHERE id = $1', [toNum(organization_id)])).rows[0];
     if (!org) throw new TeamNotFoundError(`Organization #${organization_id} not found`, 'organization_not_found', { organization_id: toNum(organization_id) });
@@ -76,11 +123,11 @@ async function assignTeamMember(q, {
   }
   // Activate the user if a seat was granted to a deactivated account is NOT done: assignment expiry
   // and reactivation stay a users-route concern (5.1 does not silently reactivate deactivations).
-  return { assignment, role, user, subscriptions: MEMBER_SUBSCRIPTIONS };
+  return { assignment, role, user: { id: user.id, name: user.name, is_active: user.is_active }, subscriptions: MEMBER_SUBSCRIPTIONS };
 }
 
 // Revoke (point 6): hard-remove the ASSIGNMENT row (the user row is never touched) and audit.
-async function removeTeamMember(q, userProjectRoleId) {
+async function removeTeamMember(q, userProjectRoleId, { removed_by = null } = {}) {
   const existing = (await q(
     `SELECT upr.*, r.key AS role_key, u.name AS user_name, p.name AS project_name
        FROM user_project_roles upr
@@ -92,6 +139,10 @@ async function removeTeamMember(q, userProjectRoleId) {
   if (!existing) {
     throw new TeamNotFoundError(`Team assignment #${userProjectRoleId} not found`, 'team_assignment_not_found', { assignment_id: toNum(userProjectRoleId) });
   }
+  await assertMayChangeSeat(q, {
+    actorId: removed_by, action: 'delete', role: { id: existing.role_id, key: existing.role_key },
+    targetUserId: existing.user_id, projectId: existing.project_id,
+  });
   await q('DELETE FROM user_project_roles WHERE id = $1', [toNum(userProjectRoleId)]);
   return {
     removed: existing,
@@ -130,6 +181,7 @@ module.exports = {
   TeamValidationError,
   TeamNotFoundError,
   TeamConflictError,
+  TeamForbiddenError,
   assignTeamMember,
   removeTeamMember,
   listTeamMembers,

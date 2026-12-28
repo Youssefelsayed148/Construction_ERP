@@ -14,7 +14,7 @@ const enabled = process.env.TEST_PG === '1';
 const describePg = enabled ? describe : describe.skip;
 
 describePg('2.8 approvals (real PostgreSQL, real app)', () => {
-  let app; let server; let base; let db; let engine; let owner; let manager;
+  let app; let server; let base; let db; let engine; let owner; let manager; let ceo;
   const tag = String(Date.now()).slice(-7);
   const made = [];
   const one = async (sql, params) => (await db.query(sql, params)).rows[0];
@@ -46,9 +46,10 @@ describePg('2.8 approvals (real PostgreSQL, real app)', () => {
     base = `http://127.0.0.1:${server.address().port}`;
     owner = await mkUser('owner', 'owner');
     manager = await mkUser('manager', 'finance_manager');
+    ceo = await mkUser('ceo', 'owner_ceo');
   });
   afterAll(async () => {
-    for (const u of [owner, manager]) {
+    for (const u of [owner, manager, ceo]) {
       await db.query('DELETE FROM user_project_roles WHERE user_id = $1', [u.id]);
       await db.query('UPDATE users SET is_active = false WHERE id = $1', [u.id]);
     }
@@ -105,8 +106,14 @@ describePg('2.8 approvals (real PostgreSQL, real app)', () => {
     expect(audit.body.records.some((item) => item.id === id && item.status === 'approved')).toBe(true);
   });
 
+  test('canonical approvers (owner_ceo, coo) can open the pending inbox, not only the legacy role list', async () => {
+    const pending = await call(ceo, 'GET', '/api/approvals/pending');
+    expect(pending.status).toBe(200);
+    expect(Array.isArray(pending.body.requests)).toBe(true);
+  });
+
   test('workflow remains authoritative when legacy decision-status mirroring is disabled', async () => {
-    const created = await call(manager, 'POST', '/api/approvals/request', {
+    const created = await call(owner, 'POST', '/api/approvals/request', {
       module_name: 'expenses', request_type: 'workflow-only-read', request_id: Number(tag) * 10 + 777,
     });
     expect(created.status).toBe(200);
@@ -117,14 +124,14 @@ describePg('2.8 approvals (real PostgreSQL, real app)', () => {
       expect((await call(owner, 'PUT', `/api/approvals/${id}/approve`, { notes: 'workflow manager step' })).status).toBe(200);
       const staleLegacy = await one('SELECT status, stage FROM approval_requests WHERE id = $1', [id]);
       expect(staleLegacy).toMatchObject({ status: 'pending', stage: 'manager_review' });
-      const projected = await call(manager, 'GET', '/api/approvals/my-requests?limit=200');
+      const projected = await call(owner, 'GET', '/api/approvals/my-requests?limit=200');
       expect(projected.body.requests.find((item) => item.id === id)).toMatchObject({ status: 'pending', stage: 'owner_review' });
       expect((await call(owner, 'PUT', `/api/approvals/${id}/approve`, { notes: 'workflow final step' })).status).toBe(200);
-      const final = await call(manager, 'GET', '/api/approvals/my-requests?limit=200');
+      const final = await call(owner, 'GET', '/api/approvals/my-requests?limit=200');
       expect(final.body.requests.find((item) => item.id === id)).toMatchObject({ status: 'approved', notes: 'workflow final step' });
       const check = await call(owner, 'GET', `/api/approvals/check/expenses/${Number(tag) * 10 + 777}`);
       expect(check.body).toMatchObject({ requires_approval: false, approved: true });
-      const retry = await call(manager, 'POST', '/api/approvals/request', {
+      const retry = await call(owner, 'POST', '/api/approvals/request', {
         module_name: 'expenses', request_type: 'workflow-only-read', request_id: Number(tag) * 10 + 777,
       });
       expect(retry.status).toBe(409);
@@ -163,7 +170,7 @@ describePg('2.8 approvals (real PostgreSQL, real app)', () => {
     const id = r.body.request.id;
     await call(manager, 'PUT', `/api/approvals/${id}/approve`, {});
     const round = await Promise.all([
-      ...Array.from({ length: 3 }, () => call(owner, 'PUT', `/api/approvals/${id}/approve`, {})),
+      ...Array.from({ length: 3 }, () => call(owner, 'PUT', `/api/approvals/${id}/approve`, { notes: 'owner race' })),
       ...Array.from({ length: 3 }, () => call(owner, 'PUT', `/api/approvals/${id}/reject`, { notes: 'no' })),
     ]);
     expect(statuses(round).filter((s) => s === 200)).toHaveLength(1);

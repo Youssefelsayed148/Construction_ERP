@@ -15,6 +15,12 @@ export function buildWizardPayload(form) {
     liquidated_damages_rate: numOrNull(form.liquidated_damages_rate),
     gps_latitude: numOrNull(form.gps_latitude),
     gps_longitude: numOrNull(form.gps_longitude),
+    // A blank date or period is refused by the route; null is accepted.
+    start_date: form.start_date || null,
+    expected_completion: form.expected_completion || null,
+    dlp_period_months: numOrNull(form.dlp_period_months),
+    warranty_period_months: numOrNull(form.warranty_period_months),
+    retention_percentage: numOrNull(form.retention_percentage),
     sla_hours: Number(form.sla_hours) || 48,
     template_key: form.template_key || null,
   };

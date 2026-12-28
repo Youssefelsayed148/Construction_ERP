@@ -114,7 +114,7 @@ async function decide(q, id, user, decision, comment = null) {
   if (!rec) throw missing('award_recommendation_not_found', `Award recommendation #${id} not found`, { id });
   if (rec.status !== 'submitted') throw conflict('award_not_submitted', `Recommendation ${rec.recommendation_number} is ${rec.status}: only a submitted one can be decided`, { id: rec.id, status: rec.status });
   const result = await workflowEngine.recordDecision(rec.workflow_instance_id, null, user.id, decision, comment, { query: q, role: user.role, userName: user.name });
-  if (!result.ok) throw new AwardError(403, 'award_decision_refused', result.error, { id: rec.id });
+  if (!result.ok) throw workflowEngine.decisionError(result);
   const wf = (await q('SELECT status FROM workflow_instances WHERE id = $1', [rec.workflow_instance_id])).rows[0];
   let status = 'submitted';
   if (wf && wf.status === 'rejected') status = 'rejected';

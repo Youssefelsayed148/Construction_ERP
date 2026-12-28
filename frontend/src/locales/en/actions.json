@@ -26,6 +26,9 @@
     "delegatedTo": "Delegated to",
     "notifications": "Notifications",
     "markRead": "Mark read",
-    "noNotifs": "No notifications."
+    "noNotifs": "No notifications.",
+    "approve": "Approve",
+    "reject": "Reject",
+    "openProject": "Open project"
   }
 }

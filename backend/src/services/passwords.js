@@ -8,6 +8,8 @@ const PREFIX = `scrypt$N=${SCRYPT.N},r=${SCRYPT.r},p=${SCRYPT.p}$`;
 // Stable dummy value keeps unknown and disabled-account comparisons on the
 // same asynchronous scrypt path without deriving a key synchronously at boot.
 const DUMMY_HASH = `${PREFIX}Y29uZXJwLXI0LWR1bW15IQ$96MkTdU0XL6IuqC9qIMp65LEbpp5Ow-SM1KcoyyIy4MdaRz0XIp0M8P9td7KxR349_5H-pU2gLkJ8AAneWHtKA`;
+// Shortest password accepted for an account, wherever one is set.
+const MIN_LENGTH = 12;
 const LEGACY_BCRYPT = /^\$2[abxy]\$\d{2}\$/;
 
 function derive(password, salt) {
@@ -53,4 +55,6 @@ function needsRehash(encoded) {
   return parseScryptHash(encoded) === null;
 }
 
-module.exports = { SCRYPT, PREFIX, DUMMY_HASH, hashPassword, verifyPassword, needsRehash };
+const isAcceptable = (password) => typeof password === 'string' && password.length >= MIN_LENGTH;
+
+module.exports = { SCRYPT, PREFIX, DUMMY_HASH, MIN_LENGTH, isAcceptable, hashPassword, verifyPassword, needsRehash };

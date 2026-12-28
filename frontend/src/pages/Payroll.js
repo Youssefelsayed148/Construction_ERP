@@ -1,9 +1,13 @@
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { apiBody } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
 import { Search, Plus, DollarSign, CheckCircle, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { formatCurrency, localizedName } from '../utils/formatters';
+import { useToast } from '../components/common/Toast';
+import { can } from '../utils/access';
+import { isTopRole } from '../utils/roles';
+import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -13,13 +17,25 @@ const headers = () => {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 };
 
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
+const fetchApi = (url, options) => apiBody(url, { headers: headers(), ...options });
 
 function Payroll() {
   const { t, locale } = useLocale();
+  const { showToast } = useToast();
+  const user = authService.getCurrentUser();
+  const mayPrepare = can(user, 'payroll', 'create');
+  const maySubmit = can(user, 'approvals', 'create');
+  const mayPay = can(user, 'payroll', 'edit') && (isTopRole(user?.role) || ['finance_manager', 'accountant'].includes(user?.role));
+  const [working, setWorking] = useState(null);
+  const act = async (event, period, request, message) => {
+    event.stopPropagation();
+    setWorking(period.id);
+    try { await request(); showToast(message); await loadPeriods(); }
+    catch (error) { showToast(errorMessage(error, t), 'error'); }
+    finally { setWorking(null); }
+  };
+  const update = (period, body) => () => fetchApi(`${API_URL}/payroll/${period.id}`, { method: 'PUT', body: JSON.stringify(body) });
+  const submit = (period) => () => fetchApi(`${API_URL}/approvals/request`, { method: 'POST', body: JSON.stringify({ module_name: 'payroll', request_type: 'payroll', request_id: period.id }) });
   const [periods, setPeriods] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = periods.length;
   const [loading, setLoading] = useState(true);
@@ -57,7 +73,7 @@ function Payroll() {
       setExpandedLoading(prev => ({ ...prev, [periodId]: true }));
       try {
         const res = await fetchApi(`${API_URL}/payroll/${periodId}`);
-        if (res.success) setExpandedData(prev => ({ ...prev, [periodId]: res.data?.employees || res.data || [] }));
+        if (res.success) setExpandedData(prev => ({ ...prev, [periodId]: res.data?.details || [] }));
       } catch (e) { console.error(e); }
       finally { setExpandedLoading(prev => ({ ...prev, [periodId]: false })); }
     }
@@ -82,10 +98,10 @@ function Payroll() {
             {t('payroll.system.monthlyPayrollManagement')}
           </p>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowCreateModal(true)}>
+        {mayPrepare && <button className="btn btn-primary" onClick={() => setShowCreateModal(true)}>
           <Plus size={16} />
           {t('payroll.system.createPayroll')}
-        </button>
+        </button>}
       </div>
 
       <div className="level-line" />
@@ -130,6 +146,7 @@ function Payroll() {
                 <th>{t('payroll.system.totalNet')}</th>
                 <th>{t('common.status')}</th>
                 <th>{t('payroll.system.posted')}</th>
+                <th>{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -158,21 +175,30 @@ function Payroll() {
                         {period.status === 'draft' ? (t('payroll.system.draft'))
                           : period.status === 'approved' ? (t('payroll.system.approved'))
                           : period.status === 'paid' ? (t('payroll.system.paid'))
+                          : period.status === 'rejected' ? t('payroll.system.rejected')
                           : period.status || '—'}
                       </span>
                     </td>
                     <td>
-                      <span className={`badge ${period.posted ? 'badge-success' : 'badge-info'}`}>
-                        {period.posted
+                      <span className={`badge ${period.posted_to_finance ? 'badge-success' : 'badge-info'}`}>
+                        {period.posted_to_finance
                           ? <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><CheckCircle size={12} />{t('payroll.system.yes')}</span>
                           : (t('payroll.system.no'))}
                       </span>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {period.status === 'draft' && maySubmit && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, submit(period), t('common.actionsMenu.sentForApproval'))}>{t('common.actionsMenu.sendForApproval')}</button>}
+                        {period.status === 'rejected' && mayPrepare && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, update(period, { status: 'draft' }), t('payroll.system.updated'))}>{t('payroll.system.backToDraft')}</button>}
+                        {period.status === 'approved' && mayPay && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, update(period, { status: 'paid' }), t('payroll.system.updated'))}>{t('payroll.system.markPaid')}</button>}
+                        {period.status === 'paid' && !period.posted_to_finance && mayPay && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, update(period, { posted_to_finance: true }), t('payroll.system.updated'))}>{t('payroll.system.postToFinance')}</button>}
+                      </div>
                     </td>
                   </tr>
                   {expandedRows[period.id] && (
                     <tr>
                       <td />
-                      <td colSpan="5" style={{ padding: '0 16px 12px 16px' }}>
+                      <td colSpan="6" style={{ padding: '0 16px 12px 16px' }}>
                         {expandedLoading[period.id] ? (
                           <div style={{ display: 'flex', justifyContent: 'center', padding: '16px' }}>
                             <span className="spinner" />

@@ -85,8 +85,8 @@ describe('every guarded route carries authorize() (static check)', () => {
       if (!/router\.(get|post|put|delete)\s*\(/.test(line)) continue;
       // Public routes are the explicit exception: /login (no authenticate).
       if (file === 'auth.js' && /router\.post\('\/login'/.test(line)) continue;
-      // Logout-all changes only req.user.id and is authenticated self-service, not a business permission.
-      if (file === 'auth.js' && /router\.post\('\/logout-all'/.test(line)) {
+      // Logout-all, change-password and /me concern only req.user.id: authenticated self-service, not a business permission.
+      if (file === 'auth.js' && /router\.(post\('\/(logout-all|change-password)'|get\('\/me')/.test(line)) {
         expect(line).toMatch(/\bauthenticate\b/);
         expect(line).toMatch(/\bauthorizeSelfSession\(\)/);
         continue;
@@ -111,9 +111,9 @@ describe('existing role guards are untouched (coarse filter preserved)', () => {
     expect(bareOwnerAdminCount).toBe(1); // DELETE /employees/:id only
   });
 
-  test('payroll.js retains owner|admin|finance_manager on POST and owner|admin on DELETE', () => {
+  test('payroll.js: finance and HR prepare (POST), owner|admin delete', () => {
     const content = fs.readFileSync(path.join(ROUTES_DIR, 'payroll.js'), 'utf8');
-    expect(content).toMatch(/authorize\(\s*['"]owner['"]\s*,\s*['"]admin['"]\s*,\s*['"]finance_manager['"]\s*\)/);
+    expect(content).toMatch(/authorize\(\s*['"]owner['"]\s*,\s*['"]admin['"]\s*,\s*['"]finance_manager['"]\s*,\s*['"]hr_manager['"]\s*\)/);
     expect(content).toMatch(/authorize\(\s*['"]owner['"]\s*,\s*['"]admin['"]\s*\)/);
   });
 
@@ -126,6 +126,6 @@ describe('existing role guards are untouched (coarse filter preserved)', () => {
     const content = fs.readFileSync(path.join(ROUTES_DIR, 'users.js'), 'utf8');
     expect(content).toMatch(/router\.post\('\/preview\/:role',\s*authenticate,\s*authorize\(\s*['"]owner['"]\s*,\s*['"]admin['"]\s*\)/);
     const ownerAdminCount = (content.match(/authorize\(\s*['"]owner['"]\s*,\s*['"]admin['"]\s*\)/g) || []).length;
-    expect(ownerAdminCount).toBe(6); // GET /, GET /preview/roles, GET /:id, PUT /:id, DELETE /:id, POST /preview/:role
+    expect(ownerAdminCount).toBe(7); // GET /, GET /preview/roles, GET /preview/matrix, GET /:id, PUT /:id, DELETE /:id, POST /preview/:role
   });
 });

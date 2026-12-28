@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import AdminWorkspace, { ADMIN_AREAS, canAccessAdminArea } from './AdminWorkspace';
+import AdminWorkspace, { ADMIN_AREAS, canAccessAdminArea, permittedAdminAreas } from './AdminWorkspace';
 
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ t: key => key, locale: 'en' }) }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -60,7 +60,7 @@ async function executeWrite(area, action) {
       ? response(200, { success: true, data: area === 'inventory-documents' && String(url).includes('/41') ? row : [row] }, '1')
       : response(200, { success: true, data: { id: row.id, secret: 'rotated-secret', token: 'new-token' } }, '1');
   });
-  ({ container, root } = mount(`/admin/${area}${['variations', 'inventory-documents', 'numbering', 'sla'].includes(area) ? '?project_id=7' : ''}`));
+  ({ container, root } = mount(`/admin/${area}${['variations', 'inventory-documents', 'numbering', 'sla', 'commercial-contracts', 'subcontractor-contracts'].includes(area) ? '?project_id=7' : ''}`));
   await act(async () => Promise.resolve());
   if (action === 'create') {
     await fillRequiredFields(container, config);
@@ -91,7 +91,7 @@ async function executeWrite(area, action) {
   }
   const endpointKey = action === 'rotate' ? 'rotate' : action;
   const endpoint = config[endpointKey];
-  const params = new URLSearchParams(['variations', 'inventory-documents', 'numbering'].includes(area) ? 'project_id=7' : '');
+  const params = new URLSearchParams(['variations', 'inventory-documents', 'numbering', 'commercial-contracts', 'subcontractor-contracts'].includes(area) ? 'project_id=7' : '');
   const expected = typeof endpoint === 'function'
     ? action === 'create' ? endpoint(params) : endpoint(row.id, params)
     : endpoint;
@@ -106,7 +106,7 @@ async function submitWithFailure(area, status) {
     if (method !== 'GET') return response(status, { error: { code: status === 422 ? 'validation_error' : 'internal_error', message: 'request failed' } });
     return response(200, { success: true, data: area === 'inventory-documents' && String(url).includes('/41') ? row : [row] }, '1');
   });
-  ({ container, root } = mount(`/admin/${area}${['variations', 'inventory-documents', 'numbering'].includes(area) ? '?project_id=7' : ''}`));
+  ({ container, root } = mount(`/admin/${area}${['variations', 'inventory-documents', 'numbering', 'commercial-contracts', 'subcontractor-contracts'].includes(area) ? '?project_id=7' : ''}`));
   await act(async () => Promise.resolve());
   if (!config.create) {
     const edit = [...container.querySelectorAll('button')].find(button => button.textContent === 'common.edit');
@@ -133,16 +133,94 @@ describe('R5 administrative workspaces', () => {
 
   test.each(Object.keys(ADMIN_AREAS))('renders and loads the %s workspace', async area => {
     window.fetch.mockResolvedValue(response(200, { success: true, data: [] }, '0'));
-    const search = ['variations', 'sla', 'numbering'].includes(area) ? '?project_id=7' : '';
+    const search = ['variations', 'sla', 'numbering', 'commercial-contracts', 'subcontractor-contracts'].includes(area) ? '?project_id=7' : '';
     ({ container, root } = mount(`/admin/${area}${search}`));
     await act(async () => Promise.resolve());
     expect(container.querySelector('h1').textContent).toBe(`admin.${ADMIN_AREAS[area].title}.title`);
     expect(window.fetch).toHaveBeenCalled();
   });
 
+  test('users: sets a temporary password for another account and never offers it for your own', async () => {
+    localStorage.setItem('user', JSON.stringify({ id: 7, role: 'coo', policy_modules: ['users'], policy_permissions: [{ module: 'users', action: 'view' }, { module: 'users', action: 'edit' }] }));
+    window.fetch.mockImplementation(async (url, options = {}) => (options.method === 'POST'
+      ? response(200, { success: true, data: { id: 41, must_change_password: true } })
+      : response(200, { success: true, data: String(url).includes('preview') ? [{ key: 'staff' }] : [
+        { id: 41, name: 'Storekeeper', email: 's@test.io', role: 'staff', is_active: true },
+        { id: 7, name: 'Me', email: 'm@test.io', role: 'coo', is_active: true }] }, '2')));
+    ({ container, root } = mount('/admin/users'));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    const buttons = text => [...container.querySelectorAll('button')].filter(button => button.textContent === text);
+    expect(buttons('admin.actions.resetPassword')).toHaveLength(1);
+    expect(buttons('admin.actions.deactivate')).toHaveLength(0); // this session holds no users.delete grant
+    act(() => buttons('admin.actions.resetPassword')[0].click());
+    const input = container.querySelector('#admin-temporary-password');
+    act(() => setValue(input, 'short'));
+    expect(buttons('admin.actions.confirmReset')[0].disabled).toBe(true);
+    act(() => setValue(input, 'temporary-pass-9'));
+    await act(async () => { buttons('admin.actions.confirmReset')[0].click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    const [url, options] = window.fetch.mock.calls.find(([, request]) => request?.method === 'POST');
+    expect(String(url)).toContain('/users/41/reset-password');
+    expect(JSON.parse(options.body)).toEqual({ temporary_password: 'temporary-pass-9' });
+    expect(container.textContent).toContain('admin.messages.passwordReset');
+    expect(container.querySelector('#admin-temporary-password')).toBeNull();
+    expect(container.innerHTML).not.toContain('temporary-pass-9');
+  });
+
   test('denies users without the route role or module grant', () => {
     expect(canAccessAdminArea({ role: 'staff', policy_modules: ['*'] }, 'users')).toBe(false);
     expect(canAccessAdminArea({ role: 'owner', policy_modules: ['inventory'] }, 'organizations')).toBe(false);
+  });
+
+  const signIn = (role, grants) => {
+    const user = { id: 3, role, policy_modules: [...new Set(grants.map(item => item.split(':')[0]))],
+      policy_permissions: grants.map(item => ({ module: item.split(':')[0], action: item.split(':')[1], project_id: null })) };
+    localStorage.setItem('user', JSON.stringify(user));
+    return user;
+  };
+
+  test('areas follow grants: canonical roles get what they can manage, API-restricted areas stay with the company authorities', () => {
+    expect(permittedAdminAreas(signIn('commercial_manager', ['commercial:view', 'commercial:create', 'subcontractors:view'])))
+      .toEqual(['variations', 'commercial-contracts']);
+    expect(permittedAdminAreas(signIn('document_controller', ['docs:view', 'docs:edit']))).toEqual(['numbering']);
+    expect(permittedAdminAreas(signIn('site_engineer', ['docs:view', 'materials:view']))).toEqual([]);
+    expect(permittedAdminAreas(signIn('hr_manager', ['users:view', 'users:edit', 'organizations:view', 'organizations:edit']))).toEqual([]);
+    expect(permittedAdminAreas(signIn('coo', ['users:view', 'organizations:view']))).toEqual(['organizations', 'users', 'roles-matrix']);
+    expect(permittedAdminAreas(signIn('client_executive', ['docs:view', 'docs:edit']))).toEqual([]);
+  });
+
+  test('a role without the create grant sees the list without a create form or edit buttons', async () => {
+    signIn('project_manager', ['inventory:view', 'inventory:approve']);
+    window.fetch.mockImplementation(async () => response(200, { success: true, data: [{ id: 41, status: 'draft' }] }));
+    ({ container, root } = mount('/admin/inventory-documents?project_id=7'));
+    await act(async () => Promise.resolve());
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(container.querySelector('form.admin-form')).toBeNull();
+    expect([...container.querySelectorAll('button')].some(button => button.textContent === 'common.edit')).toBe(false);
+  });
+
+  const roleOptionsAfterEdit = async (area, rows) => {
+    window.fetch.mockImplementation(async url => response(200, { success: true, data: String(url).includes('/users/preview/roles')
+      ? ['owner', 'owner_ceo', 'engineer', 'staff', 'client', 'site_engineer', 'commercial_manager', 'client_executive', 'viewer'].map(key => ({ key })) : rows }));
+    ({ container, root } = mount(`/admin/${area}`));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const edit = [...container.querySelectorAll('button')].find(button => button.textContent === 'common.edit');
+    await act(async () => edit.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    return { select: container.querySelector('#admin-role'), options: [...container.querySelectorAll('#admin-role option')].map(option => option.value).filter(Boolean) };
+  };
+
+  test('the user role select offers canonical roles, and a legacy role only to the user who has it', async () => {
+    const canonical = ['owner_ceo', 'site_engineer', 'commercial_manager', 'client_executive', 'viewer'];
+    const legacy = await roleOptionsAfterEdit('users', [{ id: 5, name: 'A', role: 'engineer', is_active: true }]);
+    expect(legacy.options).toEqual([...canonical, 'engineer']);
+    expect(legacy.select.value).toBe('engineer');
+    act(() => root.unmount()); container.remove();
+    expect((await roleOptionsAfterEdit('users', [{ id: 6, name: 'B', role: 'viewer', is_active: true }])).options).toEqual(canonical);
+  });
+
+  test('approval limits show and edit the stored role and action', async () => {
+    const { select } = await roleOptionsAfterEdit('approval-limits', [{ role_key: 'owner', action_key: 'record_payment', max_amount: '10.00', currency: 'EGP', enabled: true }]);
+    expect(select.value).toBe('owner');
+    expect(container.querySelector('#admin-action').value).toBe('record_payment');
   });
 
   test('renders a permission denied state before making requests', async () => {
@@ -256,13 +334,120 @@ describe('R5 administrative workspaces', () => {
     expect(window.fetch).not.toHaveBeenCalled();
   });
 
-  test.each(Object.keys(ADMIN_AREAS).filter(area => area !== 'sla'))('%s surfaces a validation response without dropping its form', async area => {
+  test.each(Object.keys(ADMIN_AREAS).filter(area => !['sla', 'notification-rules', 'roles-matrix', 'workflow-templates'].includes(area)))('%s surfaces a validation response without dropping its form', async area => {
     expect(await submitWithFailure(area, 422)).toBe('errors.validation_error');
     expect(container.querySelector('form.admin-form')).not.toBeNull();
   });
 
-  test.each(Object.keys(ADMIN_AREAS).filter(area => area !== 'sla'))('%s surfaces a server failure without dropping its form', async area => {
+  test.each(Object.keys(ADMIN_AREAS).filter(area => !['sla', 'notification-rules', 'roles-matrix', 'workflow-templates'].includes(area)))('%s surfaces a server failure without dropping its form', async area => {
     expect(await submitWithFailure(area, 500)).toBe('errors.serverError');
     expect(container.querySelector('form.admin-form')).not.toBeNull();
+  });
+
+  test('workflow-templates loads, opens the ordered step editor, saves a step edit, and hides from unauthorized users', async () => {
+    const templateRow = { id: 3, key: 'purchase_order', name: 'Purchase order', entity_type_scope: 'purchase_orders', is_active: true, step_count: 2 };
+    const detail = {
+      ...templateRow,
+      steps: [
+        { id: 11, step_key: 'manager_review', name: 'Manager review', sort_order: 1, mode: 'sequential', resolver_type: 'role', resolver_value: 'project_manager', sla_hours: 24 },
+        { id: 12, step_key: 'owner_release', name: 'Owner release', sort_order: 2, mode: 'sequential', resolver_type: 'requester', resolver_value: null, sla_hours: null },
+      ],
+    };
+    window.fetch.mockImplementation(async (url, options = {}) => {
+      const method = (options.method || 'GET').toUpperCase();
+      if (method === 'PUT' && String(url).includes('/workflow-templates/3/steps/11')) {
+        return response(200, { success: true, data: { ...detail.steps[0], sla_hours: 48 } });
+      }
+      if (method === 'GET' && String(url).includes('/workflow-templates/3')) {
+        return response(200, { success: true, data: detail });
+      }
+      return response(200, { success: true, data: [templateRow] }, '1');
+    });
+    ({ container, root } = mount('/admin/workflow-templates'));
+    await act(async () => Promise.resolve());
+    expect(container.querySelector('h1').textContent).toBe('admin.workflowTemplates.title');
+    expect(container.textContent).toContain('purchase_order');
+    const stepsButton = [...container.querySelectorAll('button')].find(button => button.textContent === 'admin.actions.viewSteps');
+    await act(async () => stepsButton.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(container.textContent).toContain('admin.workflowTemplates.newInstancesNote');
+    const slaInput = container.querySelector('input[aria-label="admin.fields.sla_hours"]');
+    await act(async () => setValue(slaInput, '48'));
+    const save = [...container.querySelectorAll('button')].find(button => button.textContent === 'common.save');
+    await act(async () => save.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const put = window.fetch.mock.calls.find(([, options = {}]) => (options.method || 'GET').toUpperCase() === 'PUT');
+    expect(put[0]).toContain('/workflow-templates/3/steps/11');
+    expect(JSON.parse(put[1].body)).toEqual({ resolver_value: 'project_manager', sla_hours: 48 });
+    act(() => root.unmount());
+    window.fetch.mockResolvedValue(response(500, { error: { code: 'internal_error', message: 'request failed' } }));
+    ({ container, root } = mount('/admin/workflow-templates'));
+    await act(async () => Promise.resolve());
+    expect(container.textContent).toContain('errors.serverError');
+    act(() => root.unmount());
+    localStorage.setItem('user', JSON.stringify({ role: 'staff', policy_modules: ['*'], policy_permissions: [{ module: '*', action: '*' }] }));
+    window.fetch = jest.fn();
+    ({ container, root } = mount('/admin/workflow-templates'));
+    await act(async () => Promise.resolve());
+    expect(container.textContent).toContain('admin.messages.permissionDenied');
+    expect(window.fetch).not.toHaveBeenCalled();
+  });
+
+  // The write routes refuse unknown fields, so each body may only carry what that route accepts.
+  const body = async (area, action) => JSON.parse((await executeWrite(area, action)).calls[0][1].body);
+
+  test('a new API token sends its scopes as a list', async () => {
+    const sent = await body('api-tokens', 'create');
+    expect(sent).toEqual({ name: 'value', scopes: ['value'], expires_in_days: 1 });
+  });
+
+  test.each([
+    ['organizations', 'update', ['code', 'org_type']],
+    ['inventory-documents', 'update', ['warehouse_id']],
+    ['materials-recipes', 'create', ['is_active']],
+    ['materials-recipes', 'update', ['project_id']],
+    ['maintenance', 'create', ['status', 'actual_hours', 'actual_cost', 'completion_date', 'completion_notes']],
+    ['variations', 'create', ['recommended_amount']],
+    ['commercial-contracts', 'create', ['status']],
+    ['subcontractor-verifications', 'create', ['status']],
+    ['webhooks', 'update', ['project_ids']],
+  ])('%s %s omits fields its route refuses', async (area, action, refused) => {
+    const sent = await body(area, action);
+    refused.forEach(key => expect(sent).not.toHaveProperty(key));
+    // After a create the form is empty again: fields only the update route takes must not be offered.
+    if (action === 'create') refused.forEach(key => expect(container.querySelector(`form.admin-form #admin-${key}`)).toBeNull());
+  });
+
+  test('fields the update route refuses are read-only while editing', async () => {
+    window.fetch.mockResolvedValue(response(200, { success: true, data: [{ id: 41, code: 'ORG', org_type: 'supplier', name_en: 'A', name_ar: 'B' }] }));
+    ({ container, root } = mount('/admin/organizations'));
+    await act(async () => Promise.resolve());
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'common.edit').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(container.querySelector('#admin-code').disabled).toBe(true);
+    expect(container.querySelector('#admin-org_type').disabled).toBe(true);
+    expect(container.querySelector('#admin-name_en').disabled).toBe(false);
+  });
+
+  test('editing an inventory document sends only the line fields the route accepts', async () => {
+    const line = { id: 9, document_id: 41, material_id: 3, quantity: '5.000', lot_id: null, issue_line_id: null, notes: null, material_name_en: 'Sand' };
+    window.fetch.mockImplementation(async (url, options = {}) => response(200, { success: true, data: (options.method || 'GET') === 'GET' && !String(url).includes('/41') ? [{ id: 41, warehouse_id: 2, status: 'draft' }] : { id: 41, warehouse_id: 2, status: 'draft', lines: [line] } }));
+    ({ container, root } = mount('/admin/inventory-documents'));
+    await act(async () => Promise.resolve());
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'common.edit').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => container.querySelector('form.admin-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const put = window.fetch.mock.calls.find(([, options = {}]) => options.method === 'PUT');
+    expect(JSON.parse(put[1].body)).toEqual({ lines: [{ material_id: 3, quantity: '5.000' }] });
+  });
+
+  test('posting an inventory document cannot be clicked again while it runs', async () => {
+    window.fetch.mockImplementation((url, options = {}) => ((options.method || 'GET') === 'GET'
+      ? Promise.resolve(response(200, { success: true, data: [{ id: 41, status: 'draft' }] }))
+      : new Promise(() => {})));
+    ({ container, root } = mount('/admin/inventory-documents'));
+    await act(async () => Promise.resolve());
+    const post = [...container.querySelectorAll('button')].find(button => button.textContent === 'admin.actions.post');
+    await act(async () => post.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(post.disabled).toBe(true);
   });
 });

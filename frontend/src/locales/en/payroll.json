@@ -23,6 +23,11 @@
     "month": "Month",
     "year": "Year",
     "payrollGeneratedSuccessfully": "Payroll generated successfully!",
-    "generate": "Generate"
+    "generate": "Generate",
+    "rejected": "Rejected",
+    "backToDraft": "Back to draft",
+    "markPaid": "Mark as paid",
+    "postToFinance": "Post to finance",
+    "updated": "Payroll period updated."
   }
 }

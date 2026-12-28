@@ -28,9 +28,12 @@ describePg('3.4 advisory-lock sweep leader (real PostgreSQL)', () => {
 
   test('two concurrent runners: one runs the sweep, the other skips cleanly — no double side effects', async () => {
     const sideEffects = [];
-    const run = () => sweepLeader.runSweepAsLeader(`leader.test.${tag}`, async (q2) => {
+    // The leader keeps the lock until the other runner has answered, so a busy machine cannot run them one after the other.
+    let answered; const other = new Promise((resolve) => { answered = resolve; });
+    const run = () => sweepLeader.runSweepAsLeader(`leader.test.${tag}`, async () => {
       sideEffects.push('ran');
-    });
+      await Promise.race([other, new Promise((resolve) => { setTimeout(resolve, 5000); })]);
+    }).then((r) => { answered(); return r; });
     const results = await Promise.all([run(), run()]);
     const ran = results.filter((r) => r.ran);
     expect(ran).toHaveLength(1);
@@ -98,6 +101,22 @@ describePg('3.4 advisory-lock sweep leader (real PostgreSQL)', () => {
     const b = await sweepLeader.runSweepAsLeader(`leader.b.${tag}`, async () => {});
     expect(a.ran).toBe(true);
     expect(b.ran).toBe(true);
+  });
+
+  test('a tick that cannot reach the database is logged and the next tick runs (no unhandled rejection)', async () => {
+    const connect = jest.spyOn(db.pool, 'connect').mockRejectedValueOnce(new Error('connection refused'));
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    let runs = 0;
+    const { timer } = sweepLeader.leaderInterval(`leader.tick.${tag}`, 30, async () => { runs += 1; });
+    try {
+      for (let i = 0; i < 100 && runs === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(errors.mock.calls.flat().join(' ')).toMatch(/leader\.tick.*connection refused/);
+      expect(runs).toBeGreaterThan(0);
+    } finally {
+      clearInterval(timer);
+      await new Promise((resolve) => setTimeout(resolve, 100)); // let a tick in progress finish
+      connect.mockRestore(); errors.mockRestore();
+    }
   });
 
   test('the real permit-expiry sweep under two concurrent runners expires each permit exactly once', async () => {

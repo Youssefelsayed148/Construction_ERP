@@ -1,4 +1,5 @@
 const { authorizedProjectId, authorizeProjectPayload } = require('../services/authorizedProject');
+const { isTopRole } = require('../services/roles');
 const express = require('express');
 const router = express.Router();
 const Joi = require('joi');
@@ -8,6 +9,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 const { logActivity, fireEvent } = require('../utils/activity');
 const { auditedTransaction } = require('../utils/auditedTransaction');
 const { auditedMutation } = require('../utils/auditedMutation');
+const { routeFail } = require('../utils/typedRoute');
 
 // Phase 9 — material planning surface: recipes (with editable factors) and
 // the derived material_requirements read path. Demand rows are NEVER edited
@@ -56,7 +58,7 @@ router.get('/recipes', authenticate, authorize(), async (req, res) => {
       }
     }
     res.json({ success: true, data: recipes });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'materials.GET /recipes', req); }
 });
 
 // GET /api/materials/recipes/:id
@@ -71,7 +73,7 @@ router.get('/recipes/:id', authenticate, authorize(), async (req, res) => {
       [recipe.id]
     )).rows;
     res.json({ success: true, data: recipe });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'materials.GET /recipes/:id', req); }
 });
 
 // POST /api/materials/recipes — create a recipe (project-scoped override, or a
@@ -95,7 +97,7 @@ router.post('/recipes', authenticate, authorize(), async (req, res) => {
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
     authorizeProjectPayload(req, value);
 
-    if (authorizedProjectId(req, value) == null && !['owner', 'admin'].includes(req.user.role)) {
+    if (authorizedProjectId(req, value) == null && !isTopRole(req.user.role)) {
       return res.status(403).json({ success: false, error: 'Standard recipes (no project) can only be created by owner/admin' });
     }
 
@@ -131,7 +133,7 @@ router.post('/recipes', authenticate, authorize(), async (req, res) => {
 
     // Factors changed → re-derive demand (durable event; catch-up safe).
     res.status(201).json({ success: true, data: recipe.rows[0] });
-  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'materials.POST /recipes', req); }
 });
 
 // PUT /api/materials/recipes/:id — header fields only; lines have their own routes.
@@ -141,6 +143,7 @@ router.put('/recipes/:id', authenticate, authorize(), async (req, res) => {
     if (!existing) return res.status(404).json({ success: false, error: 'Recipe not found' });
 
     const schema = Joi.object({
+      code: Joi.string().allow('', null),
       name: Joi.string(),
       name_en: Joi.string().allow('', null),
       name_ar: Joi.string().allow('', null),
@@ -150,20 +153,36 @@ router.put('/recipes/:id', authenticate, authorize(), async (req, res) => {
       boq_item_id: Joi.number().integer().allow(null),
       is_active: Joi.boolean(),
       notes: Joi.string().allow('', null),
+      // Admin screen (G6) submits the lines alongside the header in one save;
+      // upsert them the same way the create route does, in the same transaction.
+      lines: Joi.array().items(lineSchema).optional(),
     }).min(1);
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
+    const { lines, ...headerValue } = value;
 
     const sets = []; const p = []; let i = 1;
-    for (const [k, v] of Object.entries(value)) { if (v !== undefined) { sets.push(`${k} = $${i++}`); p.push(v); } }
+    for (const [k, v] of Object.entries(headerValue)) { if (v !== undefined) { sets.push(`${k} = $${i++}`); p.push(v); } }
+    if (sets.length === 0) sets.push('updated_at = updated_at'); // lines-only save still touches the row below
     sets.push(`updated_at = NOW()`);
     p.push(req.params.id);
     const r = await auditedTransaction(async (q) => {
       const updated = await q(`UPDATE material_recipes SET ${sets.join(', ')} WHERE id = $${i} RETURNING *`, p);
+      if (Array.isArray(lines)) {
+        for (const line of lines) {
+          await q(
+            `INSERT INTO recipe_lines (recipe_id, material_id, factor_per_unit, wastage_pct, unit, notes)
+             VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (recipe_id, material_id)
+             DO UPDATE SET factor_per_unit = EXCLUDED.factor_per_unit, wastage_pct = EXCLUDED.wastage_pct,
+                           unit = EXCLUDED.unit, notes = EXCLUDED.notes`,
+            [existing.id, line.material_id, line.factor_per_unit, line.wastage_pct, line.unit || null, line.notes || null]
+          );
+        }
+      }
       await fireEvent({
         eventType: 'recipe.changed', entityType: 'material_recipe', entityId: existing.id,
         userId: req.user.id, userName: req.user.name, userRole: req.user.role,
-        payload: { recipe_id: existing.id, project_id: existing.project_id, boq_item_id: value.boq_item_id ?? existing.boq_item_id },
+        payload: { recipe_id: existing.id, project_id: existing.project_id, boq_item_id: headerValue.boq_item_id ?? existing.boq_item_id },
       }, { query: q });
       return updated;
     }, () => ({
@@ -174,7 +193,7 @@ router.put('/recipes/:id', authenticate, authorize(), async (req, res) => {
     }));
 
     res.json({ success: true, data: r.rows[0] });
-  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'materials.PUT /recipes/:id', req); }
 });
 
 // POST /api/materials/recipes/:id/lines — upsert one factor line.
@@ -208,7 +227,7 @@ router.post('/recipes/:id/lines', authenticate, authorize(), async (req, res) =>
     }));
 
     res.status(201).json({ success: true, data: r.rows[0] });
-  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'materials.POST /recipes/:id/lines', req); }
 });
 
 // DELETE /api/materials/recipes/:id/lines/:lineId
@@ -226,13 +245,15 @@ router.delete('/recipes/:id/lines/:lineId', authenticate, authorize(), async (re
     });
     if (!out.data) return res.status(404).json({ success: false, error: 'Recipe line not found' });
     res.json({ success: true, message: 'Line deleted' });
-  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'materials.DELETE /recipes/:id/lines/:lineId', req); }
 });
 
 // ---------------------------------------------------------------------------
 // Requirements — derived read path (no writes here, ever)
 // ---------------------------------------------------------------------------
 
+// source_activity_date is the start of the linked activity; required_date is that date less the material's supplier
+// lead time, computed on read so a changed lead time is never stale. Both are null without a linked activity.
 // GET /api/materials/requirements?project_id=&location_id=&boq_item_id=&material_id=&date_from=&date_to=
 router.get('/requirements', authenticate, authorize(), async (req, res) => {
   try {
@@ -248,7 +269,8 @@ router.get('/requirements', authenticate, authorize(), async (req, res) => {
     const page = await queryPaginated(req, res, query, {
       sql: `SELECT mr.*, im.code AS material_code, im.name_en AS material_name_en, im.name_ar AS material_name_ar,
               pl.name AS location_name, bi.code AS boq_item_code, bi.description AS boq_item_description,
-              rec.name AS recipe_name
+              rec.name AS recipe_name,
+              mr.source_activity_date - COALESCE(im.supplier_lead_time_days, 0) AS required_date
        FROM material_requirements mr
        JOIN item_master im ON im.id = mr.material_id
        LEFT JOIN project_locations pl ON pl.id = mr.project_location_id
@@ -259,7 +281,7 @@ router.get('/requirements', authenticate, authorize(), async (req, res) => {
       orderBy: [{ column: 'mr.source_activity_date', direction: 'ASC' }, { column: 'mr.id' }],
     });
     res.json({ success: true, data: page.rows });
-  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  } catch (e) { routeFail(res, e, 'materials.GET /requirements', req); }
 });
 
 // ---------------------------------------------------------------------------

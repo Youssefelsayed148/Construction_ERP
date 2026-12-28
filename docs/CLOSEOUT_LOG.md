@@ -1,3 +1,163 @@
+# 2026-10-28 - Session G continuation (G1.2 + G2 closeout, integration of the three wip branches)
+
+Commits (24, HEAD f5d8d38): c6809d7 (SMTP adapter; STAGING.md conflict resolved keeping BOTH "Feature flags"
+and "Notification adapters" sections; notification-smtp.test.js 3/3), 232632e (BOQ error display; 1/1 via
+`CI=true npx react-scripts test`, raw jest lacks the CRA JSX transform), 2ef7e78 (npm audit fixes; lockfiles
+auto-merged, `npm ci --dry-run` clean), e3de4d4 (doccontrol Deprecation/Sunset headers re-applied by hand
+onto the routeFail-converted handlers; POST_LAUNCH_BACKLOG.md hand-merged to 12 rows), bea6c59/15d7085/
+7fa983e/7696466/fdba563/5049662/86b669d (7 G2 screens; AdminWorkspace.test.js 120/120), 0424cbc (workflow-
+template editor: /api/workflow-templates router under the approvals policy module, owner/admin, 4 endpoints,
+audit-in-transaction; UI note corrected after confirming against workflowEngine.js:184/:280/:334 that step
+edits DO apply to in-flight instances; AdminWorkspace.test.js 124/124), dcf1717 (connectivity script; first
+run found admin.fields.end_date missing in BOTH locales - fixed; final run ALL PASSED, 20 screens, exit 0),
+3d1f886 (0075 cherry-pick), 9dfb7d8/c9d6870/ddcd5fe/bde75c4/7f993c3/a6e95ce/e74bd9d/5ce88d6 (0076-0083,
+61 tables, vocabularies from a 4-agent all-writers sweep; status-check-vocab.test.js extended and run once
+per batch, 9/9 final), be2ab4a (validate-status-constraints.sql, 70 lines + docs/MIGRATIONS.md), f5d8d38
+(4 raw-error catches from the G2 picks converted to routeFail; lint-guards: ok).
+
+Live DB evidence (PGlite 18.6 wire server, repo's own runner): `[migrate] all migrations completed (145
+applied, 0 already applied)`; re-run `0 applied, 145 already applied`; `86` status CHECK constraints, `70`
+NOT VALID (exactly the G1.2 ones); all 70 VALIDATE lines green, `0` still invalid.
+
+BLOCKED: `git push origin closeout/batch-a-to-6` - no GitHub credentials in the sandbox. 24 commits await
+the owner's push. The three wip/* backup branches stay on origin until that push lands (deletion after).
+
+# 2026-10-28 - Session T, Batch T1 (single full verification run)
+
+Run exactly once each, per TEST-RUN DISCIPLINE, against the throwaway `erp_closeout_test` database
+(135 migrations applied, unchanged this batch). Full unfiltered output: `logs/t1-*.log` (repo-root,
+gitignored).
+
+| Gate | Command | First result | After triage fixes |
+|---|---|---|---|
+| Full PG suite | `DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=erp_closeout_test DB_USER=postgres DB_PASSWORD=postgres JWT_SECRET=... TEST_PG=1 npm run test:pg` | exit 1; 5 suites failed / 97 passed / 102 total; 11 tests failed / 1 skipped / 2153 passed / 2165 total; 206.9s | all 5 affected files rerun individually (not a second full suite): 4 now pass after a test-code fix each; the 5th (`token-typing.pg.test.js`) passes alone and is explained as a shared-rate-limit-bucket artifact of running 100+ files against one loopback IP, not a defect - see below |
+| Backend mock suite | `JWT_SECRET=... npm test -- --runInBand --detectOpenHandles` | exit 1; 1 suite failed / 88 passed / 89 total; 1 test failed / 1315 passed / 1316 total; 31.6s | `module-override-coverage.test.js` rerun alone after a one-line fix: 4/4 pass |
+| `lint:guards` | `node src/scripts/lint-guards.js` | `lint-guards: ok`, exit 0 | - |
+| Frontend suites | `CI=true npm test -- --watchAll=false --runInBand` | exit 0; 50 suites / 452 tests, all passed | - |
+| `i18n:check` | `npm run i18n:check` | `i18n:check ok`, exit 0 | - |
+| `i18n:parity` | `npm run i18n:parity` | `i18n parity ok: 37 namespaces, 3072 English keys`, exit 0 | - |
+| `i18n:inventory --check` | `npm run i18n:inventory -- --check` | `i18n:check ok`, exit 0 | - |
+| Frontend production build | `CI=true npm run build` | compiled successfully, exit 0 | - |
+| CI workflow references existing scripts | read `.github/workflows/ci.yml`, cross-checked every `npm run <script>` it calls against `backend/package.json`/`frontend/package.json` | all 9 referenced scripts (`build`, `i18n:check`, `i18n:parity`, `lint:api`, `lint:guards`, `migrate`, `test:ci`, `test:e2e`, `test:pg`) exist | - no remote CI triggered, read-only check only |
+
+**Triage of the 5 failing PG-suite files + 1 mock-suite file (classification per TEST-RUN DISCIPLINE: test
+bug -> fix test; product defect -> record or small fix; environment -> record):**
+
+1. **`soft-delete.pg.test.js`** (test bug, fixed): "a voided payment cannot be allocated" expected 400;
+   `financeEngine.allocatePayment` deliberately throws `svcError(409, 'invalid_state', ...)`, matching the
+   409 the very next test in the same file already expects for an equivalent voided-state conflict. Stale
+   expectation, not a product defect - fixed to expect 409 + `invalid_state`.
+2. **`procurement-locking.pg.test.js`** (test bug, fixed): the race loser in a concurrent MIR-decide test
+   expected 400; `decideMir` throws `svcError(409, 'invalid_state', 'MIR is already ...')`, same convention
+   as every other already-decided conflict in this codebase. Fixed to expect 409.
+3. **`ledger-postings.pg.test.js`** (test bug, fixed): deleting the `vat_output` GL account mapping and
+   transitioning an invoice to `issued` expected 400; `utils/typedRoute.js`'s `routeFail` deliberately
+   answers 500 `ledger_account_not_mapped` for an unmapped chart-of-accounts key (its own comment: a missing
+   mapping is a server configuration problem, not the caller's bad request - this is the documented L7
+   contract). Fixed to expect 500 + `ledger_account_not_mapped`; the real regression guard (invoice stays
+   `approved`, never silently becomes `issued`) still holds and was reconfirmed.
+4. **`document-register-fields.pg.test.js`** (test bug, fixed): `afterAll` hard-deleted its project row,
+   which now fails with an `audit_events_project_id_fkey` violation - migration `0069` (Session F, F1.4)
+   gave `audit_events` a `project_id` FK, and `audit_events` rows are immutable by design
+   (`audit_events_no_delete` trigger), so once any audited mutation references a project it can never be
+   hard-deleted again. Every other PG test file already follows the convention of never hard-deleting a
+   `projects` row (only deactivating users); this one test's cleanup had simply never been updated for
+   migration 0069. Fixed by dropping that one `DELETE FROM projects` line.
+5. **`token-typing.pg.test.js`** (environment, NOT fixed - recorded): fails only inside the full 102-suite
+   run (confirmed: passes cleanly every time run alone). Root cause read directly from
+   `middleware/postgresRateLimit.js`: the v1 rate limiter keys on `req.ip`, and every PG test file connects
+   via loopback (127.0.0.1) into the SAME Postgres-backed rate-limit bucket within one process - ~100 files'
+   worth of v1 calls exhausts the per-minute limit before this file's own tests run. Judged out of scope to
+   "fix" (weakening the production rate limiter or special-casing test mode risks masking a real future
+   regression) and recorded here as a known, understood, reproducible test-infrastructure interaction, not
+   a silent gap and not a product defect.
+6. **`module-override-coverage.test.js`** (backend mock suite; test bug, fixed): its hand-written list of
+   "inventory"-module procurement routes didn't include `POST /mir/:id/supplier-collection` (migration
+   `0073`, Session F3's C-PROC-002 rejected-delivery flow) - the route correctly resolves to module
+   `inventory`, same as every other MIR route in the list; the hand-written expectation was simply never
+   updated when F3 added it. Fixed by adding the one route to the list.
+
+All 5 test-code fixes are under 40 lines each, test-only (no product code changed), and clearly correct per
+the small-fix rule - each confirmed by rerunning its own file alone, fresh, after the fix, to exit green.
+No second full-suite run was performed (per TEST-RUN DISCIPLINE: "Do NOT run a second full suite; list it
+as NOT RUN" - the full-suite numbers above are the only full run of each suite this session, with every
+individual failure traced, fixed or explained, and reconfirmed file-by-file).
+
+# 2026-10-28 - Session T, Batch T2/T3/T5 (golden journey, role tests, UAT kit)
+
+| Check | Command | Result |
+|---|---|---|
+| golden-journey.pg.test.js syntax | `node --check src/scripts/__tests__/golden-journey.pg.test.js` | exit 0 |
+| Combined focused run, new files only (per TEST-RUN DISCIPLINE) | `DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=erp_closeout_test DB_USER=postgres DB_PASSWORD=postgres JWT_SECRET=... TEST_PG=1 npx jest --config jest.pg.config.js --runInBand --forceExit --testPathPattern="golden-journey\|t3-role-coverage"` | 2 suites, 49 tests: 48 passed, 1 skipped (documented), 0 failed |
+
+`backend/src/scripts/__tests__/golden-journey.pg.test.js` (new): one comprehensive test driving contract ->
+project setup (phase/milestone/BOQ) -> PR -> RFQ/quotations/comparison/award (the step `golden-chain.pg.test.js`
+skips) -> PO -> delivery -> MIR -> GRN -> supplier invoice/AP payment -> site daily report -> measurement
+review -> weighted schedule/project progress -> client payment application -> certificate (with the
+unconditional `consultant_client` workflow step, same project-participant binding as `commercial-5-5.pg.test.js`)
+-> retention held -> client invoice auto-created from the certificate -> approved -> issued (service-level,
+no HTTP route, same as `b1-invoice-money.pg.test.js`) -> balanced GL entry -> client receipt -> AR subledger
+zero -> retention release -> balance zero -> variation (cause/responsibility/linked RFI/days impact) ->
+incorporation -> revised contract value follows -> handover process start -> 10 sequential state transitions
+to `dlp_warranty` -> asset -> warranty registered. Plus one `test.skip` for warranty-claim filing/resolution
+(route exists, `handover.js` ~371-410, but no existing real-PG test proves its contract - recorded in
+`docs/CLOSEOUT_GAPS.md` per the "never fake it" rule rather than guessed). Four bugs found and fixed while
+authoring (all in the NEW test file, not product code): wrong audit-table column name (`entity` not
+`entity_type` - boq.js's auditedMutation writes the legacy column), wrong BOQ-allocation column name
+(`planned_quantity` not `quantity`), a missing decide-loop on the 3-step award-recommendation workflow
+(assumed 1 step), and a cross-product id-matching bug in this test's own AP-payable query (`reference_type
+IN (...) AND reference_id IN (...)` can false-match when run alongside other tests' fixtures in the same
+shared database - fixed to exact `(type, id)` pairs via `unnest`, the same technique `golden-chain.pg.test.js`
+already uses). GOLDEN_VALUES.md's exact BOQ/contract figures are not reproduced (judged too fragile for one
+chain this large); the test instead proves the same retention/advance-recovery formulas on its own simpler
+numbers, each marked `// PROVISIONAL golden value`.
+
+`backend/src/scripts/__tests__/t3-role-coverage.pg.test.js` (new, authored by a parallel sub-agent, reviewed
+and run again here alongside golden-journey to confirm no interaction): 47 tests across 3 groups - (A) a
+generated sidebar-vs-API sweep for all 33 canonical roles (24 internal + 9 external) across 16 Sidebar.js
+module entries, expected visibility derived live from `policy.evaluateForRole` rather than a hand-written
+table; (B) list-endpoint project-scope checks (not just single-record GETs) for projects, boq, work-orders,
+site, procurement, commercial, handover, finance-ledger/retention and documents; (C) id-guessing checks
+across all four external portal families (subcontractor, supplier, client, consultant).
+
+`docs/UAT_EXECUTION_KIT.md` (new, T5): full-lifecycle UAT scripts for owner, procurement, site, finance,
+handover/warranty, and all four external portals, extending (not replacing) `docs/UAT_PILOT.md`'s
+procure-to-pay-only scope. No sign-off marked done.
+
+T3's remaining item (frontend "render every route as each role-family" test) was deliberately NOT authored
+this session - see the `docs/CLOSEOUT_GAPS.md` entry for the reasoning (the T0.6 role-access audit already
+downgraded the underlying risk from MAJOR to MINOR by tracing 2 representative routes end-to-end).
+
+# 2026-10-28 - Session T, Batch T0/T0.6/T4 (whole-system reconciliation + pilot readiness)
+
+Branch `closeout/batch-a-to-6` (fast-forwarded to `2ee9890`, which includes F-session's full push).
+Environment: local PostgreSQL 16 (`pg_ctlcluster 16 main start`), throwaway DB `erp_closeout_test`.
+
+| Check | Command | Result |
+|---|---|---|
+| Migrate (1st) | `DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=erp_closeout_test DB_USER=postgres DB_PASSWORD=postgres JWT_SECRET=closeout-session-only-secret-32-chars-minimum TEST_PG=1 npm run migrate` (backend) | `all migrations completed (135 applied, 0 already applied)`; 72 versioned files, no duplicate numbers, `0030` absent (known gap) |
+| Migrate (2nd, idempotency) | same command, repeated | `all migrations completed (0 applied, 135 already applied)` |
+| Golden-demo fixture seed | `APP_ENV=staging DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=erp_closeout_test DB_USER=postgres DB_PASSWORD=postgres JWT_SECRET=... TEST_PG=1 npm run seed:golden-demo` | `Seeded OSIRIS-RES-TOWERS-001: 96 units, 1 BOQ, 122.4000 m3 recipe demand.` |
+| Reconciliation (1st, empty DB) | `RECONCILIATION_BACKUP_CONFIRMED=true npm run reconcile` | 18/18 named checks `[OK]` (0 each), 1 `[PENDING]` = 0 |
+| Reconciliation (2nd, after golden-demo seed) | same command | identical: 18/18 `[OK]`, `[PENDING]` = 0 |
+| Data-cleaning report | `npm run data-cleaning-report` | "All constraints are validated. Nothing to clean." |
+| Backup/restore rehearsal | `pg_dump -Fc erp_closeout_test` -> `CREATE DATABASE erp_closeout_restore_test` -> `pg_restore` -> row-count comparison | dump 1,143,883 bytes; before/after row counts identical (users 0/0, schema_migrations 135/135, public tables 259/259) |
+| Dependency audit | `npm audit --omit=dev` (backend) | 3 findings: 1 moderate, 2 high, 0 critical; not triaged this session |
+| lint-guards (diagnostic read, by a sub-audit, not the official once-per-session T1 gate run) | `node src/scripts/lint-guards.js` | `lint-guards: ok`, every category 0 |
+| smoke:staging | not run | NOT RUN - requires the local Docker Compose pilot stack (`.env.docker`, port 8090), not provisioned in this sandbox; exact commands in `docs/STAGING.md` |
+
+T0 whole-system reconciliation and T0.6 screen/API/DB/role coverage audit: see `docs/CLOSEOUT_RECONCILIATION.md`
+(new file) for the full phase-by-phase table. Method: 7 parallel read-only sub-audits re-deriving every
+`docs/ERP_CLOSEOUT_PLAN.md` checklist item from code/migrations/DB, reconciled by the session where two
+sub-audits disagreed (procurement UI reachability - resolved by reading `ProcurementWorkspace.js` directly:
+it is a complete PR->RFQ->award->PO->delivery->MIR->GRN->invoice->payment screen, mounted at
+`projects/:id/operations`, not just the comparison-only `ProcurementReview.js`). `docs/CLOSEOUT_GAPS.md` and
+`docs/ERP_CLOSEOUT_PLAN.md` corrected in place for items found DONE but still marked open/stale (see diffs);
+`docs/POST_LAUNCH_BACKLOG.md` (new) holds every MINOR finding. No product code changed this batch (T0/T0.6
+is read-only per the T-session prompt's own rule: only a <40-line, test-proven Blocker/Major fix is in
+scope, and none was needed - every MAJOR/BLOCKER found this batch needs more than 40 lines or is a human/
+owner decision).
+
 # 2026-10-18 - RUN D2+E demo verification
 
 | Check / flow | Command or steps | Result |
@@ -2957,3 +3117,167 @@ R3 implementation and final gates are complete. The scorecard in `docs/R3_SCOREC
 | Frontend `i18n:check` | `npm run i18n:check` (frontend) | exit 0: `i18n:check ok` |
 | Frontend `i18n:parity` | `npm run i18n:parity` (frontend) | exit 0: `i18n parity ok: 37 namespaces, 3049 English keys` |
 | Frontend `lint:api` | `npm run lint:api` (frontend) | exit 0: `Direct API calls: 1/1 across 1 files` |
+
+### Session F: F1 + F2 (hardening, error contract)
+
+| Slice | Command | Result |
+|---|---|---|
+| F1.1 | `npx jest src/scripts/__tests__/f1-denial-dedupe.test.js` | 4 passed |
+| F1.3 | `npx jest src/scripts/__tests__/f1-typed-service-errors.test.js` | 18 passed |
+| F1.4 | `npx jest src/scripts/__tests__/f1-documents-audit.test.js` | 9 passed |
+| F2 | `npx jest src/scripts/__tests__/f2-error-contract.test.js` | run 1: 5 failed / 25 passed; run 2: 3 failed / 27 passed; 3 groups removed (see STATE.md) |
+
+### Session F: F3 (portal grants, rejected-delivery record, decisions)
+
+| Slice | Command | Result |
+|---|---|---|
+| F3.1 | `npx jest src/scripts/__tests__/f3-portal-family.test.js` | 19 passed |
+| F3.1 FE | `CI=true npx react-scripts test --watchAll=false src/utils/portalFamily.test.js src/components/layout/Sidebar.test.js` | 2 suites / 32 passed |
+| F3.2 | `npx jest src/scripts/__tests__/f3-mir-supplier-collection.test.js` | 8 passed |
+| migrations | `npm run migrate` on throwaway `erp_closeout_test` (local PG16) | 0072, 0073 applied |
+
+### Session F: F4 (Arabic PDF, inline branches) + final report
+
+| Slice | Command | Result |
+|---|---|---|
+| F4.1 | `npx jest src/scripts/__tests__/f4-pdf-export.test.js` | run1 2 failed (fixture/over-strict match), run3 9 passed |
+| F4.2 | `CI=true npx react-scripts test --watchAll=false src/utils/localizedHelpers.test.js src/components/layout/Sidebar.test.js` | 2 suites / 15 passed |
+| F4.2 | `node scripts/i18n-inventory.js --check` (frontend) | `i18n:check ok` |
+| F4.3 | `npm run i18n:review-pack` (frontend) | Wrote docs/ARABIC_REVIEW_PACK.md: 97 terms, 26 routes, 37 namespaces |
+| baselines | `node src/scripts/lint-guards.js --update` (backend); `npm run i18n:inventory`; `npm run i18n:parity` | baseline written; inventory written; `i18n parity ok: 37 namespaces, 3072 English keys` |
+
+# 2026-10-28 - Phase 0 automated gates on real PostgreSQL 16
+
+Throwaway `postgres:16-alpine` container, fresh database, `TEST_PG=1`, `npm run test:pg`.
+
+- Migrations: 145 applied, re-run applies 0. `validate-status-constraints.sql` ran clean; 0 NOT VALID constraints remain.
+- First full run: 12 suites / 25 tests failed (90 suites passed). Triage and fixes, one cause each:
+  - Product: `notifications` POST routes (`/:id/read`, `/deliveries/:id/retry`) resolved to action `create`, which no canonical
+    role holds, so every canonical-role user got 403. Now `edit` via `policy.ACTION_OVERRIDES` (`services/policy.js`).
+  - Product: `GET /api/subcontractors/verifications` returned 500 because `GET /:id` was registered first; `/:id` now
+    falls through for non-numeric ids (`routes/subcontractors.js`).
+  - Product: `financeEngine.runReceivableReminderSweep` counted days as ms/86400000, off by one across a DST change on a
+    non-UTC server (Cairo, 30 Oct); now `calendarDay()` differences.
+  - Tests stale after 0074: scoped actor `project_manager` replaced by legacy `manager` in project-id-mismatch,
+    aggregate-scope, client-collections; approvals-atomic requester is `owner` (no canonical role holds approvals.create);
+    approvals-cancel accepts the policy-layer 403 for `project_manager`.
+  - Tests stale after G1.2 CHECK constraints: seeds used statuses the app never writes (get-routes page-2 fixtures,
+    reconcile-defects `voided` GRN, t3-role-coverage `open` RFQ / `submitted` variation).
+  - Registry/coverage: new `audit-fixtures/admin-config.js` (5 admin routes), v1-contract timeout raised,
+    module-override-coverage includes the notifications mount.
+- Final full run on a fresh database: 102/102 suites, 2190 passed, 1 skipped, exit 0 (423 s).
+- Also green: backend mock jest (92 suites), `lint:guards`, frontend 51 suites / 493 tests, i18n check/parity, `lint:api`.
+- Not run here: remote CI (Actions tab), the pilot Docker stack smoke.
+
+# 2026-10-28 - Phase 1 local run: role walk found the approvals inbox closed to owner_ceo / coo
+
+Backend (:5001) and frontend dev server (:3001) run on a fresh `erp_staging` database (145 migrations, `seed:staging` 38 users /
+33 canonical roles, `seed:pilot-data`). API walk: every seeded account logs in, 17 core endpoints probed per role, 0 server errors.
+Found: `GET /api/approvals/pending` was guarded by a hard-coded legacy role list, so `owner_ceo` and `coo` (both hold
+`approvals.approve`) got 403. Now policy-driven `authorize()`; the details view's privileged list includes both roles.
+Regression test in `approvals-atomic.pg.test.js`. Mutation audit + approvals suites re-run green on a fresh database.
+
+# 2026-10-28 - Phase 1/2 scripted HTTP scenario against the running app (real roles)
+
+Script drove the live app (:5001, fresh `erp_staging`) as procurement_officer, finance_manager, site_manager and the legacy owner:
+PR -> RFQ -> 2 quotes -> comparison -> award -> PO -> partial receipt (40) -> over-delivery refused -> balance receipt (60) ->
+supplier invoice -> AP payment + allocation -> repeat payment refused -> site daily report (idempotency key honoured) ->
+client contract -> payment application -> certify -> invoice -> partial/over/exact payment.
+Verified in SQL: stock +100 exactly, project cost 25,000, AP GL net 0, retention 2,500 and net certificate 22,500, invoice journal
+entry balanced, supplier and client invoices end `paid`, overpayment and double payment refused. No server errors.
+
+Findings (not fixed here):
+1. GAP: nine actions the policy requires have no canonical-role holder, so only legacy blanket roles (owner/admin/...) can do them:
+   `procurement.issue_financial_document` (issue a PO; `procurement_manager` can approve but not issue), `work-orders.approve`
+   (verify completion), `qhse.submit` (WIR submit), `handover.approve` (handover stage transition), `commercial.reject`,
+   `invoices.void`, `payments.void`, `items.delete`, `suppliers.delete`. Needs an owner decision on which roles get which, then a migration.
+2. DECISION: `PO_OPEN_STATUSES` (procurementService.js) lets goods be received and a GRN posted against a PO still in `draft`,
+   i.e. before it is approved/issued. No documented reason found.
+3. EXTERNAL (deferred): the payment-certificate workflow's consultant step could not be cleared by the seeded
+   `consultant_coordinator` (403 on `/api/consultant/payment-certificates/:id/recommendation`), so certificates stall at
+   `consultant_client`. Clients can still be billed with direct invoices.
+4. NOTE: pg DATE values are serialised from server-local midnight; set the server `TZ` deliberately on the VPS (UTC or Africa/Cairo).
+
+# 2026-10-28 - Findings from the scripted scenario fixed (migration 0084, draft-PO receipt guard)
+
+- `0084_canonical_action_gap_grants.sql`: grants the nine route-pinned actions that no canonical role held, each mirroring its sibling
+  permission (PO issue -> procurement_manager/owner_ceo/coo; commercial.reject -> commercial.approve holders; invoices/payments void ->
+  finance-ledger.void holders; work-orders.approve -> work-orders.edit holders; qhse.submit -> site-side QHSE roles; handover.approve ->
+  project_manager). items.delete / suppliers.delete stay owner/admin only. New `canonical-action-holders.pg.test.js` fails if any
+  fixed-action override loses its last canonical holder.
+- `procurementService.PO_OPEN_STATUSES` no longer includes `draft`, `commercial_procurement_approval`, `financial_authority`: goods can only be
+  received against an issued PO (its own error message already said so). Six suites whose fixtures received against draft POs now issue the PO first.
+- `e2e/scenario-golden.js` (saved scripted scenario): 52/52 with real roles; the consultant certificate step is skipped (external, deferred).
+- Verification: full `test:pg` on a fresh PostgreSQL 16 database 103/103 suites (2192 passed, 1 skipped); backend mock 92/92; lint:guards,
+  i18n check/parity, lint:api ok.
+
+# 2026-10-28 - VPS redeploy (pilot) at a3c96e6
+
+Deployed to the pilot VPS (https://construction-erp.theosirislabs.com, Traefik -> frontend container): 146 migrations applied (0084 included),
+`/api/health` ready, `seed:staging` + `seed:pilot-data` ran (38 accounts), owner_ceo GET /api/approvals/pending 200, procurement_manager issued a
+draft PO (200, so 0084 is live). No backup taken (no data). Two Docker test-gate defects found on the way and fixed (304ccdf, a3c96e6): two suites
+read repo-root files; a CLI `--testPathIgnorePatterns` replaces package.json's list, un-ignoring the `.pg` suites.
+`smoke:staging` ran with everything green except one step: `finance_manager` approving a three-way-matched supplier invoice got 403, because the route
+needs `procurement.approve` (not held by finance_manager). The smoke step now uses `procurement_manager`; the question of whether finance should approve
+supplier invoices is an owner decision (below). `.env.docker.example` now lists APP_ENV and WEBHOOK_ENCRYPTION_KEY, which compose requires.
+OPEN DECISION: who approves supplier invoices? Today procurement_manager / owner_ceo / coo / project_manager. Giving finance_manager the same
+`procurement.approve` would also let it approve PRs and POs (same action), so a finer split needs a code change, not just a grant.
+
+# 2026-11-02 - Live role testing and DEMO data (partial)
+
+- Harness `e2e/role-testing/` (API-only seeding as real roles; backup `test-run/pre-e2e-20261102-005336.dump`). Results: `TEST_REPORT.md`, `results.json`.
+- Seed 536 PASS / 23 FAIL / 28 FINDING; forbidden actions 105/105; value-visibility probes 180/180. Access matrix invalid (all 401) and UI pass not run - recorded NOT RUN, not claimed passed.
+- Fixes: wizard date + participant legacy ids; qaqc/hse/consultant engines accept canonical roles and throw typed errors; consultant routes accept canonical roles; migrations 0085 (quantities review/approve grants), 0086 (handover project_manager grants).
+- Gates (lint, backend suites, pg suites) were NOT run in this session; do not treat the fixes as gate-verified.
+
+# 2026-11-02 - Role testing follow-up: masking, SoD, gates
+
+- valueMasking (default-deny) in authorize(); quantities self-approval blocked; NCR/incident audit+events; PR-rejected notification; migration 0087; credential files gitignored.
+- Gates: lint:guards ok, i18n:parity ok, lint:api ok, i18n:check NOT RUN (typescript missing); backend mock 93/93 (1344 tests); real-PG 103/103 on a throwaway PG16 after fixing 3 fixtures (self-approval) and 1 expired hard-coded RFQ date.
+- Live: access matrix 1745 PASS/3 scope-adjusted, UI 38/38, forbidden 105/105, visibility baseline 9 leaks (pre-fix). Rebuild of the live backend was blocked, so the new code is NOT live. See TEST_REPORT.md.
+
+# 2026-11-02 - Owner decisions: masking scope, CEO/COO view, consultant_reviewer, participants endpoint
+- valueMasking now covers 14 mounts (HR salaries, payroll, finance-ledger, finance, payments, expenses, dashboard, project budgets added); frontend formatter hidden marker; dashboard empty state for unassigned accounts (EN/AR keys).
+- Migrations 0088 (accountant_ap flag, over-granted), 0089 (CEO/COO view; consultant_reviewer approve/reject), 0090 (revokes the 0088 grant: ONE row delete, flagged for review). 0087 locations/work-order create.
+- Consultant engine: canonical roles accepted and project assignment enforced for the whole consultant family.
+- POST /api/projects/:id/participants with legacy portal ids; real-PG suite added.
+- Gates: see TEST_REPORT.md (targeted suites re-run; full suites not re-run after the last changes; i18n:check and frontend page tests not runnable here).
+
+# 2026-12-28 - Hardening phases 0-8: final checks (Claude Code)
+
+Private throwaway PostgreSQL 17 on 127.0.0.1 (no Docker), one fresh migrated database per suite.
+
+| Check | Result |
+|---|---|
+| Real-database suites (`jest --config jest.pg.config.js --runInBand --forceExit <file>`, all 129 files) | 129 passed, 0 failed (mutation-audit 1210/1210) |
+| Backend mock suite (`npx jest`) | 1370/1370 |
+| Frontend suite (`react-scripts test --watchAll=false`) | 655/655 |
+| `lint:guards`, `i18n:check`, `i18n:parity`, `lint:api` | all pass |
+| Production build (`CI=true react-scripts build`) | compiled |
+| Access comparison (`access-snapshot.js --compare`) | no internal role lost access; outside parties lost the internal pages |
+| Browser walk, 48 roles, every tab (Chrome, headless) | no crash. Fixed: raw keys in portals, false zeros on Invoices, tabs a role cannot open, stray braces in 15 messages |
+| Browser workflows (payroll, expense, delivery, password change, Arabic layout) | all pass. Fixed: COO did not see the final approval; My Actions opened on an empty tab |
+| Launch rehearsal from 3f3ca62 with staging and pilot data | preflight 0 problems; 7 migrations applied, second run 0; row counts unchanged; reconcile ok; `smoke:staging` passes before and after; second first-owner refused; restored copy equal in every table |
+
+NOT RUN: Docker images, GitHub checks, PostgreSQL 16, real e-mail or WhatsApp sending, the preflight against the VPS data.
+
+# 2026-12-28 - Merge of the 9 server commits (69dccde) and the live role move (Claude Code)
+
+- The server commits are the version live today; its migrations 0085-0090 are applied there and stay as they are. The hardening migrations were renumbered 0091-0097 (they had never run outside throwaway databases).
+- Where both sides fixed the same thing, the hardening version was kept (no self-approval, written reason to step in). Kept from the server: value masking, typed consultant errors, NCR and incident alerts, project participants, no review of one's own measurement, dashboard empty state, proxy network alias.
+- Masking hid the figures of two roles that decide on them: the contracts manager (subcontracts, contracts, BOQ) and the AP accountant (invoices). Both are allowed by role now.
+- New `npm run roles:move` (preview, all rows or none, `--undo`), and the Users screen keeps project limits when a role changes.
+- GitHub: the runs on 3f3ca62 and 69dccde failed. Causes: browser tests looked for Chromium in another folder (install step fixed), `POST /api/projects/:id/participants` had no audit fixture (added), production dependency audits.
+
+Checks on the merged code (private throwaway PostgreSQL 17, no Docker):
+
+| Check | Result |
+|---|---|
+| Real-database suites, all 131 files | 131 passed, 0 failed |
+| Backend mock suite / frontend suite | 1421/1421 and 656/656 |
+| `lint:guards`, `i18n:check`, `i18n:parity`, `lint:api`, production build | all pass |
+| `npm audit --omit=dev` | backend 0; frontend 0 after `react-scripts` (build tool, not shipped) moved to devDependencies, same versions |
+| Browser walk, 48 roles, every tab | no crash, no broken number |
+| Upgrade rehearsal from 69dccde (live version) with staging data | preflight 0 problems; 7 applied, 152 already there, second run 0; row counts unchanged; `smoke:staging` passes |
+
+GitHub database job (PostgreSQL 16) failed on 88568ad and 6a2fb35 with 3 of 131 files; earlier local runs gave each file its own database and hid it. Fixed: the outbox delivered a claimed batch in no fixed order (application bug, `outboxDispatcher.claim`); the shared public API rate limit and leftover outbox events between suites (test setup); the retention formula in `finance-flows` counted requested releases (test). Whole suite run as GitHub does, one shared database: 131/131 files.

@@ -8,6 +8,8 @@ const { logActivity, fireEvent } = require('../utils/activity');
 const { auditedMutation } = require('../utils/auditedMutation');
 const { queryPaginated } = require('../utils/pagination');
 const provisioning = require('../services/projectProvisioning');
+const { hideProjectMoney } = require('../services/projectMoneyVisibility');
+const participants = require('../services/projectParticipants');
 const { routeFail } = require('../utils/typedRoute');
 
 const PROJECT_TYPES = ['residential', 'commercial', 'industrial', 'infrastructure', 'mixed'];
@@ -31,7 +33,7 @@ function projectScope(req, params, column = 'p.id') {
   return `${column} = ANY($${params.length}::int[])`;
 }
 
-router.get('/portfolio', authenticate, authorize(), async (req, res) => {
+router.get('/portfolio', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   try {
     const params = [];
     const scope = projectScope(req, params);
@@ -47,7 +49,7 @@ router.get('/portfolio', authenticate, authorize(), async (req, res) => {
   } catch (e) { return routeFail(res, e, 'PROJECTS', req); }
 });
 
-router.get('/', authenticate, authorize(), async (req, res) => {
+router.get('/', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   try {
     const { status, project_type, search } = req.query;
     let conds = []; let p = []; let i = 1;
@@ -100,7 +102,7 @@ router.post('/wizard', authenticate, authorize(), async (req, res) => {
   return wizardCreate(req, res);
 });
 
-router.get('/:id', authenticate, authorize(), async (req, res) => {
+router.get('/:id', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   try {
     const project = await query(`SELECT p.*, c.name_ar as client_name, c.name_en as client_name_en, e.name_ar as project_manager_name, e.name_en as project_manager_name_en FROM projects p LEFT JOIN clients c ON p.client_id = c.id LEFT JOIN employees e ON p.project_manager_id = e.id WHERE p.id = $1`, [req.params.id]);
     if (project.rows.length === 0) return res.status(404).json({ success: false, error: 'Project not found', error_code: 'project_not_found', error_params: {} });
@@ -201,6 +203,8 @@ const wizardCreate = async (req, res) => {
     });
     res.status(201).json({ success: true, data: result.project, counts: result.counts, steps: result.steps });
   } catch (e) {
+    // A refused team seat is the caller's input, not a provisioning failure: keep its own status and code.
+    if (['team_role_privileged', 'team_self_assignment', 'team_role_account_mismatch'].includes(e.error_code)) return routeFail(res, e, 'PROJECTS', req);
     console.error('Wizard provisioning failed:', e);
     res.status(500).json({ success: false, error: `Provisioning failed, rolled back: ${e.message}`, error_code: 'project_provisioning_rolled_back', error_params: {} });
   }
@@ -351,6 +355,30 @@ router.delete('/:projectId/phases/:phaseId', authenticate, authorize(), async (r
 });
 
 // -- Team --
+// POST /api/projects/:id/participants — add an organization (client/supplier/subcontractor/consultant) to an existing project and link its portal
+// records. Judged as projects.create on the project (project-scoped): project_manager, projects_director, owner_ceo, coo.
+router.post('/:id/participants', authenticate, authorize(), async (req, res) => {
+  try {
+    const schema = Joi.object({
+      organization_id: Joi.number().integer().required(),
+      participant_type: Joi.string().valid(...participants.PARTICIPANT_TYPES).required(),
+      role_label: Joi.string().max(100).allow(null, ''),
+      contract_reference: Joi.string().max(100).allow(null, ''),
+      active_from: Joi.date().iso().allow(null),
+      portal_access_enabled: Joi.boolean().default(true),
+      visibility_policy: Joi.object().default({}),
+    });
+    const { error, value } = schema.validate(req.body);
+    if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
+    const projectId = parseInt(req.params.id, 10);
+    const out = await auditedMutation(req, { action: 'create', module: 'projects', entityType: 'project_participant' }, async (q) => {
+      const row = await participants.addParticipant(q, projectId, { ...value, active_from: value.active_from ? value.active_from.toISOString().slice(0, 10) : null });
+      return { data: row, entityId: row.id, projectId, after: row, description: `Added ${value.participant_type} participant (organization ${value.organization_id}) to project ${projectId}` };
+    });
+    res.status(201).json({ success: true, data: out.data });
+  } catch (e) { routeFail(res, e, 'projects.POST /:id/participants', req); }
+});
+
 router.post('/:id/team', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({

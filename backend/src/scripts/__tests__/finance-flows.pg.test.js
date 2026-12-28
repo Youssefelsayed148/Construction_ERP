@@ -250,7 +250,7 @@ describePg('finance flows (real PostgreSQL, real app)', () => {
       await svc.issuePurchaseOrder(q, po.id, decider);
       let status = 'draft';
       for (let i = 0; i < 6 && status !== 'issued'; i += 1) {
-        status = (await svc.decideOnDocument(q, 'purchase_order', po.id, decider, 'approve')).status;
+        status = (await svc.decideOnDocument(q, 'purchase_order', po.id, decider, 'approve', 'owner decision')).status;
       }
       expect(status).toBe('issued');
       await require('../../services/commitmentLedger').syncPurchaseOrder(q, po.id);
@@ -299,7 +299,7 @@ describePg('finance flows (real PostgreSQL, real app)', () => {
     // Retention: client-held 800 → receivable; subcontractor net → payable.
     const sqlRetention = async (party) => num((await one(
       `SELECT COALESCE(SUM(CASE WHEN direction = 'held' THEN amount ELSE -amount END), 0) s
-         FROM retention_ledger WHERE party_type = $1`, [party])).s);
+         FROM retention_ledger WHERE party_type = $1 AND direction IN ('held', 'released')`, [party])).s);
     expect(money(dashboard.retention_receivable)).toBe(money(await sqlRetention('client')));
     expect(money(dashboard.retention_payable)).toBe(money(await sqlRetention('subcontractor')));
     expect(num(dashboard.retention_receivable)).toBeGreaterThanOrEqual(800);

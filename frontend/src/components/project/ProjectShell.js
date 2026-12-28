@@ -2,7 +2,7 @@ import { apiFetch } from '../../services/apiClient';
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useParams } from 'react-router-dom';
 import { useLocale } from '../../hooks/useLocale';
-import { authService } from '../../services/api';
+import { useSessionUser } from '../../store/AuthContext';
 import { groupForPath, visibleGroups } from '../../utils/projectNav';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -12,7 +12,7 @@ const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api
 export function ProjectTabs({ projectId, projectType }) {
   const { t } = useLocale();
   const location = useLocation();
-  const user = authService.getCurrentUser();
+  const user = useSessionUser();
   const base = `/projects/${projectId}`;
   const rest = location.pathname.startsWith(base) ? location.pathname.slice(base.length).replace(/^\/+|\/+$/g, '') : '';
   const activeKey = groupForPath(rest.split('/')[0]);

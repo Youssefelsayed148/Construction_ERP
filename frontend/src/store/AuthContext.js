@@ -17,7 +17,9 @@ export function AuthProvider({ children }) {
     authService.clearSession();
     setState({ user: null, isAuthenticated: false, loading: false, error: null });
   }, []);
-  const value = useMemo(() => ({ ...state, setUser, setLoading, setError, logout }), [state, setUser, setLoading, setError, logout]);
+  // True only while the first permission refresh after a page load is running (useSessionRefresh).
+  const [verifying, setVerifying] = useState(false);
+  const value = useMemo(() => ({ ...state, verifying, setVerifying, setUser, setLoading, setError, logout }), [state, verifying, setUser, setLoading, setError, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
@@ -25,4 +27,10 @@ export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth must be used inside AuthProvider');
   return context;
+}
+
+// The stored user, re-read whenever the auth state changes (a permission refresh included).
+export function useSessionUser() {
+  useContext(AuthContext);
+  return authService.getCurrentUser();
 }

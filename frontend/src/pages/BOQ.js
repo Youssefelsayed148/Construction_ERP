@@ -1,4 +1,4 @@
-import { formatNumber } from '../utils/formatters';
+import { formatNumber, localizedName } from '../utils/formatters';
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -7,6 +7,7 @@ import LoadMore from '../components/common/LoadMore';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { ArrowLeft, Plus, Edit, Trash2, ChevronDown, ChevronRight, FileText } from 'lucide-react';
 import { formatCurrency, formatPercent } from '../utils/formatters';
+import { errorMessage } from '../utils/errorMessage';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -66,9 +67,12 @@ function BOQ() {
   const [itemSearch, setItemSearch] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null); // { kind: 'item' | 'section', id }
   const [deleteError, setDeleteError] = useState('');
+  const [loadError, setLoadError] = useState(null);
+  const [masterItemsError, setMasterItemsError] = useState(null);
 
   const loadData = useCallback(async ({ appendSections = false, appendItems = false } = {}) => {
     if (appendSections) setLoadingMoreSections(true); else if (appendItems) setLoadingMoreItems(true); else setLoading(true);
+    setLoadError(null);
     try {
       const sectionParams = new URLSearchParams({ limit: '200', offset: String(appendSections ? sectionsLength.current : 0) });
       const itemParams = new URLSearchParams({ limit: '200', offset: String(appendItems ? itemsLength.current : 0) });
@@ -78,15 +82,24 @@ function BOQ() {
       ]);
       if (secRes.success) { setSections(current => appendSections ? [...current, ...(secRes.data || [])] : appendItems ? current : (secRes.data || [])); setSectionTotalCount(secRes.totalCount ?? null); }
       if (itemRes.success) { setItems(current => appendItems ? [...current, ...(itemRes.data || [])] : appendSections ? current : (itemRes.data || [])); setItemTotalCount(itemRes.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      // Keep whatever sections/items are already on screen; only surface the error.
+      // The user can retry (e.g. via LoadMore or navigating back) without losing state.
+      setLoadError(e);
+    }
     finally { setLoading(false); setLoadingMoreSections(false); setLoadingMoreItems(false); }
   }, [projectId]);
 
   const loadMasterItems = useCallback(async () => {
+    setMasterItemsError(null);
     try {
       const res = await fetchApi(`${API_URL}/items?limit=500`);
       if (res.success) setMasterItems(res.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      // The add/edit item dialog is already open (or about to open) by the time this
+      // runs; leave it open on failure so the user can retry instead of losing the form.
+      setMasterItemsError(e);
+    }
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
@@ -101,8 +114,8 @@ function BOQ() {
 
   const typeLabel = (tp) => TYPE_LABELS[locale]?.[tp] || tp;
   const unitLabel = (u) => UNIT_LABELS[locale]?.[u] || u;
-  const sectionName = (s) => locale === 'ar' ? (s.name_ar || s.name_en) : (s.name_en || s.name_ar);
-  const itemDesc = (it) => locale === 'ar' ? (it.description_ar || it.description_en) : (it.description_en || it.description_ar);
+  const sectionName = (s) => localizedName(s, locale);
+  const itemDesc = (it) => localizedName(it, locale, 'description');
 
   // Contractual rows: the server refuses (409 record_in_use) while measurements, allocations or recipes reference the entry.
   const confirmDelete = async () => {
@@ -185,6 +198,7 @@ function BOQ() {
       </div>
 
       {deleteError && <div className="alert alert-danger" role="alert">{deleteError}</div>}
+      {loadError && <div className="alert alert-danger" role="alert">{errorMessage(loadError, t)}</div>}
 
       <div className="card" style={{ marginBottom: '20px' }}>
         <div className="card-header">
@@ -267,6 +281,7 @@ function BOQ() {
           defaultSectionId={editingSection?.id}
           projectId={projectId}
           masterItems={masterItems}
+          masterItemsError={masterItemsError}
           itemSearch={itemSearch}
           setItemSearch={setItemSearch}
           locale={locale}
@@ -446,7 +461,7 @@ function SectionModal({ section, sections, projectId, locale, t, onClose, onSave
         name_en: form.name_en,
         name_ar: form.name_ar,
         parent_id: form.parent_id ? Number(form.parent_id) : null,
-        sort_order: form.sort_order !== '' ? Number(form.sort_order) : null,
+        ...(form.sort_order !== '' ? { sort_order: Number(form.sort_order) } : {}),
       };
       if (!isEdit) body.project_id = Number(projectId);
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
@@ -488,7 +503,7 @@ function SectionModal({ section, sections, projectId, locale, t, onClose, onSave
                   <select className="form-select" value={form.parent_id} onChange={e => handleChange('parent_id', e.target.value)}>
                     <option value="">{t('boq.system.rootSection')}</option>
                     {parentOptions.map(s => (
-                      <option key={s.id} value={s.id}>{s.code} - {locale === 'ar' ? s.name_ar : s.name_en}</option>
+                      <option key={s.id} value={s.id}>{s.code} - {localizedName(s, locale)}</option>
                     ))}
                   </select>
                 </div>
@@ -512,7 +527,7 @@ function SectionModal({ section, sections, projectId, locale, t, onClose, onSave
   );
 }
 
-function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, itemSearch, setItemSearch, locale, t, onClose, onSave }) {
+function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, masterItemsError, itemSearch, setItemSearch, locale, t, onClose, onSave }) {
   const isEdit = !!item && !!item.id;
   const [form, setForm] = useState({
     section_id: item?.section_id || defaultSectionId || '',
@@ -539,7 +554,7 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, i
 
   const selectedMasterItem = masterItems.find(mi => mi.id === Number(form.item_master_id));
   const itemMasterLabel = selectedMasterItem
-    ? `${selectedMasterItem.code} - ${locale === 'ar' ? selectedMasterItem.name_ar : selectedMasterItem.name_en}`
+    ? `${selectedMasterItem.code} - ${localizedName(selectedMasterItem, locale)}`
     : '';
 
   const handleSubmit = async (e) => {
@@ -550,16 +565,22 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, i
       const url = isEdit ? `${API_URL}/boq/items/${item.id}` : `${API_URL}/boq/items`;
       const method = isEdit ? 'PUT' : 'POST';
       const body = {
-        section_id: Number(form.section_id),
         description_en: form.description_en,
         description_ar: form.description_ar,
         unit: form.unit,
-        quantity: form.quantity ? Number(form.quantity) : null,
-        unit_rate: form.unit_rate ? Number(form.unit_rate) : null,
+        quantity: form.quantity !== '' ? Number(form.quantity) : null,
+        unit_rate: form.unit_rate !== '' ? Number(form.unit_rate) : null,
         item_master_id: form.item_master_id ? Number(form.item_master_id) : null,
         type: form.type,
       };
-      if (!isEdit) body.project_id = Number(projectId);
+      // Section and project are fixed once the item exists; the update route refuses both.
+      if (!isEdit) {
+        body.project_id = Number(projectId);
+        body.section_id = Number(form.section_id);
+        // A blank number takes the server default on create.
+        if (body.quantity === null) delete body.quantity;
+        if (body.unit_rate === null) delete body.unit_rate;
+      }
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
@@ -584,10 +605,10 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, i
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
                   <label className="form-label">{t('boq.system.section')} *</label>
-                  <select className="form-select" value={form.section_id} onChange={e => handleChange('section_id', e.target.value)} required>
+                  <select className="form-select" value={form.section_id} onChange={e => handleChange('section_id', e.target.value)} required disabled={isEdit}>
                     <option value="">{t('boq.system.selectSection')}</option>
                     {sections.map(s => (
-                      <option key={s.id} value={s.id}>{s.code} - {locale === 'ar' ? s.name_ar : s.name_en}</option>
+                      <option key={s.id} value={s.id}>{s.code} - {localizedName(s, locale)}</option>
                     ))}
                   </select>
                 </div>
@@ -674,7 +695,7 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, i
                             onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                           >
                             <span style={{ fontFamily: 'monospace', color: 'var(--color-accent)', marginRight: '8px' }}>{mi.code}</span>
-                            {locale === 'ar' ? mi.name_ar : mi.name_en}
+                            {localizedName(mi, locale)}
                           </div>
                         ))}
                       </div>
@@ -683,6 +704,7 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, i
                 )}
               </div>
 
+              {masterItemsError && <div className="alert alert-danger" role="alert">{errorMessage(masterItemsError, t)}</div>}
               {error && <div className="alert alert-danger">{error}</div>}
             </div>
           </form>

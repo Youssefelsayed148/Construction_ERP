@@ -89,7 +89,7 @@ describePg('inventory integrity (real PostgreSQL, real app)', () => {
     test('two concurrent reversals of one movement post only one reversal', async () => {
       const w = await newWarehouse('c'); const m = await newItem('c');
       const receipt = await engine.createMovement(db.query, { warehouse_id: w, material_id: m, movement_type: 'opening', quantity: 5 });
-      const results = await Promise.all([1, 2].map(() => call('POST', `/api/warehouses/movements/${receipt.id}/reverse`, {})));
+      const results = await Promise.all([1, 2].map(() => call('POST', `/api/warehouses/movements/${receipt.id}/reverse`, { reason: 'posted twice' })));
       expect(results.filter((r) => r.status === 201).length).toBe(1);
       expect((await ledger(w, m)).physical).toBe(0);
     });

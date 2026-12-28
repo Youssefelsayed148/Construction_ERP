@@ -10,6 +10,7 @@ const finance = require('../services/financeEngine');
 const { reasonFrom } = require('../utils/reason');
 const glPosting = require('../services/glPosting');
 const { routeFail } = require('../utils/typedRoute');
+const { svcError } = require('../utils/serviceErrors');
 
 const PAYMENT_METHODS = ['cash', 'bank_transfer', 'check', 'other'];
 
@@ -21,7 +22,8 @@ async function recalcInvoiceStatus(q, invoiceId) {
   const invoice = inv.rows[0];
   const paid = await q("SELECT COALESCE(SUM(amount), 0) as total FROM payment_allocations WHERE invoice_id = $1 AND target_type = 'client_invoice' AND voided_at IS NULL", [invoiceId]);
   const totalPaid = parseFloat(paid.rows[0].total) || 0;
-  const newStatus = finance.computeLifecycleStatus(invoice, totalPaid);
+  // 'paid' only holds while the money does: once a payment is voided the status is worked out again from what is left.
+  const newStatus = finance.computeLifecycleStatus(invoice.status === 'paid' ? { ...invoice, status: 'issued' } : invoice, totalPaid);
   if (newStatus !== invoice.status) {
     await q('UPDATE invoices SET status = $1, updated_at = NOW() WHERE id = $2', [newStatus, invoiceId]);
   }
@@ -86,9 +88,9 @@ router.post('/', authenticate, authorize(), async (req, res) => {
       if (value.direction === 'ar' && value.invoice_id) {
         const inv = (await q('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [value.invoice_id])).rows[0];
         if (!inv || Number(inv.project_id) !== authorizedProjectId(req, value) || Number(inv.client_id) !== value.client_id) {
-          throw new Error('Invoice does not belong to the selected project and client');
+          throw svcError(400, 'invalid_input', 'Invoice does not belong to the selected project and client');
         }
-        if (['void', 'cancelled', 'credited'].includes(inv.status)) throw new Error('Invoice is not payable');
+        if (['void', 'cancelled', 'credited'].includes(inv.status)) throw svcError(409, 'invalid_state', 'Invoice is not payable');
         // B1 (C-FIN-AR-001): money only lands on an issued invoice. A draft or approved
         // invoice must never accept a payment — otherwise the GL gets a client_payment with
         // no matching client_invoice entry and AR and the ledger diverge.
@@ -100,7 +102,7 @@ router.post('/', authenticate, authorize(), async (req, res) => {
           throw notIssued;
         }
         const balance = await finance.invoiceOutstanding(q, value.invoice_id);
-        if (value.amount > balance.outstanding + 1e-9) throw new Error('Payment exceeds invoice outstanding balance');
+        if (value.amount > balance.outstanding + 1e-9) throw svcError(400, 'amount_exceeds_limit', 'Payment exceeds invoice outstanding balance');
       }
       const row = (await q(
         `INSERT INTO payments (invoice_id, project_id, client_id, direction, supplier_id, amount, payment_date, payment_method, reference_number, notes)
@@ -158,9 +160,9 @@ router.delete('/:id', authenticate, authorize(), async (req, res) => {
       else await glPosting.reverseClientPayment(q, existing, { userId: req.user.id });
       for (const invoiceId of invoiceIds) await recalcInvoiceStatus(q, invoiceId);
       for (const supplierInvoiceId of supplierInvoiceIds) {
-        // Paid supplier invoices that are no longer fully allocated go back to 'received'.
+        // A paid supplier invoice that is no longer fully allocated is approved and unpaid again (its cost is already booked).
         const bal = await finance.supplierInvoiceOutstanding(q, supplierInvoiceId);
-        if (bal.outstanding > 1e-9) await q("UPDATE supplier_invoices SET status = 'received' WHERE id = $1 AND status = 'paid'", [supplierInvoiceId]);
+        if (bal.outstanding > 1e-9) await q("UPDATE supplier_invoices SET status = CASE WHEN approved_at IS NULL THEN 'received' ELSE 'approved' END WHERE id = $1 AND status = 'paid'", [supplierInvoiceId]);
       }
       await finance.writeAuditEvent(q, {
         entity_type: 'payment', entity_id: existing.id, event_type: 'void', actor_id: req.user.id, actor_name: req.user.name,

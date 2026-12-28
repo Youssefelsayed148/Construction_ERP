@@ -309,7 +309,9 @@ function ItemModal({ item, locale, t, onClose, onSave }) {
     try {
       const url = isEdit ? `${API_URL}/items/${item.id}` : `${API_URL}/items`;
       const method = isEdit ? 'PUT' : 'POST';
-      const res = await fetchApi(url, { method, body: JSON.stringify(form) });
+      // The create route refuses an empty sub_category; the update route accepts it (clears the value).
+      const body = !isEdit && !form.sub_category ? { ...form, sub_category: undefined } : form;
+      const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
     } catch (e) { setError(e); }

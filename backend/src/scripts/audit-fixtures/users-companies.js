@@ -8,5 +8,6 @@ module.exports = {
   ...group(['PUT /api/v1/companies/:id'], async ctx => ({ params: { id: (await company(ctx)).id }, body: { city: 'R02 Cairo' } })),
   ...group(['DELETE /api/v1/companies/:id'], async ctx => ({ params: { id: (await company(ctx)).id } })),
   ...group(['PUT /api/users/:id', 'PUT /api/v1/users/:id'], async ctx => ({ params: { id: (await user(ctx)).userId }, body: { department: 'R02 updated' } })),
+  ...group(['POST /api/users/:id/reset-password'], async ctx => ({ params: { id: (await user(ctx)).userId }, body: { temporary_password: 'r02-temporary-pass-1' } })),
   ...group(['DELETE /api/users/:id'], async ctx => ({ params: { id: (await user(ctx)).userId } })),
 };

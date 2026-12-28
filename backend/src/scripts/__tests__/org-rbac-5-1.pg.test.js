@@ -106,6 +106,7 @@ describePg('5.1 Organization and RBAC (real PostgreSQL, real app)', () => {
     await makeUser('requester', 'staff');                    // company-wide staff: raises approvals
     await makeUser('fresh', 'staff', null);                  // NO role rows AT ALL (fail-closed contract)
     await makeUser('hr', 'hr_manager');                      // new role with organizations view
+    await makeUser('hr2', 'hr_manager');
     await makeUser('owner_ceo', 'owner_ceo');                // canonical org manager (delegations CRUD)
   });
 
@@ -273,7 +274,7 @@ describePg('5.1 Organization and RBAC (real PostgreSQL, real app)', () => {
     expect(qual.status).toBe(201);
     const ungranted = await call('DELETE', `/api/organizations/qualifications/${qual.body.data.id}`, users.planner);
     expect(ungranted.status).toBe(403);
-    const foreign = await call('DELETE', `/api/organizations/qualifications/${qual.body.data.id}`, users.owner_ceo);
+    const foreign = await call('DELETE', `/api/organizations/qualifications/${qual.body.data.id}`, users.hr2);
     expect(foreign.status).toBe(403);
     expect(foreign.body.error_code).toBe('qualification_not_mine');
     const removed = await call('DELETE', `/api/organizations/qualifications/${qual.body.data.id}`, users.hr);

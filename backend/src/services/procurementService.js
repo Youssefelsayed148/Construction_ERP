@@ -25,16 +25,20 @@
 'use strict';
 
 const workflowEngine = require('./workflowEngine');
+const { isTopRole } = require('./roles');
 const numbering = require('./numbering');
 const inventoryEngine = require('./inventoryEngine');
 const inventoryLots = require('./inventoryLots');
 const costAccrual = require('./costAccrual');
 const costView = require('./costView');
+const policy = require('./policy');
+const { svcError } = require('../utils/serviceErrors');
 
 const PRICE_VARIANCE_TOLERANCE = 0.02;   // 2% line-price tolerance
 const TAX_MATCH_TOLERANCE = 1.0;         // absolute currency tolerance
 
-const PO_OPEN_STATUSES = ['draft', 'commercial_procurement_approval', 'financial_authority', 'issued', 'acknowledged', 'partially_fully_delivered', 'partially_delivered', 'fully_delivered'];
+// Goods can only be received against a PO that has been issued: a draft or in-approval PO has not been authorised to buy.
+const PO_OPEN_STATUSES = ['issued', 'acknowledged', 'partially_fully_delivered', 'partially_delivered', 'fully_delivered'];
 
 function toNum(v) {
   if (v == null) return 0;
@@ -153,8 +157,8 @@ async function syncStatusFromWorkflow(q, entityType, entityId, { extra = {} } = 
 async function decideOnDocument(q, entityType, entityId, user, decision, comment, opts = {}) {
   const table = entityType === 'purchase_request' ? 'purchase_requests' : 'purchase_orders';
   const doc = (await q(`SELECT * FROM ${table} WHERE id = $1`, [entityId])).rows[0];
-  if (!doc) throw new Error(`${entityType} #${entityId} not found`);
-  if (doc.workflow_instance_id == null) throw new Error(`${entityType} #${entityId} has no active workflow — submit it first`);
+  if (!doc) throw svcError(404, 'record_not_found', `${entityType} #${entityId} not found`);
+  if (doc.workflow_instance_id == null) throw svcError(409, 'invalid_state', `${entityType} #${entityId} has no active workflow — submit it first`);
 
   // The budget step approves only a requisition that fits the project budget (rejecting stays possible), unless an
   // owner/admin overrides it with a reason.
@@ -166,7 +170,7 @@ async function decideOnDocument(q, entityType, entityId, user, decision, comment
       await q('UPDATE purchase_requests SET budget_check = $1 WHERE id = $2', [JSON.stringify(check), entityId]);
       if (check.status === 'over_budget' && opts.overrideOverBudget) {
         // Owner/admin override with a written reason (closeout answer 2): recorded on the requisition, audited by the route.
-        if (!['owner', 'admin'].includes(user.role)) throw new OverrideError('Only an owner or admin can override an over-budget requisition', 403, 'pr_override_forbidden');
+        if (!isTopRole(user.role)) throw new OverrideError('Only an owner or admin can override an over-budget requisition', 403, 'pr_override_forbidden');
         const reason = String(opts.overrideReason || '').trim();
         if (reason.length < 10) throw new OverrideError('A written reason (at least 10 characters) is required to override the budget', 400, 'pr_override_reason_required');
         budgetOverride = { by: user.id, role: user.role, reason, at: new Date().toISOString(), check };
@@ -179,10 +183,10 @@ async function decideOnDocument(q, entityType, entityId, user, decision, comment
     }
   }
 
-  const result = await workflowEngine.recordDecision(doc.workflow_instance_id, null, user.id, decision, comment || null, {
+  const result = await workflowEngine.recordDecision(doc.workflow_instance_id, null, user.id, decision, comment || opts.overrideReason || null, {
     query: q, role: user.role, userName: user.name,
   });
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) throw workflowEngine.decisionError(result);
 
   // Operational refinement: the delivered state depends on real quantities.
   let status = await syncStatusFromWorkflow(q, entityType, entityId);
@@ -205,7 +209,7 @@ async function createPurchaseRequest(q, {
   lines = [], created_by = null, source_type = 'manual', source_id = null, source_key = null,
   policy_mode = null, location_id = null, cost_code_id = null, work_package_id = null, notes = null,
 }) {
-  if (!Array.isArray(lines) || lines.length === 0) throw new Error('A requisition needs at least one line');
+  if (!Array.isArray(lines) || lines.length === 0) throw svcError(400, 'invalid_input', 'A requisition needs at least one line');
   const requestNumber = await nextNumber(q, 'purchase_requests', 'request_number', 'PR');
   const amount = round2(lines.reduce((s, l) => s + toNum(l.quantity) * toNum(l.estimated_unit_price), 0));
   const r = await q(
@@ -232,8 +236,8 @@ async function createPurchaseRequest(q, {
 
 async function submitPurchaseRequest(q, prId, user) {
   const pr = (await q('SELECT * FROM purchase_requests WHERE id = $1', [prId])).rows[0];
-  if (!pr) throw new Error(`Purchase requisition #${prId} not found`);
-  if (pr.status !== 'draft') throw new Error(`Requisition is in state ${pr.status} — only Draft can be submitted`);
+  if (!pr) throw svcError(404, 'record_not_found', `Purchase requisition #${prId} not found`);
+  if (pr.status !== 'draft') throw svcError(409, 'invalid_state', `Requisition is in state ${pr.status} — only Draft can be submitted`);
 
   // The replenishment sweep submits as the 'system' actor: no user row, only the requester steps (Draft,
   // Submit) are completed on its behalf; the budget check and approvals still wait for people.
@@ -275,7 +279,7 @@ async function submitPurchaseRequest(q, prId, user) {
 // ---------------------------------------------------------------------------
 
 async function createRfq(q, { purchase_request_id = null, project_id = null, title, due_date = null, lines = [], created_by = null }) {
-  if (!Array.isArray(lines) || lines.length === 0) throw new Error('An RFQ needs at least one line');
+  if (!Array.isArray(lines) || lines.length === 0) throw svcError(400, 'invalid_input', 'An RFQ needs at least one line');
   const rfqNumber = await nextNumber(q, 'rfqs', 'rfq_number', 'RFQ');
   const r = await q(
     `INSERT INTO rfqs (rfq_number, purchase_request_id, project_id, title, due_date, status, created_by)
@@ -372,7 +376,7 @@ async function submitQuotation(q, {
 // technical/commercial score.
 async function buildBidComparison(q, rfqId, opts = {}) {
   const rfq = (await q('SELECT * FROM rfqs WHERE id = $1', [rfqId])).rows[0];
-  if (!rfq) throw new Error(`RFQ #${rfqId} not found`);
+  if (!rfq) throw svcError(404, 'record_not_found', `RFQ #${rfqId} not found`);
   const quotations = (await q('SELECT * FROM supplier_quotations WHERE rfq_id = $1 ORDER BY id', [rfqId])).rows;
 
   const rows = [];
@@ -437,10 +441,10 @@ async function quotationsForVendor(q, rfqId, supplierId) {
 
 async function awardRfq(q, rfqId, quotationId, user) {
   const rfq = (await q('SELECT * FROM rfqs WHERE id = $1', [rfqId])).rows[0];
-  if (!rfq) throw new Error(`RFQ #${rfqId} not found`);
+  if (!rfq) throw svcError(404, 'record_not_found', `RFQ #${rfqId} not found`);
   const quotation = (await q('SELECT * FROM supplier_quotations WHERE id = $1 AND rfq_id = $2', [quotationId, rfqId])).rows[0];
-  if (!quotation) throw new Error(`Quotation #${quotationId} is not on RFQ #${rfqId}`);
-  if (quotation.compliant === false) throw new Error('A non-compliant quotation cannot be awarded');
+  if (!quotation) throw svcError(400, 'invalid_input', `Quotation #${quotationId} is not on RFQ #${rfqId}`);
+  if (quotation.compliant === false) throw svcError(400, 'invalid_input', 'A non-compliant quotation cannot be awarded');
 
   await q('UPDATE supplier_quotations SET awarded = $1, status = $2 WHERE id = $3', [true, 'awarded', quotationId]);
   await q('UPDATE supplier_quotations SET status = $1 WHERE rfq_id = $2 AND id != $3', ['not_awarded', rfqId, quotationId]);
@@ -457,7 +461,7 @@ async function createPurchaseOrder(q, {
   needed_by = null, tolerance_pct = 5, taxes = 0, freight = 0, approved_charges = 0,
   payment_terms = null, delivery_terms = null, lines = [], created_by = null, source_key = null,
 }) {
-  if (!Array.isArray(lines) || lines.length === 0) throw new Error('A purchase order needs at least one line');
+  if (!Array.isArray(lines) || lines.length === 0) throw svcError(400, 'invalid_input', 'A purchase order needs at least one line');
   const orderNumber = await nextNumber(q, 'purchase_orders', 'order_number', 'PO');
   const r = await q(
     `INSERT INTO purchase_orders
@@ -500,9 +504,9 @@ async function issuePurchaseOrder(q, poId, user) {
   // Issue = start the approval chain: the workflow state machine runs
   // Draft → Commercial/Procurement Approval → Financial Authority → Issued.
   const po = (await q('SELECT * FROM purchase_orders WHERE id = $1', [poId])).rows[0];
-  if (!po) throw new Error(`Purchase order #${poId} not found`);
-  if (po.status !== 'draft') throw new Error(`PO is in state ${po.status} — only Draft can enter approval`);
-  if (po.workflow_instance_id != null) throw new Error('PO already has a workflow');
+  if (!po) throw svcError(404, 'record_not_found', `Purchase order #${poId} not found`);
+  if (po.status !== 'draft') throw svcError(409, 'invalid_state', `PO is in state ${po.status} — only Draft can enter approval`);
+  if (po.workflow_instance_id != null) throw svcError(409, 'invalid_state', 'PO already has a workflow');
 
   const instance = await workflowEngine.startWorkflow('po', 'purchase_order', po.id, {
     module_name: 'purchase_order',
@@ -544,15 +548,15 @@ async function createDelivery(q, {
   // The PO row and its lines are locked for the rest of the transaction: concurrent deliveries against the
   // same PO queue here, so the cumulative check below reads the true delivered quantity.
   const po = (await q('SELECT * FROM purchase_orders WHERE id = $1 FOR UPDATE', [purchase_order_id])).rows[0];
-  if (!po) throw new Error(`Purchase order #${purchase_order_id} not found`);
-  if (!PO_OPEN_STATUSES.includes(po.status)) throw new Error(`PO is ${po.status} — deliveries require an issued/open PO`);
+  if (!po) throw svcError(404, 'record_not_found', `Purchase order #${purchase_order_id} not found`);
+  if (!PO_OPEN_STATUSES.includes(po.status)) throw svcError(409, 'invalid_state', `PO is ${po.status} — deliveries require an issued/open PO`);
 
   const poLines = (await q('SELECT * FROM purchase_order_lines WHERE purchase_order_id = $1 ORDER BY id FOR UPDATE', [purchase_order_id])).rows;
   // Several delivery lines may hit one PO line: check the sum, not each line on its own.
   const requested = new Map();
   for (const line of lines) {
     const poLine = poLines.find((pl) => pl.id === toNum(line.purchase_order_line_id));
-    if (!poLine) throw new Error(`Delivery line does not reference a PO line of PO #${purchase_order_id}`);
+    if (!poLine) throw svcError(400, 'invalid_input', `Delivery line does not reference a PO line of PO #${purchase_order_id}`);
     requested.set(poLine.id, round3((requested.get(poLine.id) || 0) + toNum(line.quantity)));
   }
   for (const [poLineId, qty] of requested) {
@@ -560,7 +564,7 @@ async function createDelivery(q, {
     const deliveredCum = round3(toNum(poLine.delivered_quantity) + qty);
     const maxAllowed = round3(toNum(poLine.quantity) * (1 + toNum(po.tolerance_pct) / 100));
     if (deliveredCum > maxAllowed + 1e-9) {
-      throw new Error(`Delivered cumulative ${deliveredCum} exceeds ordered ${toNum(poLine.quantity)} + tolerance ${toNum(po.tolerance_pct)}% for PO line #${poLineId}`);
+      throw svcError(400, 'amount_exceeds_limit', `Delivered cumulative ${deliveredCum} exceeds ordered ${toNum(poLine.quantity)} + tolerance ${toNum(po.tolerance_pct)}% for PO line #${poLineId}`);
     }
   }
 
@@ -618,9 +622,9 @@ async function createMir(q, { delivery_id, lines = null, created_by = null }) {
     `SELECT d.*, po.project_id AS purchase_project_id FROM deliveries d
       JOIN purchase_orders po ON po.id = d.purchase_order_id WHERE d.id = $1`, [delivery_id]
   )).rows[0];
-  if (!delivery) throw new Error(`Delivery #${delivery_id} not found`);
+  if (!delivery) throw svcError(404, 'record_not_found', `Delivery #${delivery_id} not found`);
   const existing = (await q('SELECT * FROM material_inspection_requests WHERE delivery_id = $1', [delivery_id])).rows[0];
-  if (existing) throw new Error(`Delivery #${delivery_id} already has MIR #${existing.mir_number}`);
+  if (existing) throw svcError(409, 'invalid_state', `Delivery #${delivery_id} already has MIR #${existing.mir_number}`);
 
   const deliveryLines = (await q('SELECT * FROM delivery_lines WHERE delivery_id = $1', [delivery_id])).rows;
   const mirNumber = await nextNumber(q, 'material_inspection_requests', 'mir_number', 'MIR');
@@ -648,9 +652,9 @@ async function createMir(q, { delivery_id, lines = null, created_by = null }) {
 // quantities are written off from quarantine (never usable).
 async function decideMir(q, mirId, user, decision, { accepted = null, notes = null } = {}) {
   const mir = (await q('SELECT * FROM material_inspection_requests WHERE id = $1', [mirId])).rows[0];
-  if (!mir) throw new Error(`MIR #${mirId} not found`);
-  if (mir.status !== 'pending') throw new Error(`MIR is already ${mir.status}`);
-  if (!['accept', 'reject'].includes(decision)) throw new Error(`Invalid MIR decision: ${decision}`);
+  if (!mir) throw svcError(404, 'record_not_found', `MIR #${mirId} not found`);
+  if (mir.status !== 'pending') throw svcError(409, 'invalid_state', `MIR is already ${mir.status}`);
+  if (!['accept', 'reject'].includes(decision)) throw svcError(400, 'invalid_input', `Invalid MIR decision: ${decision}`);
 
   const mirLines = (await q('SELECT * FROM mir_lines WHERE mir_id = $1 ORDER BY id', [mirId])).rows;
   if (mirLines.length === 0) throw new Error('MIR has no lines');
@@ -665,7 +669,7 @@ async function decideMir(q, mirId, user, decision, { accepted = null, notes = nu
       ? 0
       : round3(accepted && accepted[line.id] != null ? toNum(accepted[line.id]) : inspected);
     if (lineAccepted < 0 || lineAccepted > inspected + 1e-9) {
-      throw new Error(`Accepted quantity ${lineAccepted} is outside MIR line #${line.id} quantity ${inspected}`);
+      throw svcError(400, 'amount_exceeds_limit', `Accepted quantity ${lineAccepted} is outside MIR line #${line.id} quantity ${inspected}`);
     }
     plan.push({ line, lineAccepted, rejected: round3(inspected - lineAccepted) });
     inspectedQty = round3(inspectedQty + inspected);
@@ -679,11 +683,13 @@ async function decideMir(q, mirId, user, decision, { accepted = null, notes = nu
   const poLineIds = [...new Set(plan.map((p) => p.line.purchase_order_line_id).filter((id) => id != null))].sort((x, y) => x - y);
   if (poLineIds.length) await q('SELECT id FROM purchase_order_lines WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE', [poLineIds]);
   const claimed = (await q(
-    `UPDATE material_inspection_requests SET status = $1, inspected_by = $2, decided_at = $3, notes = $4
+    `UPDATE material_inspection_requests SET status = $1, inspected_by = $2, decided_at = $3, notes = $4,
+            supplier_collection_status = $6
       WHERE id = $5 AND status = 'pending' RETURNING *`,
-    [status, user ? user.id : null, new Date(), notes, mirId]
+    // C-PROC-002: any rejected quantity leaves a minimal "supplier to collect" record on the MIR (no return document).
+    [status, user ? user.id : null, new Date(), notes, mirId, acceptedQty < inspectedQty ? 'pending_collection' : null]
   )).rows[0];
-  if (!claimed) throw new BadRequestError('MIR is already decided');
+  if (!claimed) throw new ConflictError('MIR is already decided');
 
   // 3. Post the movements and bookkeeping.
   for (const { line, lineAccepted, rejected } of plan) {
@@ -722,22 +728,39 @@ async function decideMir(q, mirId, user, decision, { accepted = null, notes = nu
   return (await q('SELECT * FROM material_inspection_requests WHERE id = $1', [mirId])).rows[0];
 }
 
+// C-PROC-002: the supplier has collected the rejected goods. Stock-neutral (the write-off already happened at
+// the MIR decision) and no GL effect - it only closes the "supplier to collect" record, with an optional note.
+async function markSupplierCollected(q, mirId, user, { note = null } = {}) {
+  const mir = (await q('SELECT * FROM material_inspection_requests WHERE id = $1 FOR UPDATE', [mirId])).rows[0];
+  if (!mir) throw svcError(404, 'record_not_found', `MIR #${mirId} not found`);
+  if (mir.supplier_collection_status !== 'pending_collection') {
+    throw svcError(409, 'invalid_state', 'This MIR has no rejected goods awaiting supplier collection');
+  }
+  return (await q(
+    `UPDATE material_inspection_requests
+        SET supplier_collection_status = 'collected', supplier_collection_note = $2,
+            supplier_collection_updated_at = NOW(), supplier_collection_updated_by = $3
+      WHERE id = $1 RETURNING *`,
+    [mirId, note, user ? user.id : null]
+  )).rows[0];
+}
+
 // GRN — only for MIR-accepted quantities. Documents the acceptance; the
 // usable stock already moved at MIR accept (quarantine_release), so the GRN
 // posts no second movement (accepted-cumulative bookkeeping only).
 async function createGrn(q, { mir_id, warehouse_id, created_by = null, received_by = null }) {
   // The MIR row lock serialises concurrent GRN creation for the same MIR.
   const mir = (await q('SELECT * FROM material_inspection_requests WHERE id = $1 FOR UPDATE', [mir_id])).rows[0];
-  if (!mir) throw new Error(`MIR #${mir_id} not found`);
+  if (!mir) throw svcError(404, 'record_not_found', `MIR #${mir_id} not found`);
   if (!['accepted', 'partially_accepted'].includes(mir.status)) {
-    throw new Error(`MIR ${mir.status} — a GRN can only be created for MIR-accepted quantities`);
+    throw svcError(409, 'invalid_state', `MIR ${mir.status} — a GRN can only be created for MIR-accepted quantities`);
   }
   const existingGrn = (await q('SELECT * FROM goods_receipt_notes WHERE mir_id = $1', [mir_id])).rows[0];
-  if (existingGrn) throw new Error(`MIR #${mir_id} already has GRN #${existingGrn.grn_number}`);
+  if (existingGrn) throw svcError(409, 'invalid_state', `MIR #${mir_id} already has GRN #${existingGrn.grn_number}`);
 
   const mirLines = (await q('SELECT * FROM mir_lines WHERE mir_id = $1', [mir_id])).rows;
   const acceptedLines = mirLines.filter((l) => toNum(l.accepted_quantity) > 0);
-  if (acceptedLines.length === 0) throw new Error('MIR has no accepted quantities');
+  if (acceptedLines.length === 0) throw svcError(409, 'invalid_state', 'MIR has no accepted quantities');
 
   // Enforce: accepted cumulative ≤ delivered cumulative ≤ ordered + tolerance.
   const po = (await q('SELECT * FROM purchase_orders WHERE id = $1', [mir.purchase_order_id])).rows[0];
@@ -780,10 +803,12 @@ async function createGrn(q, { mir_id, warehouse_id, created_by = null, received_
 // (UPDATE ... WHERE status = 'received' RETURNING) so two concurrent approvals cannot both accrue;
 // the accrual and its ledger entry commit or roll back with the approval. An invoice whose goods
 // already accrued at the GRN accrues nothing here (no double count).
-async function approveSupplierInvoice(q, invoiceId, user) {
-  const invoice = (await q('SELECT * FROM supplier_invoices WHERE id = $1', [invoiceId])).rows[0];
+async function approveSupplierInvoice(q, invoiceId, user, { overrideReason = null } = {}) {
+  const invoice = (await q('SELECT * FROM supplier_invoices WHERE id = $1 FOR UPDATE', [invoiceId])).rows[0];
   if (!invoice) throw new NotFoundError(`Supplier invoice #${invoiceId} not found`);
   if (invoice.status === 'approved') throw new ConflictError('Supplier invoice is already approved');
+  if (invoice.status === 'received') await assertNotRejected(q, invoice);
+  const matchOverride = invoice.status === 'received' ? await requireMatchOrOverride(q, invoice, user, overrideReason) : null;
   const claimed = (await q(
     `UPDATE supplier_invoices
         SET status = 'approved', approved_by = $2, approved_at = NOW()
@@ -795,7 +820,43 @@ async function approveSupplierInvoice(q, invoiceId, user) {
     throw new ConflictError(`Supplier invoice is ${invoice.status} — only a received invoice can be approved`);
   }
   const accrual = await costAccrual.accrueSupplierInvoiceCost(q, claimed, { userId: user ? user.id : null });
-  return { invoice: claimed, accrual };
+  return { invoice: claimed, accrual, match_override: matchOverride };
+}
+
+// A rejection in the invoice workflow is final: the invoice is neither approved nor paid until it is resubmitted
+// (POST /invoices/:id/workflow/start, which opens a new review).
+async function assertNotRejected(q, invoice) {
+  if (invoice.workflow_instance_id == null) return;
+  const workflow = (await q('SELECT status FROM workflow_instances WHERE id = $1', [invoice.workflow_instance_id])).rows[0];
+  if (workflow && workflow.status === 'rejected') {
+    throw svcError(409, 'supplier_invoice_rejected', `Supplier invoice ${invoice.invoice_number} was rejected; resubmit it before approving or paying it`, { supplier_invoice_id: invoice.id });
+  }
+}
+
+// Who may approve an invoice that does not match its order and receipts, and only with a written reason.
+const MATCH_OVERRIDE_ROLES = new Set(['owner', 'admin', 'owner_ceo', 'coo', 'finance_manager']);
+
+// The match is worked out again here (goods may have arrived or gone back since the invoice was recorded). An exception
+// cleared in the AP review queue is resolved; any other blocks the approval. Returns the override, or null.
+async function requireMatchOrOverride(q, invoice, user, overrideReason) {
+  const { exceptions } = await threeWayMatch(q, invoice.id);
+  const cleared = new Set((await q("SELECT exception_type FROM ap_review_queue WHERE supplier_invoice_id = $1 AND status = 'cleared'", [invoice.id])).rows.map((r) => r.exception_type));
+  const open = exceptions.filter((e) => !cleared.has(e.type));
+  if (!open.length) return null;
+  const types = [...new Set(open.map((e) => e.type))];
+  const reason = String(overrideReason || '').trim();
+  if (reason.length < 3) {
+    throw svcError(409, 'supplier_invoice_match_exception', `Supplier invoice ${invoice.invoice_number} does not match its order and receipts: ${open.map((e) => e.detail).join('; ')}`, { supplier_invoice_id: invoice.id, exceptions: types });
+  }
+  const po = invoice.purchase_order_id == null ? null : (await q('SELECT project_id FROM purchase_orders WHERE id = $1', [invoice.purchase_order_id])).rows[0];
+  const projectId = po ? po.project_id : null;
+  const holdsRole = user && (MATCH_OVERRIDE_ROLES.has(user.role) || (await policy.loadUserPolicy(user.id, q))
+    .some((g) => MATCH_OVERRIDE_ROLES.has(g.role_key) && (g.project_id == null || Number(g.project_id) === Number(projectId))));
+  if (!holdsRole) {
+    throw svcError(403, 'supplier_invoice_override_forbidden', 'Only the owner, the COO or the finance manager can approve an invoice that does not match', { supplier_invoice_id: invoice.id, exceptions: types });
+  }
+  await policy.recordAuditEvent({ entity: 'supplier_invoice', entityId: invoice.id, action: 'match_override', after: { reason, exceptions: open }, userId: user.id, projectId }, { query: q });
+  return { reason, exceptions: types };
 }
 
 // Supplier return — draws the material back out of stock (Phase 10 ledger). A return is checked against what
@@ -946,7 +1007,7 @@ async function recordSupplierInvoice(q, {
 
 async function threeWayMatch(q, invoiceId) {
   const invoice = (await q('SELECT * FROM supplier_invoices WHERE id = $1', [invoiceId])).rows[0];
-  if (!invoice) throw new Error(`Supplier invoice #${invoiceId} not found`);
+  if (!invoice) throw svcError(404, 'record_not_found', `Supplier invoice #${invoiceId} not found`);
   const invLines = (await q('SELECT * FROM supplier_invoice_lines WHERE supplier_invoice_id = $1', [invoiceId])).rows;
   let grnLines = [];
   if (invoice.purchase_order_id != null) {
@@ -1028,7 +1089,7 @@ async function issueMaterialToWorkPackage(q, {
 }) {
   const balances = await inventoryEngine.getBalances(q, warehouse_id, material_id);
   if (balances.available < toNum(quantity)) {
-    throw new Error(`Insufficient stock: ${balances.available} available, ${quantity} requested`);
+    throw svcError(400, 'insufficient_stock', `Insufficient stock: ${balances.available} available, ${quantity} requested`);
   }
   const wom = await q(
     `INSERT INTO work_order_materials
@@ -1070,11 +1131,13 @@ module.exports = {
   createDelivery,
   createMir,
   decideMir,
+  markSupplierCollected,
   createGrn,
   createSupplierReturn,
   matchInvoiceLine,
   recordSupplierInvoice,
   approveSupplierInvoice,
+  assertNotRejected,
   threeWayMatch,
   issueMaterialToWorkPackage,
 };

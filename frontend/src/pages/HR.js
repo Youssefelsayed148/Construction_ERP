@@ -5,7 +5,7 @@ import { errorMessage } from '../utils/errorMessage';
 import LoadMore from '../components/common/LoadMore';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { Search, Plus, Edit, Trash2, Users, Calendar, Clock, HardHat, DollarSign, X } from 'lucide-react';
-import { formatCurrency, localizedName } from '../utils/formatters';
+import { formatCurrency, formatDate, localizedName } from '../utils/formatters';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -828,12 +828,12 @@ function LaborPaymentsTab({ locale, t }) {
             <tbody>
               {payments.map(pay => (
                 <tr key={pay.id}>
-                  <td>{pay.laborer_name || pay.laborer?.full_name || '—'}</td>
+                  <td>{pay.full_name || pay.laborer_name || pay.laborer?.full_name || '—'}</td>
                   <td style={{ fontFamily: 'monospace', color: 'var(--color-accent)' }}>{pay.project_id || '—'}</td>
-                  <td>{pay.date ? pay.date.slice(0, 10) : '—'}</td>
-                  <td>{pay.days || 0}</td>
+                  <td>{pay.payment_date ? formatDate(pay.payment_date) : '—'}</td>
+                  <td>{Number(pay.days_worked) || 0}</td>
                   <td style={{ fontFamily: 'monospace' }}>{pay.daily_rate ? formatCurrency(pay.daily_rate) : '—'}</td>
-                  <td style={{ fontFamily: 'monospace', color: 'var(--color-warning)', fontWeight: 600 }}>{pay.total ? formatCurrency(pay.total) : '—'}</td>
+                  <td style={{ fontFamily: 'monospace', color: 'var(--color-warning)', fontWeight: 600 }}>{pay.total_amount ? formatCurrency(pay.total_amount) : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -860,6 +860,7 @@ function LaborPaymentModal({ locale, t, onClose, onSave }) {
     days: '',
   });
   const [laborers, setLaborers] = useState([]);
+  const [projects, setProjects] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -867,6 +868,9 @@ function LaborPaymentModal({ locale, t, onClose, onSave }) {
     fetchApi(`${API_URL}/hr/laborers?is_active=true&limit=200`)
       .then(res => { if (res.success) setLaborers(res.data || []); })
       .catch(() => {});
+    fetchApi(`${API_URL}/projects?limit=200`)
+      .then(res => { if (res.success) setProjects(res.data || []); })
+      .catch((e) => setError(e));
   }, []);
 
   const handleChange = (field, value) => setForm(f => ({ ...f, [field]: value }));
@@ -880,13 +884,17 @@ function LaborPaymentModal({ locale, t, onClose, onSave }) {
     setSaving(true);
     setError('');
     try {
+      if (!form.laborer_id || !form.project_id || !form.date || form.days === '') {
+        setError(t('common.validation.required'));
+        return;
+      }
+      // The server computes total_amount; only the fields its schema accepts are sent.
       const payload = {
         laborer_id: Number(form.laborer_id),
-        project_id: form.project_id,
-        date: form.date,
-        days: Number(form.days),
+        project_id: Number(form.project_id),
+        payment_date: form.date,
+        days_worked: Number(form.days),
         daily_rate: Number(dailyRate),
-        total: total,
       };
       const res = await fetchApi(`${API_URL}/hr/labor-payments`, { method: 'POST', body: JSON.stringify(payload) });
       if (res.success) { onSave(); onClose(); }
@@ -916,8 +924,11 @@ function LaborPaymentModal({ locale, t, onClose, onSave }) {
               </div>
               <div className="responsive-grid responsive-grid--three" style={{ gap: '16px' }}>
                 <div className="form-group">
-                  <label className="form-label">{t('hr.system.projectId')}</label>
-                  <input className="form-input" value={form.project_id} onChange={e => handleChange('project_id', e.target.value)} />
+                  <label className="form-label">{t('hr.system.project')} *</label>
+                  <select className="form-select" value={form.project_id} onChange={e => handleChange('project_id', e.target.value)} required>
+                    <option value="">{t('hr.system.select')}</option>
+                    {projects.map(p => <option key={p.id} value={p.id}>{p.code} — {localizedName(p, locale)}</option>)}
+                  </select>
                 </div>
                 <div className="form-group">
                   <label className="form-label">{t('hr.system.date')}</label>

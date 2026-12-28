@@ -8,6 +8,7 @@
     "suppliers": "Suppliers",
     "assets": "Equipment",
     "hr": "HR",
+    "payroll": "Payroll",
     "expenses": "Expenses",
     "invoices": "Invoices & Payments",
     "legal": "Legal",
@@ -17,6 +18,7 @@
     "settings": "Settings",
     "adminWorkspaces": "Administration",
     "cashFlow": "Cash flow",
+    "deliveries": "Deliveries",
     "reservations": "Stock reservations",
     "notificationPreferences": "Notification preferences"
   },
@@ -33,7 +35,8 @@
   },
   "actions": {
     "switchLanguage": "Switch language",
-    "logout": "Log out"
+    "logout": "Log out",
+    "changePassword": "Change password"
   },
   "user": {
     "fallbackName": "User"
@@ -46,5 +49,14 @@
   "settings": {
     "title": "Settings",
     "placeholder": "Settings will be available here."
+  },
+  "noAccess": {
+    "title": "You do not have access to this page",
+    "message": "Your role does not include this page. If you need it, ask your system administrator.",
+    "home": "Go to my start page"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "message": "The address may be wrong, or the page may have moved."
   }
 }
