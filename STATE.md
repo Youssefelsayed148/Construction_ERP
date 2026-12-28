@@ -12,6 +12,7 @@ Branch `feature/daily-work-ui` (local only), from `main` after pull request 61. 
 - [ ] 4. `ui/forms`: live check of every form and dialog. It checks and records only; no new fixes.
 
 ## Next - noted by the owner for later, do NOT start without being asked
+- [ ] Run the related tests for the last merged work (`ui/project`, `ui/forms`). The owner asked not to run them now, so that work is merged UNTESTED in combination.
 - [ ] 5. Fix what the form check finds (the list is added here when the check ends).
 - [ ] 6. Go through the screens as different roles, EN and AR, desktop and phone size, against a real database. Do this before any deployment: so far the new design was tested piece by piece.
 - [ ] 7. Update `docs/ROLES_AND_APPROVALS.md`, `docs/LAUNCH_CHECKLIST.md` (migrations 0098, 0099), `docs/CLOSEOUT_LOG.md`, `docs/CLOSEOUT_PROGRESS.md`; remove the helper worktrees (delete the `node_modules` junctions first), drop the `qdb_*` databases, stop the private test database; full final report.
@@ -47,7 +48,7 @@ Branch `feature/daily-work-ui` (local only), from `main` after pull request 61. 
 - The demo script's change for the first-password rule was not run against a demo database.
 
 ## Last session
-2026-12-28, Claude Code. Waiting for `ui/project` and `ui/forms`; then merge them, run the related tests and stop.
+2026-12-28, Claude Code. Waiting for `ui/project` and `ui/forms`; then merge them without running tests (owner's instruction) and stop.
 
 
 # 2026-12-28 - Hardening: roles, approvals, notifications, tabs, finance, stock, launch (Claude Code) - CODE COMPLETE, NOT DEPLOYED
