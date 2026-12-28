@@ -80,4 +80,14 @@ describe('Payroll screen', () => {
     expect(alert.textContent).toBe('Period already exists');
     expect(container.querySelector('.alert-success')).toBe(null);
   });
+  test('expanding a period lists its payroll details', async () => {
+    global.fetch = jest.fn((url) => Promise.resolve(ok(url.endsWith('/payroll/1')
+      ? { success: true, data: { id: 1, month: 1, year: 2026, details: [{ id: 4, name: 'Mona', basic_salary: '1000.00', net_salary: '900.00' }] } }
+      : { success: true, data: [{ id: 1, month: 1, year: 2026, status: 'draft', posted_to_finance: true }] })));
+    render(); await flush();
+    expect(container.querySelector('tbody tr').textContent).toContain('Yes');
+    await act(async () => { container.querySelector('tbody tr').click(); });
+    await flush();
+    expect(container.textContent).toContain('Mona');
+  });
 });
