@@ -314,4 +314,51 @@ describe('R5 administrative workspaces', () => {
     expect(container.textContent).toContain('admin.messages.permissionDenied');
     expect(window.fetch).not.toHaveBeenCalled();
   });
+
+  // The write routes refuse unknown fields, so each body may only carry what that route accepts.
+  const body = async (area, action) => JSON.parse((await executeWrite(area, action)).calls[0][1].body);
+
+  test('a new API token sends its scopes as a list', async () => {
+    const sent = await body('api-tokens', 'create');
+    expect(sent).toEqual({ name: 'value', scopes: ['value'], expires_in_days: 1 });
+  });
+
+  test.each([
+    ['organizations', 'update', ['code', 'org_type']],
+    ['inventory-documents', 'update', ['warehouse_id']],
+    ['materials-recipes', 'create', ['is_active']],
+    ['materials-recipes', 'update', ['project_id']],
+    ['maintenance', 'create', ['status', 'actual_hours', 'actual_cost', 'completion_date', 'completion_notes']],
+    ['variations', 'create', ['recommended_amount']],
+    ['commercial-contracts', 'create', ['status']],
+    ['subcontractor-verifications', 'create', ['status']],
+    ['webhooks', 'update', ['project_ids']],
+  ])('%s %s omits fields its route refuses', async (area, action, refused) => {
+    const sent = await body(area, action);
+    refused.forEach(key => expect(sent).not.toHaveProperty(key));
+    // After a create the form is empty again: fields only the update route takes must not be offered.
+    if (action === 'create') refused.forEach(key => expect(container.querySelector(`form.admin-form #admin-${key}`)).toBeNull());
+  });
+
+  test('fields the update route refuses are read-only while editing', async () => {
+    window.fetch.mockResolvedValue(response(200, { success: true, data: [{ id: 41, code: 'ORG', org_type: 'supplier', name_en: 'A', name_ar: 'B' }] }));
+    ({ container, root } = mount('/admin/organizations'));
+    await act(async () => Promise.resolve());
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'common.edit').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(container.querySelector('#admin-code').disabled).toBe(true);
+    expect(container.querySelector('#admin-org_type').disabled).toBe(true);
+    expect(container.querySelector('#admin-name_en').disabled).toBe(false);
+  });
+
+  test('editing an inventory document sends only the line fields the route accepts', async () => {
+    const line = { id: 9, document_id: 41, material_id: 3, quantity: '5.000', lot_id: null, issue_line_id: null, notes: null, material_name_en: 'Sand' };
+    window.fetch.mockImplementation(async (url, options = {}) => response(200, { success: true, data: (options.method || 'GET') === 'GET' && !String(url).includes('/41') ? [{ id: 41, warehouse_id: 2, status: 'draft' }] : { id: 41, warehouse_id: 2, status: 'draft', lines: [line] } }));
+    ({ container, root } = mount('/admin/inventory-documents'));
+    await act(async () => Promise.resolve());
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'common.edit').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => container.querySelector('form.admin-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const put = window.fetch.mock.calls.find(([, options = {}]) => options.method === 'PUT');
+    expect(JSON.parse(put[1].body)).toEqual({ lines: [{ material_id: 3, quantity: '5.000' }] });
+  });
 });
