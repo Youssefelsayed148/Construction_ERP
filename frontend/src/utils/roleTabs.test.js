@@ -19,20 +19,20 @@ const userFor = (role, extra = []) => {
 const mainTabs = (user) => mainMenuItems.filter((item) => isMenuItemVisible(user, item)).map((item) => item.path.slice(1));
 const projectTabs = (user) => visibleGroups(user, 5, 'mixed').flatMap((group) => (group.key === 'overview' ? ['overview'] : group.tabs.map((tab) => tab.path)));
 
-const LEGACY_MAIN = 'dashboard projects inventory reservations procurement/comparison clients suppliers assets hr hr/payroll expenses invoices cash-flow legal approvals my-actions notification-preferences';
+const LEGACY_MAIN = 'dashboard projects inventory deliveries reservations procurement/comparison clients suppliers assets hr hr/payroll expenses invoices cash-flow legal approvals my-actions notification-preferences';
 const ALL_MAIN = `${LEGACY_MAIN} settings admin agent-activity`;
 const ALL_PROJECT = 'overview boq locations schedule site site-workspace work-orders qhse hse operations documents reports handover units';
 
 const MAIN = {
   owner: ALL_MAIN, admin: ALL_MAIN, owner_ceo: ALL_MAIN, coo: ALL_MAIN,
-  project_manager: 'dashboard projects inventory reservations clients suppliers invoices approvals my-actions notification-preferences admin',
+  project_manager: 'dashboard projects inventory deliveries reservations clients suppliers invoices approvals my-actions notification-preferences admin',
   site_manager: 'dashboard projects reservations approvals my-actions notification-preferences',
   site_engineer: 'projects reservations my-actions notification-preferences',
   qa_qc_manager: 'dashboard projects approvals my-actions notification-preferences admin',
   hse_manager: 'dashboard projects approvals my-actions notification-preferences',
-  procurement_manager: 'dashboard projects inventory reservations procurement/comparison suppliers invoices approvals my-actions notification-preferences admin',
-  procurement_officer: 'projects inventory reservations procurement/comparison suppliers my-actions notification-preferences',
-  storekeeper: 'projects inventory reservations my-actions notification-preferences admin',
+  procurement_manager: 'dashboard projects inventory deliveries reservations procurement/comparison suppliers invoices approvals my-actions notification-preferences admin',
+  procurement_officer: 'projects inventory deliveries reservations procurement/comparison suppliers my-actions notification-preferences',
+  storekeeper: 'projects inventory deliveries reservations my-actions notification-preferences admin',
   finance_manager: 'dashboard projects inventory reservations procurement/comparison clients suppliers hr hr/payroll expenses invoices cash-flow approvals my-actions notification-preferences admin',
   accountant_ap: 'dashboard inventory procurement/comparison suppliers expenses invoices cash-flow approvals my-actions notification-preferences',
   accountant_ar: 'dashboard clients expenses invoices cash-flow approvals my-actions notification-preferences',

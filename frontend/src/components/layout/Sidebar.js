@@ -8,13 +8,14 @@ import { translateRole } from '../../i18n/enums';
 import { isMenuItemVisible } from '../../utils/access';
 import { permittedAdminAreas } from '../../pages/AdminWorkspace';
 import { otherLocale, LOCALE_BADGE } from '../../i18n/config';
-import { LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, KeyRound, LogOut, Globe, HardHat, Bot, Settings as SettingsIcon, Warehouse, Bell, TrendingUp, Wallet } from 'lucide-react';
+import { LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, PackageCheck, KeyRound, LogOut, Globe, HardHat, Bot, Settings as SettingsIcon, Warehouse, Bell, TrendingUp, Wallet } from 'lucide-react';
 
 // Labels are catalog keys (navigation.items.*), never literal text. App.js guards each page with the same item.
 export const mainMenuItems = [
   { path: '/dashboard', icon: LayoutDashboard, labelKey: 'dashboard', module: 'dashboard' },
   { path: '/projects', icon: Briefcase, labelKey: 'projects', module: 'projects' },
   { path: '/inventory', icon: Package, labelKey: 'inventory', module: 'inventory', openWith: ['items', 'view'] },
+  { path: '/deliveries', icon: PackageCheck, labelKey: 'deliveries', module: 'procurement', action: 'receive' },
   { path: '/reservations', icon: Warehouse, labelKey: 'reservations', module: 'warehouses' },
   { path: '/procurement/comparison', icon: ClipboardList, labelKey: 'procurementComparison', module: 'procurement', action: 'see_supplier_value' },
   { path: '/clients', icon: Users, labelKey: 'clients', module: 'clients' },

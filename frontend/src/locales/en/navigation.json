@@ -18,6 +18,7 @@
     "settings": "Settings",
     "adminWorkspaces": "Administration",
     "cashFlow": "Cash flow",
+    "deliveries": "Deliveries",
     "reservations": "Stock reservations",
     "notificationPreferences": "Notification preferences"
   },
