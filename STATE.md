@@ -1,3 +1,55 @@
+# 2026-12-28 - Daily-work UI: My Work, menu, phone layout, screen health (Claude Code) - IN PROGRESS, NOT PUSHED, NOT DEPLOYED
+
+Branch `feature/daily-work-ui` (local only), from `main` after pull request 61. The owner asked to finish items 1-4 and only note the rest.
+
+## Done
+- [x] 1. Grouped menu, My Work as start page, search, project switcher, bell, links to the exact record, simpler project pages, phone layout, stock documents page (`/inventory/documents`), incident alert.
+- [x] 2. Approved access, server side: `actions:respond` (0098), photo upload for site_manager and construction_manager (0099), names-only staff list `GET /api/projects/assignable-people`.
+- [x] 3a. Company pages, administration and dashboard; every frontend call has a backend route (`npm run lint:connections`, also a CI step).
+
+## In progress (helper worktrees in `.claude/worktrees`)
+- [ ] 2/3b. `ui/project`: project pages, their photo buttons, staff list on the project edit page.
+- [ ] 4. `ui/forms`: live check of every form and dialog. It checks and records only; no new fixes.
+
+## Next - noted by the owner for later, do NOT start without being asked
+- [ ] 5. Fix what the form check finds (the list is added here when the check ends).
+- [ ] 6. Go through the screens as different roles, EN and AR, desktop and phone size, against a real database. Do this before any deployment: so far the new design was tested piece by piece.
+- [ ] 7. Update `docs/ROLES_AND_APPROVALS.md`, `docs/LAUNCH_CHECKLIST.md` (migrations 0098, 0099), `docs/CLOSEOUT_LOG.md`, `docs/CLOSEOUT_PROGRESS.md`; remove the helper worktrees (delete the `node_modules` junctions first), drop the `qdb_*` databases, stop the private test database; full final report.
+- [ ] 8. Project list for the accountants (APPROVED 2026-12-28, build later): project code and name only for `accountant_ar` (creating invoices) and `accountant_ap` (creating expenses). No budget, contract value or project pages. Today `accountant_ar` cannot create an invoice from the Invoices page, and `accountant_ap` saves expenses without a project. Places: `frontend/src/pages/Invoices.js` (`mayChoose`, `InvoiceModal`; it also fills the client from the chosen project), `frontend/src/pages/Expenses.js` (`mayChooseProject`), `frontend/src/pages/company/roleButtons.test.js`.
+
+## Backend features without a screen (owner: note them, do NOT build)
+| Screen | What it is for | Roles that hold create/edit/approve today |
+|---|---|---|
+| Leave requests | Ask for, approve and see staff leave | hr_manager |
+| Warehouses and transfers | Add or edit a warehouse, move stock between warehouses, see its movements | storekeeper |
+| Stock lots and unit conversions | Batches with expiry; bag/ton style conversions | storekeeper |
+| Project locations | Add or edit buildings, floors and zones | project_manager, construction_manager, planning_engineer, technical_office_engineer |
+| Quantity measurements | Record measured work and review it | record: site_engineer, site_manager, quantity_surveyor, construction_manager, project_manager; review: quantity_surveyor, construction_manager, project_manager, coo, owner_ceo |
+| Subcontractor payment certificates | Raise and approve what a subcontractor is owed | raise: project_manager, contracts_manager, commercial_manager; approve: project_manager, commercial_manager, coo, owner_ceo |
+| Guarantees, insurances, contract parties | Track bonds and policies and their expiry | contracts_manager, commercial_manager, quantity_surveyor, project_manager, coo, owner_ceo |
+| Payment application reject/withdraw | Send back or take back a claim | commercial roles above (check the action per route) |
+| Credit note void, payment batch cancel | Undo a finance document before it is final | finance_manager, coo, owner_ceo |
+| WBS and work packages | Break the project into parts for planning and cost | not checked |
+| Schedule links, calendars, import | Order activities, set working days, load a programme | planning_engineer, project_manager |
+| Project role assignment | Give a user a role on one project | project_manager, projects_director, coo, owner_ceo |
+| Task comments and delegation | Discuss a task, hand it to someone else | roles with `actions:create` |
+| Document submit and supersede | Send a document for approval, replace an old one | document_controller, project_manager, technical_office_engineer (check the action per route) |
+| Company profile, departments, bank accounts | Company details used on documents and payments | not checked |
+| Sign out everywhere | End all of one's own sessions | every user |
+
+## Decisions needed from the owner
+- May owner_ceo and coo decide agent requests? They can open them only (`backend/src/routes/agents.js:152`).
+
+## Known smaller gaps
+- Search on Expenses, Legal and Payroll covers loaded rows only; the API has no search there.
+- API errors without an `error_code` appear in English in the Arabic UI; HR tables have no phone card layout.
+- `insufficient_stock` from `routes/warehouses.js`, `routes/workorders.js` and `services/procurementService.js` carries no quantities.
+- The demo script's change for the first-password rule was not run against a demo database.
+
+## Last session
+2026-12-28, Claude Code. Waiting for `ui/project` and `ui/forms`; then merge them, run the related tests and stop.
+
+
 # 2026-12-28 - Hardening: roles, approvals, notifications, tabs, finance, stock, launch (Claude Code) - CODE COMPLETE, NOT DEPLOYED
 
 Branch `closeout/batch-a-to-6`, merged with the 9 commits made on the server (69dccde, live today). Local backups: `backup/pre-hardening-2026-12-28`, `backup/pre-server-merge-2026-12-28`.
@@ -23,7 +75,7 @@ Owner approved phases 0-8 on 2026-12-28. Role table and approval chains: `docs/R
 2. The new role of each current user.
 3. Finance owner: stock costing and labour posting.
 4. Supplier invoices for services have no goods receipt, so finance must write a reason at the last step. Exempt them?
-5. `accountant_ap` cannot list projects, so an expense entered by that role has no project to choose. Give a names-only list?
+5. (Decided 2026-12-28: yes, for `accountant_ar` too; build later, see item 8 above.) `accountant_ap` cannot list projects, so an expense entered by that role has no project to choose.
 6. May a storekeeper post a goods receipt without the separate inspection (`mir_accepted: true`)?
 7. Off-server backup location; `TRUST_PROXY=2` on the VPS; remove the test accounts seeded there.
 
