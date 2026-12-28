@@ -66,6 +66,7 @@
     "selectRfqLine": "Select a line from the selected RFQ.", "selectPurchaseOrder": "Select a purchase order.", "supplierToCollect": "Rejected - supplier to collect", "supplierCollected": "Collected by supplier", "supplierCollectionNote": "Collection note (optional)", "selectGrn": "Select a goods receipt with a received line.",
     "threeWayMatch": "Invoice lines are checked against the purchase order and accepted goods receipts. Approval records the supplier liability.",
     "apReviewHelp": "Use the supplier invoice ID returned when an invoice is recorded. Approval follows the configured ledger mapping.",
+    "paymentNotAllocated": "Payment #{id} was recorded but not applied to the invoice: {reason} Do not record it again.",
     "cancelConfirm": "Cancel {reference}? A reason is required and the record will remain in the audit trail.",
     "loadingWorkspace": "Loading project procurement..."
   },

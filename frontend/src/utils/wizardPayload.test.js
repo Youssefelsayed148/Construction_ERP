@@ -22,4 +22,9 @@ describe('buildWizardPayload', () => {
     expect(p.template_key).toBeNull();
     expect(p.sla_hours).toBe(48);
   });
+
+  test('blank dates and periods go out as null, which the route accepts', () => {
+    const p = buildWizardPayload({ ...base, start_date: '', expected_completion: '', dlp_period_months: '', warranty_period_months: '12', retention_percentage: '' });
+    expect(p).toMatchObject({ start_date: null, expected_completion: null, dlp_period_months: null, warranty_period_months: 12, retention_percentage: null });
+  });
 });

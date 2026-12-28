@@ -149,7 +149,7 @@ function ProjectWizard() {
   };
 
   const stepValid = (i) => {
-    if (i === 0) return form.name_ar.trim().length > 0 || form.name_en.trim().length > 0;
+    if (i === 0) return form.name_ar.trim().length > 0; // the route requires the Arabic name
     return true; // steps 2-11 are all optional/preview steps
   };
 

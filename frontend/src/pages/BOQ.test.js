@@ -62,3 +62,56 @@ describe('BOQ load-error visibility', () => {
     expect(container.textContent).toContain('Master item catalog failed to load');
   });
 });
+
+describe('BOQ form payloads', () => {
+  let container; let root; let previousFetch;
+  const section = { id: 1, code: 'SEC-001', name_en: 'Civil', name_ar: 'مدني', parent_id: null, sort_order: 0 };
+  const item = { id: 5, section_id: 1, code: 'BOQ-0001', description_en: 'Concrete', description_ar: 'خرسانة', unit: 'm3', quantity: '10.000', unit_rate: '0.00', item_master_id: null, type: 'material' };
+
+  beforeEach(async () => {
+    previousFetch = global.fetch;
+    window.localStorage.setItem('token', 'test-token');
+    global.fetch = jest.fn(async (url) => ({
+      ok: true, status: 200, headers: new Headers(),
+      json: async () => ({ success: true, data: String(url).includes('/boq/sections/') ? [section] : String(url).includes('/boq/items/') ? [item] : [] }),
+    }));
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/boq']}><Routes><Route path="/projects/:id/boq" element={<BOQ />} /></Routes></MemoryRouter>); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  });
+  afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; window.localStorage.clear(); });
+
+  const click = async (node) => act(async () => { node.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const button = (text) => [...container.querySelectorAll('button')].find((b) => b.textContent.includes(text));
+  const type = async (node, value) => act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'value').set.call(node, value);
+    node.dispatchEvent(new Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  });
+  const sent = (method) => JSON.parse(global.fetch.mock.calls.find(([, o]) => o?.method === method)[1].body);
+
+  test('item edit sends neither section_id nor project_id and keeps a zero rate', async () => {
+    await click([...container.querySelectorAll('span')].find((n) => n.textContent === 'SEC-001').previousElementSibling);
+    const row = [...container.querySelectorAll('tr')].find((tr) => tr.textContent.includes('BOQ-0001'));
+    await click(row.querySelector('button'));
+    expect(container.querySelector('.modal select').disabled).toBe(true);
+    await click(container.querySelector('.modal-footer .btn-primary'));
+    expect(sent('PUT')).toEqual({ description_en: 'Concrete', description_ar: 'خرسانة', unit: 'm3', quantity: 10, unit_rate: 0, item_master_id: null, type: 'material' });
+  });
+
+  test('new item with blank numbers leaves them to the server default', async () => {
+    await click(container.querySelector('.page-header .btn-primary'));
+    await type(container.querySelector('.modal select'), '1');
+    const inputs = container.querySelectorAll('.modal input');
+    await type(inputs[0], 'Steel'); await type(inputs[1], 'حديد');
+    await click(container.querySelector('.modal-footer .btn-primary'));
+    expect(sent('POST')).toEqual({ project_id: 7, section_id: 1, description_en: 'Steel', description_ar: 'حديد', unit: 'm3', item_master_id: null, type: 'material' });
+  });
+
+  test('new section with a blank sort order omits it', async () => {
+    await click(container.querySelector('.btn-outline'));
+    const inputs = container.querySelectorAll('.modal input');
+    await type(inputs[0], 'MEP'); await type(inputs[1], 'كهروميكانيك');
+    await click(container.querySelector('.modal-footer .btn-primary'));
+    expect(sent('POST')).toEqual({ project_id: 7, name_en: 'MEP', name_ar: 'كهروميكانيك', parent_id: null });
+  });
+});

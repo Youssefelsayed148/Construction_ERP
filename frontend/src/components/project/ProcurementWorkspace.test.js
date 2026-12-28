@@ -44,4 +44,45 @@ describe('ProcurementWorkspace', () => {
     expect(container.textContent).toContain('EXCEPTION-1');
     expect(global.fetch.mock.calls.some(([url]) => String(url).includes('/procurement/invoices?project_id=42'))).toBe(true);
   });
+
+  const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const openPaymentForm = async () => {
+    await act(async () => { root.render(<ProcurementWorkspace projectId="42" />); });
+    await flush();
+    await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent.includes('procurement.workspace.sections.invoices')).click(); });
+    return container.querySelector('#payment-amount').closest('form');
+  };
+  const writes = () => global.fetch.mock.calls.filter(([, request]) => request?.method === 'POST').map(([url]) => String(url).split('/api')[1]);
+  const submit = (form) => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+  test('a repeated submit while the payment is pending records it once', async () => {
+    const form = await openPaymentForm();
+    const load = global.fetch.getMockImplementation();
+    let release;
+    global.fetch.mockImplementation((url, options) => (options?.method === 'POST'
+      ? new Promise((resolve) => { release = () => resolve({ ok: true, json: async () => ({ success: true, data: { id: 8 } }) }); })
+      : load(url, options)));
+    await act(async () => { submit(form); submit(form); });
+    expect(writes()).toEqual(['/payments']);
+    await act(async () => { release(); });
+    await flush();
+    expect(writes()).toEqual(['/payments']);
+  });
+
+  test('a failed allocation clears the form and says the payment already exists', async () => {
+    const form = await openPaymentForm();
+    form.querySelector('#payment-invoice').value = '1';
+    const load = global.fetch.getMockImplementation();
+    global.fetch.mockImplementation((url, options) => {
+      if (options?.method !== 'POST') return load(url, options);
+      const failed = String(url).includes('/allocate');
+      return Promise.resolve({ ok: !failed, status: failed ? 400 : 201, json: async () => (failed ? { success: false, error_code: 'amount_exceeds_limit' } : { success: true, data: { id: 8 } }) });
+    });
+    form.querySelector('#payment-amount').value = '10';
+    await act(async () => { submit(form); });
+    await flush();
+    expect(container.textContent).toContain('procurement.messages.paymentNotAllocated');
+    expect(container.querySelector('#payment-amount').value).toBe('');
+  });
 });
+

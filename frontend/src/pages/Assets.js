@@ -253,11 +253,14 @@ function AssetModal({ asset, locale, t, projects, onClose, onSave }) {
     try {
       const url = isEdit ? `${API_URL}/assets/${asset.id}` : `${API_URL}/assets`;
       const method = isEdit ? 'PUT' : 'POST';
+      // Both routes refuse null amounts and an empty date: a blank amount is left out.
+      const amount = (value) => (value === '' ? undefined : Number(value));
       const payload = {
         ...form,
-        purchase_cost: form.purchase_cost ? Number(form.purchase_cost) : null,
-        hourly_rate: form.hourly_rate ? Number(form.hourly_rate) : null,
-        daily_rate: form.daily_rate ? Number(form.daily_rate) : null,
+        purchase_date: form.purchase_date || null,
+        purchase_cost: amount(form.purchase_cost),
+        hourly_rate: amount(form.hourly_rate),
+        daily_rate: amount(form.daily_rate),
         current_project_id: form.current_project_id ? Number(form.current_project_id) : null,
       };
       const res = await fetchApi(url, { method, body: JSON.stringify(payload) });

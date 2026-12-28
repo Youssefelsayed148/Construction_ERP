@@ -213,7 +213,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
           <label>{t('common.name')}<input required value={budget.name} onChange={(event) => setBudget({ ...budget, name: event.target.value })} /></label>
           <label>{t('finance.workbench.costCodeId')}<input type="number" min="1" value={budget.cost_code_id} onChange={(event) => setBudget({ ...budget, cost_code_id: event.target.value })} /></label>
           <label>{t('finance.workbench.amount')}<input required type="number" min="0" step="0.01" value={budget.amount} onChange={(event) => setBudget({ ...budget, amount: event.target.value })} /></label>
-          <button className="btn btn-primary">{t('finance.workbench.create')}</button>
+          <button className="btn btn-primary" disabled={busy === 'budget:create'}>{t('finance.workbench.create')}</button>
         </form>
         <form className="card form-grid" onSubmit={createForecast}><h3>{t('finance.workbench.newForecast')}</h3>
           <label>{t('common.name')}<input required value={forecastName} onChange={(event) => setForecastName(event.target.value)} /></label>
@@ -223,7 +223,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
             {forecastLines.length > 1 && <button type="button" className="btn" onClick={() => setForecastLines((rows) => rows.filter((_, i) => i !== index))}>{t('finance.workbench.removeLine')}</button>}
           </div>)}
           <button type="button" className="btn" onClick={() => setForecastLines((rows) => [...rows, { cost_code_id: '', forecast_amount: '' }])}>{t('finance.workbench.addLine')}</button>
-          <button className="btn btn-primary">{t('finance.workbench.create')}</button>
+          <button className="btn btn-primary" disabled={busy === 'forecast:create'}>{t('finance.workbench.create')}</button>
         </form>
         <VersionTable title={t('finance.workbench.budgets')} rows={data.budgets} valueKey="total" t={t}
           action={(row) => row.status === 'draft'
@@ -250,10 +250,10 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
           </select></label>
           <label>{t('finance.workbench.amount')}<input required type="number" min="0.01" step="0.01" value={creditNote.amount} onChange={(event) => setCreditNote({ ...creditNote, amount: event.target.value })} /></label>
           <label>{t('finance.workbench.reason')}<input required minLength="3" value={creditNote.reason} onChange={(event) => setCreditNote({ ...creditNote, reason: event.target.value })} /></label>
-          <button className="btn btn-primary">{t('finance.workbench.create')}</button>
+          <button className="btn btn-primary" disabled={busy === 'credit:create'}>{t('finance.workbench.create')}</button>
         </form>
         <div className="table-container"><h3>{t('finance.workbench.creditNotes')}</h3><table className="table"><thead><tr><th>{t('finance.workbench.number')}</th><th>{t('finance.workbench.amount')}</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-          {data.creditNotes.map((row) => <tr key={row.id}><td>{row.credit_note_number}</td><td>{formatCurrency(row.amount)}</td><td>{translateStatus(t, row.status)}</td><td>{row.status === 'draft' && <button className="btn btn-sm btn-primary" onClick={() => run(`credit:${row.id}`, `/finance-ledger/credit-notes/${row.id}/issue`, 'POST', {}, 'issued')}>{t('finance.workbench.issue')}</button>}</td></tr>)}
+          {data.creditNotes.map((row) => <tr key={row.id}><td>{row.credit_note_number}</td><td>{formatCurrency(row.amount)}</td><td>{translateStatus(t, row.status)}</td><td>{row.status === 'draft' && <button className="btn btn-sm btn-primary" disabled={busy === `credit:${row.id}`} onClick={() => run(`credit:${row.id}`, `/finance-ledger/credit-notes/${row.id}/issue`, 'POST', {}, 'issued')}>{t('finance.workbench.issue')}</button>}</td></tr>)}
         </tbody></table>{!data.creditNotes.length && <p className="empty-state">{t('finance.workbench.empty')}</p>}{errors.creditNotes && <p role="alert">{t('finance.workbench.projectDataUnavailable')}</p>}</div>
       </div>}
 
@@ -264,13 +264,13 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
           <label>{t('finance.workbench.amount')}<input required type="number" min="0.01" step="0.01" value={batch.amount} onChange={(event) => setBatch({ ...batch, amount: event.target.value })} /></label>
           <label>{t('finance.workbench.currency')}<input required maxLength="3" value={batch.currency} onChange={(event) => setBatch({ ...batch, currency: event.target.value })} /></label>
           <label>{t('finance.workbench.paymentDate')}<input type="date" value={batch.payment_date} onChange={(event) => setBatch({ ...batch, payment_date: event.target.value })} /></label>
-          <button className="btn btn-primary">{t('finance.workbench.create')}</button>
+          <button className="btn btn-primary" disabled={busy === 'batch:create'}>{t('finance.workbench.create')}</button>
         </form>
         <div className="table-container"><h3>{t('finance.workbench.batches')}</h3><table className="table"><thead><tr><th>{t('finance.workbench.number')}</th><th>{t('finance.workbench.amount')}</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
           {data.batches.map((row) => <tr key={row.id}><td>{row.batch_number}</td><td>{formatCurrency(row.total_amount)}</td><td>{translateStatus(t, row.status)}</td><td>
-            {row.status === 'draft' && <button className="btn btn-sm" onClick={() => run(`batch:${row.id}`, `/finance-ledger/payment-batches/${row.id}/submit`, 'POST', {}, 'submitted')}>{t('finance.workbench.submit')}</button>}
-            {row.status === 'submitted' && <button className="btn btn-sm btn-primary" onClick={() => run(`batch:${row.id}`, `/finance-ledger/payment-batches/${row.id}/approve`, 'POST', {}, 'approved')}>{t('finance.workbench.approve')}</button>}
-            {row.status === 'approved' && <button className="btn btn-sm btn-primary" onClick={() => run(`batch:${row.id}`, `/finance-ledger/payment-batches/${row.id}/release`, 'POST', {}, 'released')}>{t('finance.workbench.release')}</button>}
+            {row.status === 'draft' && <button className="btn btn-sm" disabled={busy === `batch:${row.id}`} onClick={() => run(`batch:${row.id}`, `/finance-ledger/payment-batches/${row.id}/submit`, 'POST', {}, 'submitted')}>{t('finance.workbench.submit')}</button>}
+            {row.status === 'submitted' && <button className="btn btn-sm btn-primary" disabled={busy === `batch:${row.id}`} onClick={() => run(`batch:${row.id}`, `/finance-ledger/payment-batches/${row.id}/approve`, 'POST', {}, 'approved')}>{t('finance.workbench.approve')}</button>}
+            {row.status === 'approved' && <button className="btn btn-sm btn-primary" disabled={busy === `batch:${row.id}`} onClick={() => run(`batch:${row.id}`, `/finance-ledger/payment-batches/${row.id}/release`, 'POST', {}, 'released')}>{t('finance.workbench.release')}</button>}
           </td></tr>)}
         </tbody></table>{!data.batches.length && <p className="empty-state">{t('finance.workbench.empty')}</p>}{errors.batches && <p role="alert">{t('finance.workbench.batchScope')}</p>}</div>
       </div>}

@@ -461,7 +461,7 @@ function SectionModal({ section, sections, projectId, locale, t, onClose, onSave
         name_en: form.name_en,
         name_ar: form.name_ar,
         parent_id: form.parent_id ? Number(form.parent_id) : null,
-        sort_order: form.sort_order !== '' ? Number(form.sort_order) : null,
+        ...(form.sort_order !== '' ? { sort_order: Number(form.sort_order) } : {}),
       };
       if (!isEdit) body.project_id = Number(projectId);
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
@@ -565,16 +565,22 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, m
       const url = isEdit ? `${API_URL}/boq/items/${item.id}` : `${API_URL}/boq/items`;
       const method = isEdit ? 'PUT' : 'POST';
       const body = {
-        section_id: Number(form.section_id),
         description_en: form.description_en,
         description_ar: form.description_ar,
         unit: form.unit,
-        quantity: form.quantity ? Number(form.quantity) : null,
-        unit_rate: form.unit_rate ? Number(form.unit_rate) : null,
+        quantity: form.quantity !== '' ? Number(form.quantity) : null,
+        unit_rate: form.unit_rate !== '' ? Number(form.unit_rate) : null,
         item_master_id: form.item_master_id ? Number(form.item_master_id) : null,
         type: form.type,
       };
-      if (!isEdit) body.project_id = Number(projectId);
+      // Section and project are fixed once the item exists; the update route refuses both.
+      if (!isEdit) {
+        body.project_id = Number(projectId);
+        body.section_id = Number(form.section_id);
+        // A blank number takes the server default on create.
+        if (body.quantity === null) delete body.quantity;
+        if (body.unit_rate === null) delete body.unit_rate;
+      }
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
@@ -599,7 +605,7 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, m
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
                   <label className="form-label">{t('boq.system.section')} *</label>
-                  <select className="form-select" value={form.section_id} onChange={e => handleChange('section_id', e.target.value)} required>
+                  <select className="form-select" value={form.section_id} onChange={e => handleChange('section_id', e.target.value)} required disabled={isEdit}>
                     <option value="">{t('boq.system.selectSection')}</option>
                     {sections.map(s => (
                       <option key={s.id} value={s.id}>{s.code} - {localizedName(s, locale)}</option>

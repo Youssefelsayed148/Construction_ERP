@@ -38,7 +38,7 @@ export default function AgentActivity() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCounts, setTotalCounts] = useState({ calls: null, requests: null });
   const [error, setError] = useState(null);
-  const [decisionComment, setDecisionComment] = useState({});
+  const [decisionComment, setDecisionComment] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
