@@ -41,12 +41,13 @@ router.post('/register', authenticate, authorize('owner', 'admin'), async (req, 
 
     const hashedPassword = await passwords.hashPassword(value.password);
 
+    // The administrator knows this password, so the user replaces it at the first sign-in, as after a reset.
     // The user and their company-wide role assignment are created together: a user without a
     // user_project_roles row has no access at all (Phase 1.2).
     const result = await transaction(async (client) => {
       const created = await client.query(
-        `INSERT INTO users (name, email, password, role, department, module_permissions, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, true) RETURNING id, name, email, role, department, module_permissions, is_active, created_at`,
+        `INSERT INTO users (name, email, password, role, department, module_permissions, is_active, must_change_password)
+         VALUES ($1, $2, $3, $4, $5, $6, true, true) RETURNING id, name, email, role, department, module_permissions, is_active, must_change_password, created_at`,
         [value.name, value.email, hashedPassword, value.role, value.department || null, value.module_permissions || []]
       );
       // Project-bound external roles get no company-wide row; they are assigned per project.

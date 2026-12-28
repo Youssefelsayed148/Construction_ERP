@@ -177,7 +177,9 @@ router.get('/overview', authenticate, authorize(), hideProjectMoney, async (req,
       // project like the main contract.
       q('projects_progress', "SELECT completion_percentage, contract_value, budget FROM projects WHERE status = 'active'"),
 
-      q('projects_at_risk', `SELECT COUNT(*)::int AS at_risk
+      // The ones the count is about, within the projects this user may see. The figures behind an overrun stay hidden.
+      q('projects_at_risk', `SELECT p.id, p.id AS project_id, p.code, p.name, p.name_en, p.name_ar, p.completion_percentage, p.expected_completion,
+             COUNT(*) OVER ()::int AS at_risk
            FROM projects p LEFT JOIN v_project_cost_totals vct ON vct.project_id = p.id
            WHERE p.status = 'active'
              AND (
@@ -185,7 +187,9 @@ router.get('/overview', authenticate, authorize(), hideProjectMoney, async (req,
                  AND p.expected_completion IS NOT NULL
                  AND p.expected_completion < CURRENT_DATE + INTERVAL '30 days')
                OR (COALESCE(vct.total_cost, 0) > p.budget AND p.budget > 0)
-             )`),
+             )
+             AND ($1::int[] IS NULL OR p.id = ANY($1::int[]))
+           ORDER BY p.expected_completion NULLS LAST, p.id LIMIT 20`, [req.accessScope && !req.accessScope.companyWide ? req.accessScope.projectIds.map(Number) : null]),
 
       q('portfolio', `SELECT
              COALESCE((SELECT SUM(budget) FROM projects), 0) AS budget_total,
@@ -255,13 +259,16 @@ router.get('/overview', authenticate, authorize(), hideProjectMoney, async (req,
       ? Math.max(0, Math.floor((Date.now() - new Date(ap.oldest_pending_at).getTime()) / 86400000))
       : 0;
 
+    const atRisk = projRisk.rows[0]?.at_risk || 0;
+
     res.json({
       success: true,
       data: {
+        projects_at_risk: projRisk.rows.map(({ at_risk, ...project }) => project),
         health: {
           projects_active: p.active,
           projects_total: p.total,
-          projects_at_risk: projRisk.rows[0].at_risk,
+          projects_at_risk: atRisk,
           portfolio_budget: budgetTotal,
           portfolio_actual: actualTotal,
           portfolio_variance: budgetTotal - actualTotal,
@@ -273,7 +280,7 @@ router.get('/overview', authenticate, authorize(), hideProjectMoney, async (req,
         modules: {
           projects: {
             active: p.active, planning: p.planning, completed: p.completed,
-            at_risk: projRisk.rows[0].at_risk, avg_completion: p.avg_completion,
+            at_risk: atRisk, avg_completion: p.avg_completion,
           },
           finance: {
             revenue_collected: collected, total_invoiced: invoiced, total_expenses: expenses,

@@ -91,7 +91,9 @@ describePg('stock controls (real PostgreSQL, real app)', () => {
       const doc = await call('POST', '/api/inventory/adjustments', 'keeper', { warehouse_id: whA, reason: 'found', lines: [{ material_id: n, quantity: 3 }] });
       expect((await call('POST', `/api/inventory/adjustments/${doc.body.data.id}/post`, 'manager')).status).toBe(200);
       expect((await move('keeper', whA, { material_id: n, movement_type: 'issue', quantity: 2 })).status).toBe(201);
-      expect(result(await call('POST', `/api/inventory/adjustments/${doc.body.data.id}/void`, 'manager', { reason: 'recount' }))).toEqual([409, 'insufficient_stock']);
+      const refused = await call('POST', `/api/inventory/adjustments/${doc.body.data.id}/void`, 'manager', { reason: 'recount' });
+      expect(result(refused)).toEqual([409, 'insufficient_stock']);
+      expect(refused.body.error_params).toEqual({ usable: 1, requested: 3, material_id: n }); // the screen names the item and what is left
       expect((await balances(whA, n)).physical).toBe(1);
     });
 
