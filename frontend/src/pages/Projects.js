@@ -49,6 +49,7 @@ function Projects() {
   const projectsLength = useRef(0);
   projectsLength.current = projects.length;
   const [portfolio, setPortfolio] = useState(null);
+  const [portfolioError, setPortfolioError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -78,10 +79,11 @@ function Projects() {
   }, [statusFilter, typeFilter, searchQuery]);
 
   const loadPortfolio = useCallback(async () => {
+    setPortfolioError(null);
     try {
       const res = await fetchApi(`${API_URL}/projects/portfolio`);
       if (res.success) setPortfolio(res.data || res);
-    } catch (e) { console.error(e); }
+    } catch (e) { setPortfolioError(e); }
   }, []);
 
   useEffect(() => { loadProjects(); }, [loadProjects]);
@@ -133,6 +135,7 @@ function Projects() {
       <div className="level-line" />
 
       {/* Portfolio summary */}
+      {portfolioError && !loadError && <ErrorState message={errorMessage(portfolioError, t)} onRetry={loadPortfolio} />}
       {portfolio && (
         <div className="stats-grid">
           <div className="stat-card">

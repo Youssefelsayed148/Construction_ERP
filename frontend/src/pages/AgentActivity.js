@@ -1,6 +1,12 @@
 import { formatDateTime } from '../utils/formatters';
 import { translateEnum } from '../i18n/enums';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { apiBody } from '../services/apiClient';
+import { authService } from '../services/api';
+import { errorMessage } from '../utils/errorMessage';
+import { isTopRole, roleMatches } from '../utils/roles';
+import { grantsKnown } from '../utils/access';
+import { ErrorState } from '../components/common/States';
+import { mayAct } from './company/shared';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, ShieldCheck, ClipboardList, CheckCircle2, History, XCircle } from 'lucide-react';
 import { useLocale } from '../hooks/useLocale';
@@ -15,14 +21,14 @@ function headers() {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 }
 
-async function fetchApi(url, options = {}) {
-  const res = await apiFetch(url, { ...options, headers: headers() });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `Request failed (${res.status})`);
-  }
-  return apiResponseJson(res);
-}
+const fetchApi = (url, options = {}) => apiBody(url, { ...options, headers: headers() });
+
+// Who may decide (routes/agents.js and mcpService.decideRequest): the agent create grant and one of these roles, a company
+// authority or the approver the request names, and never the person who asked.
+const DECIDERS = ['owner', 'admin', 'finance_manager'];
+const canDecide = (user, request) => mayAct(user, 'agent', 'create', DECIDERS)
+  && (!grantsKnown(user) || isTopRole(user.role) || roleMatches(user.role, [request.required_approver_role]))
+  && !(user?.id != null && Number(user.id) === Number(request.requesting_user_id));
 
 // Phase 27 — admin "Agent Activity": every MCP tool call with its
 // authorization decision and response summary, plus the pending gated
@@ -33,6 +39,7 @@ const TAB_KEYS = ['requests', 'calls'];
 
 export default function AgentActivity() {
   const { t } = useLocale();
+  const user = authService.getCurrentUser();
   const [tab, setTab] = useUrlTab(TAB_KEYS, 'requests');
   const [calls, setCalls] = useState([]);
   const callsLength = useRef(0); callsLength.current = calls.length;
@@ -42,7 +49,9 @@ export default function AgentActivity() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCounts, setTotalCounts] = useState({ calls: null, requests: null });
   const [error, setError] = useState(null);
-  const [decisionComment, setDecisionComment] = useState('');
+  const [actionError, setActionError] = useState(null);
+  const [deciding, setDeciding] = useState(null);
+  const [comments, setComments] = useState({}); // one per request
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -56,7 +65,7 @@ export default function AgentActivity() {
       setRequests(requestsRes.data || []);
       setTotalCounts({ calls: callsRes.totalCount ?? null, requests: requestsRes.totalCount ?? null });
     } catch (e) {
-      setError(e.message);
+      setError(e);
     } finally {
       setLoading(false);
     }
@@ -64,6 +73,7 @@ export default function AgentActivity() {
 
   const loadMore = async (kind) => {
     setLoadingMore(true);
+    setActionError(null);
     try {
       const currentCount = kind === 'calls' ? callsLength.current : requestsLength.current;
       const path = kind === 'calls' ? '/agent/activity' : '/agent/requests';
@@ -75,22 +85,26 @@ export default function AgentActivity() {
         setRequests(current => [...current, ...(page.data || [])]);
         setTotalCounts(current => ({ ...current, requests: page.totalCount ?? null }));
       }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setActionError(e); }
     finally { setLoadingMore(false); }
   };
 
   useEffect(() => { load(); }, [load]);
 
   const decide = async (id, decision) => {
+    setDeciding(id);
+    setActionError(null);
     try {
       await fetchApi(`${API_URL}/agent/requests/${id}/decision`, {
         method: 'POST',
-        body: JSON.stringify({ decision, comment: decisionComment }),
+        body: JSON.stringify({ decision, comment: comments[id] || '' }),
       });
-      setDecisionComment('');
+      setComments((current) => ({ ...current, [id]: '' }));
       load();
     } catch (e) {
-      alert(e.message);
+      setActionError(e);
+    } finally {
+      setDeciding(null);
     }
   };
 
@@ -110,10 +124,11 @@ export default function AgentActivity() {
         { key: 'calls', icon: History, label: t('agents.system.toolCallLog') },
       ]} />
 
-      {error && <div className="alert alert-danger" style={{ marginBottom: 12 }}>{error}</div>}
+      {actionError && <div className="alert alert-danger" role="alert" style={{ marginBottom: 12 }}>{errorMessage(actionError, t)}</div>}
+      {error && <ErrorState message={errorMessage(error, t)} onRetry={load} />}
       {loading && <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>}
 
-      {!loading && tab === 'requests' && (
+      {!loading && !error && tab === 'requests' && (
         <>
         <div className="table-container">
           <table className="table">
@@ -143,19 +158,21 @@ export default function AgentActivity() {
                   <td>{translateEnum(t, 'role', r.required_approver_role)}</td>
                   <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.reason || '-'}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {!r.decision && (
+                    {!r.decision && canDecide(user, r) && (
                       <>
-                        <button className="btn btn-primary" style={{ padding: '4px 10px', marginRight: 4 }} onClick={() => decide(r.id, 'approve')}>
+                        <button className="btn btn-primary" style={{ padding: '4px 10px', marginInlineEnd: 4 }} disabled={deciding === r.id} onClick={() => decide(r.id, 'approve')}>
                           <CheckCircle2 size={14} /> {r.execution_status === 'draft' ? (t('agents.system.apply')) : (t('agents.system.approveExecute'))}
                         </button>
-                        <button className="btn" style={{ padding: '4px 10px' }} onClick={() => decide(r.id, 'reject')}>
+                        <button className="btn" style={{ padding: '4px 10px' }} disabled={deciding === r.id} onClick={() => decide(r.id, 'reject')}>
                           <XCircle size={14} /> {t('agents.system.reject')}
                         </button>
                         <input
-                          value={decisionComment}
-                          onChange={(e) => setDecisionComment(e.target.value)}
+                          className="form-input"
+                          value={comments[r.id] || ''}
+                          onChange={(e) => setComments((current) => ({ ...current, [r.id]: e.target.value }))}
                           placeholder={t('agents.system.commentOptional')}
-                          style={{ marginLeft: 6, padding: '3px 8px', fontSize: 12, width: 160 }}
+                          aria-label={t('agents.system.commentOptional')}
+                          style={{ marginInlineStart: 6, padding: '3px 8px', fontSize: 12, width: 160 }}
                         />
                       </>
                     )}
@@ -172,7 +189,7 @@ export default function AgentActivity() {
         </>
       )}
 
-      {!loading && tab === 'calls' && (
+      {!loading && !error && tab === 'calls' && (
         <>
         <div className="table-container">
           <table className="table">

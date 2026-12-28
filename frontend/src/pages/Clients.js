@@ -38,6 +38,7 @@ function Clients() {
   clientsLength.current = clients.length;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,10 +74,11 @@ function Clients() {
     const id = deleteTarget?.id;
     setDeleteTarget(null);
     if (!id) return;
+    setActionError(null);
     try {
       await fetchApi(`${API_URL}/clients/${id}`, { method: 'DELETE' });
       loadClients();
-    } catch (e) { alert(e.message); }
+    } catch (e) { setActionError(e); }
   };
 
   const clientName = (c) => localizedName(c, locale);
@@ -101,8 +103,8 @@ function Clients() {
 
       <div className="level-line" />
 
-      {/* Balance summary cards */}
-      <div className="stats-grid">
+      {/* Balance summary cards; not loaded: no cards rather than zeros. */}
+      {!loadError && <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-value">{clients.length}</div>
           <div className="stat-label">{t('clients.system.totalClients')}</div>
@@ -123,7 +125,7 @@ function Clients() {
           </div>
           <div className="stat-label">{t('clients.system.totalOutstandingBalance')}</div>
         </div>
-      </div>
+      </div>}
 
       {/* Active filter tabs */}
       <div className="filter-chips">
@@ -170,6 +172,7 @@ function Clients() {
         </div>
       </div>
 
+      {actionError && <div className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
       {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadClients()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
@@ -280,8 +283,8 @@ function ClientModal({ readOnly, client, locale, t, onClose, onSave }) {
       const body = { ...form, credit_limit: form.credit_limit === '' ? 0 : form.credit_limit };
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
-      else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+      else { setError(res.error || t('common.states.error')); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 

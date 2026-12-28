@@ -9,8 +9,6 @@
     "type": "Type",
     "hourlyRate": "Hourly Rate",
     "dailyRate": "Daily Rate",
-    "available": "Available",
-    "inUse": "In Use",
     "maintenance": "Maintenance",
     "edit": "Edit: {code}",
     "addNewEquipment": "Add New Equipment",
@@ -29,7 +27,8 @@
     "inYardUnassigned": "In Yard (Unassigned)",
     "operatorRequired": "Operator Required",
     "repair": "In repair",
-    "outOfService": "Out of service"
+    "outOfService": "Out of service",
+    "inService": "In service"
   },
   "inactiveProject": "Inactive project"
 }

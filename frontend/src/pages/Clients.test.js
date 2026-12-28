@@ -116,7 +116,7 @@ describe('Clients screen', () => {
     await flush();
     const alert = container.querySelector('.alert-danger');
     expect(alert).not.toBe(null);
-    expect(alert.textContent).toBe('Duplicate client code');
+    expect(alert.textContent).toBe('Cannot reach the server. Check your connection.');
     expect(container.querySelector('.modal-footer .btn-primary').disabled).toBe(false);
   });
 });

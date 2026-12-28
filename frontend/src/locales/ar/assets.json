@@ -9,8 +9,6 @@
     "type": "النوع",
     "hourlyRate": "سعر الساعة",
     "dailyRate": "سعر اليوم",
-    "available": "متاحة",
-    "inUse": "قيد الاستخدام",
     "maintenance": "صيانة",
     "edit": "تعديل: {code}",
     "addNewEquipment": "إضافة معدة جديدة",
@@ -29,7 +27,8 @@
     "inYardUnassigned": "في المخزن (غير مخصصة)",
     "operatorRequired": "تحتاج مشغل",
     "repair": "تحت الإصلاح",
-    "outOfService": "خارج الخدمة"
+    "outOfService": "خارج الخدمة",
+    "inService": "في الخدمة"
   },
   "inactiveProject": "مشروع غير نشط"
 }
