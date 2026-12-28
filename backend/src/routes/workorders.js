@@ -156,10 +156,10 @@ router.post('/:id/materials', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
       item_id: Joi.number().integer().required(), boq_item_id: Joi.number().integer().optional(),
-      planned_quantity: Joi.number().min(0).default(0), actual_quantity: Joi.number().min(0).default(0),
+      planned_quantity: Joi.number().min(0).empty(null).default(0), actual_quantity: Joi.number().min(0).empty(null).default(0),
       // Cost is derived from the stock ledger (weighted average) when material is issued; a client-supplied
       // unit_cost is ignored.
-      unit_cost: Joi.any().strip(), warehouse_id: Joi.number().integer().optional(),
+      unit_cost: Joi.any().strip(), warehouse_id: Joi.number().integer().empty(null),
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
@@ -249,7 +249,7 @@ router.post('/:id/equipment', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
       equipment_id: Joi.number().integer().required(), hours: Joi.number().min(0).default(0),
-      hourly_cost: Joi.number().min(0).default(0), work_date: Joi.date().iso().required(),
+      hourly_cost: Joi.number().min(0).empty(null).default(0), work_date: Joi.date().iso().required(),
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
