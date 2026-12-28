@@ -161,6 +161,8 @@
     "unit": "Unit",
     "bulkGenerate": "Bulk Generate",
     "all": "All",
+    "reserveUnit": "Reserve unit {code}",
+    "noClients": "No active clients.",
     "noUnits": "No units.",
     "floor": "Floor",
     "sold": "Sold",
