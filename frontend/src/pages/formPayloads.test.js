@@ -1,9 +1,10 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Items from './Items';
 import Assets from './Assets';
 import AgentActivity from './AgentActivity';
+import ProjectDetail from './ProjectDetail';
 
 // Create/edit bodies must match the route schemas, which refuse empty strings and nulls for unset fields.
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ t: (key) => key, locale: 'en' }) }));
@@ -59,5 +60,15 @@ describe('form payloads', () => {
     await render(<AgentActivity />);
     await click([...container.querySelectorAll('button')].find((button) => button.textContent.includes('agents.system.reject')));
     expect(posted()).toEqual({ decision: 'reject', comment: '' });
+  });
+
+  test('editing a project without dates sends them as null', async () => {
+    rows['/projects/7'] = { id: 7, name_en: 'Tower', name_ar: 'برج', status: 'planning', project_type: 'residential', phases: [], team: [], milestones: [] };
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7']}><Routes><Route path="/projects/:id" element={<ProjectDetail />} /></Routes></MemoryRouter>); });
+    await flush();
+    await click([...container.querySelectorAll('button')].find((button) => button.textContent.includes('projects.system.edit')));
+    await save();
+    const body = JSON.parse(global.fetch.mock.calls.find(([, o]) => o?.method === 'PUT')[1].body);
+    expect(body).toMatchObject({ start_date: null, expected_completion: null, client_id: null, project_manager_id: null });
   });
 });

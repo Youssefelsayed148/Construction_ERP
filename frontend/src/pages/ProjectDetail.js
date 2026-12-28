@@ -563,6 +563,8 @@ function EditProjectModal({ project, locale, t, onClose, onSave, clients, manage
         budget: Number(form.budget) || 0,
         client_id: form.client_id ? Number(form.client_id) : null,
         project_manager_id: form.project_manager_id ? Number(form.project_manager_id) : null,
+        start_date: form.start_date || null,
+        expected_completion: form.expected_completion || null,
       };
       const res = await fetchApi(`${API_URL}/projects/${project.id}`, { method: 'PUT', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
