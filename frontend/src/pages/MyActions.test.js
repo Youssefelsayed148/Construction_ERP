@@ -60,6 +60,16 @@ describe('My Work', () => {
     expect(tabs()[0]).toBe('To do3');
   });
 
+  test.each([['respond', true], ['create', true], ['view', false]])('acknowledge and complete with actions:%s: %s', async (action, shown) => {
+    api['/actions/my'] = { buckets: { awaiting_me: [task(1, { assigned_user_id: 1 })] } };
+    await open('/my-actions', session(['actions:view', `actions:${action}`]));
+    expect([Boolean(button('Acknowledge', row(1))), Boolean(button('Complete', row(1)))]).toEqual([shown, shown]);
+    if (shown) {
+      await click(button('Acknowledge', row(1)));
+      expect(calls).toContainEqual(['POST', '/actions/1/acknowledge', {}]);
+    }
+  });
+
   test('the priority filter narrows the list', async () => {
     api['/actions/my'] = { buckets: { overdue: [task(1, { priority: 'high' })], awaiting_me: [task(2)] } };
     await open();

@@ -67,7 +67,8 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged }) {
     return null;
   };
 
-  const mayAct = mayLoad(user, 'actions', 'create');
+  // Answering one's own task has its own grant; `create` covers sessions stored before it existed.
+  const mayAct = mayLoad(user, 'actions', 'respond') || mayLoad(user, 'actions', 'create');
   const row = (item) => {
     const link = linkOf(item);
     const open = isOpen(item);
