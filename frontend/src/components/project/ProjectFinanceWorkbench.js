@@ -33,6 +33,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
   // grant; the API still enforces everything.
   const user = authService.getCurrentUser();
   const canSeeCommitments = canSeeFinancials(user, Number(projectId));
+  const canApproveRelease = hasProjectPermission(user, 'finance-ledger', 'approve', Number(projectId));
   const canAdjustCommitments = hasProjectPermission(user, 'commercial', 'approve', Number(projectId));
   const [tab, setTab] = useState('applications');
   const [data, setData] = useState(EMPTY);
@@ -46,7 +47,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
   const [forecastLines, setForecastLines] = useState([{ cost_code_id: '', forecast_amount: '' }]);
   const [creditNote, setCreditNote] = useState({ party_type: 'client', invoice_id: '', supplier_invoice_id: '', amount: '', reason: '' });
   const [batch, setBatch] = useState({ supplier_invoice_id: '', amount: '', currency: 'EGP', payment_date: '' });
-  const [retentionRelease, setRetentionRelease] = useState({ party_type: 'client', amount: '' });
+  const [retentionRelease, setRetentionRelease] = useState({ party_type: 'client', amount: '', reference_id: '' });
   const [retentionKey, setRetentionKey] = useState('');
   const [voidReason, setVoidReason] = useState('');
   const [adjustment, setAdjustment] = useState({ commitment_id: '', cancelled_amount: '', reason: '' });
@@ -140,8 +141,9 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       await request('/finance-ledger/retention/releases', 'POST', {
         project_id: Number(projectId), party_type: retentionRelease.party_type,
         amount: Number(retentionRelease.amount), idempotency_key: idempotencyKey,
+        ...(retentionRelease.reference_id ? { [retentionRelease.party_type === 'client' ? 'invoice_id' : 'payment_certificate_id']: Number(retentionRelease.reference_id) } : {}),
       });
-      setRetentionKey(''); setNotice(t('finance.workbench.released')); await load();
+      setRetentionKey(''); setNotice(t('finance.workbench.submitted')); await load();
     } catch (error) {
       setErrors((old) => ({ ...old, action: t(`errors.${error.message}`, { defaultValue: t('finance.workbench.actionError') }) }));
     } finally { setBusy(''); }
@@ -161,6 +163,11 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       setErrors((old) => ({ ...old, action: t(`errors.${error.message}`, { defaultValue: t('finance.workbench.actionError') }) }));
     } finally { setBusy(''); }
   };
+
+  // The documents that hold retention; naming one releases from its contract. Optional when only one contract holds any.
+  const retentionHolders = retentionRelease.party_type === 'client'
+    ? invoices.filter((row) => Number(row.retention_amount) > 0).map((row) => ({ id: row.id, label: row.invoice_number, amount: row.retention_amount }))
+    : data.certificates.filter((row) => row.party_type === 'subcontractor' && Number(row.retention_held) > 0).map((row) => ({ id: row.id, label: row.certificate_number, amount: row.retention_held }));
 
   const tabs = ['applications', 'versions', 'creditNotes', 'batches', 'retention', ...(canSeeCommitments ? ['commitments'] : [])];
   if (loading) return <div className="card" role="status" aria-busy="true" style={{ padding: 32, textAlign: 'center' }}><span className="spinner" /></div>;
@@ -278,16 +285,21 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       {tab === 'retention' && <div className="finance-record-grid">
         <form className="card form-grid" onSubmit={createRetentionRelease}><h3>{t('finance.workbench.newRetentionRelease')}</h3>
           <p>{t('finance.workbench.retentionHelp')}</p>
-          <label>{t('finance.workbench.party')}<select value={retentionRelease.party_type} onChange={(event) => setRetentionRelease({ ...retentionRelease, party_type: event.target.value })}>
+          <label>{t('finance.workbench.party')}<select value={retentionRelease.party_type} onChange={(event) => setRetentionRelease({ ...retentionRelease, party_type: event.target.value, reference_id: '' })}>
             <option value="client">{t('finance.workbench.client')}</option><option value="subcontractor">{t('finance.workbench.subcontractor')}</option>
           </select></label>
+          <label>{t('finance.workbench.retentionReference')}<select value={retentionRelease.reference_id} onChange={(event) => setRetentionRelease({ ...retentionRelease, reference_id: event.target.value })}>
+            <option value="">{t('finance.workbench.retentionReferenceOnly')}</option>
+            {retentionHolders.map((row) => <option key={row.id} value={row.id}>{row.label} ({formatCurrency(row.amount)})</option>)}
+          </select></label>
           <label>{t('finance.workbench.amount')}<input required type="number" min="0.01" step="0.01" value={retentionRelease.amount} onChange={(event) => setRetentionRelease({ ...retentionRelease, amount: event.target.value })} /></label>
-          <button className="btn btn-primary" disabled={busy === 'retention:create'}>{t('finance.workbench.release')}</button>
+          <button className="btn btn-primary" disabled={busy === 'retention:create'}>{t('finance.workbench.submit')}</button>
         </form>
         <div className="table-container"><h3>{t('finance.workbench.retentionReleases')}</h3>
           <label>{t('finance.workbench.voidReason')}<input minLength="3" value={voidReason} onChange={(event) => setVoidReason(event.target.value)} /></label>
           <table className="table"><thead><tr><th>{t('finance.workbench.number')}</th><th>{t('finance.workbench.party')}</th><th>{t('finance.workbench.amount')}</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-            {data.releases.map((row) => <tr key={row.id}><td>REL-{row.id}</td><td>{t(`finance.workbench.${row.party_type}`)}</td><td>{formatCurrency(row.amount)}</td><td>{row.voided_at ? t('finance.workbench.voided') : t('finance.workbench.posted')}</td><td>
+            {data.releases.map((row) => <tr key={row.id}><td>REL-{row.id}</td><td>{t(`finance.workbench.${row.party_type}`)}</td><td>{formatCurrency(row.amount)}</td><td>{row.voided_at ? t('finance.workbench.voided') : row.direction === 'release_requested' ? t('finance.workbench.awaitingApproval') : t('finance.workbench.posted')}</td><td>
+              {!row.voided_at && row.direction === 'release_requested' && canApproveRelease && <button className="btn btn-sm btn-primary" disabled={busy === `release:${row.id}`} onClick={() => run(`release:${row.id}`, `/finance-ledger/retention/releases/${row.id}/approve`, 'POST', {}, 'released')}>{t('finance.workbench.approve')}</button>}
               {!row.voided_at && <button className="btn btn-sm btn-danger" disabled={voidReason.trim().length < 3} onClick={() => run(`release:${row.id}`, `/finance-ledger/retention/releases/${row.id}/void`, 'POST', { reason: voidReason }, 'voided')}>{t('finance.workbench.void')}</button>}
             </td></tr>)}
           </tbody></table>{!data.releases.length && <p className="empty-state">{t('finance.workbench.empty')}</p>}{errors.releases && <p role="alert">{t('finance.workbench.projectDataUnavailable')}</p>}

@@ -32,7 +32,7 @@
     "source": "Source",
     "original": "Original amount",
     "started": "Approval started.", "certified": "Application certified.", "issued": "Credit note issued.", "released": "Release posted.",
-    "newRetentionRelease": "Post retention release", "retentionHelp": "The release is checked against held retention, posted to the ledger, and can be reversed with a reason.",
+    "newRetentionRelease": "Request a retention release", "retentionHelp": "The request is checked against the retention that contract holds. It is posted to the ledger when a second person approves it, and can be voided with a reason.", "retentionReference": "Invoice or certificate holding the retention", "retentionReferenceOnly": "The only contract holding retention", "awaitingApproval": "Awaiting approval",
     "retentionReleases": "Retention release history", "voidReason": "Reason to void a release", "void": "Void release", "voided": "Voided", "posted": "Posted",
     "actionError": "The finance action could not be completed. Check your access and the record status, then try again.",
     "batchScope": "Payment batches require a company-wide finance grant.",

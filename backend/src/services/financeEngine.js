@@ -582,7 +582,7 @@ async function companyFinanceDashboard(q, { now = new Date() } = {}) {
   const ap = await apAging(q, { now });
 
   // Retention receivable/payable from the ledgers.
-  const retentionRows = (await q('SELECT * FROM retention_ledger')).rows;
+  const retentionRows = (await q("SELECT * FROM retention_ledger WHERE direction IN ('held', 'released')")).rows;
   let retentionReceivable = 0;
   let retentionPayable = 0;
   for (const r of retentionRows) {

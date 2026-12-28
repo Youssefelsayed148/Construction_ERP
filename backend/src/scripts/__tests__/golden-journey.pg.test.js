@@ -313,6 +313,12 @@ describePg('golden journey: contract -> setup -> procure-to-pay (with RFQ) -> si
       project_id: project.id, party_type: 'client', amount: num(expectedRetention), idempotency_key: crypto.randomUUID(),
     });
     expect(releaseRes.status).toBe(201);
+    // Maker/checker: the requester cannot approve; a second person does, and only then does the balance move.
+    const approvePath = `/api/finance-ledger/retention/releases/${releaseRes.body.data.id}/approve`;
+    expect((await call('POST', approvePath)).body.error_code).toBe('maker_checker_violation');
+    const approverRow = await one("INSERT INTO users (name, email, password, role) VALUES ('gj-approver', $1, 'x', 'owner') RETURNING id, token_version", [`gj-approver-${tag}@test.io`]);
+    await db.query("INSERT INTO user_project_roles (user_id, project_id, role_id) SELECT $1, NULL, id FROM roles WHERE key = 'owner'", [approverRow.id]);
+    expect((await callAs({ token: tokens.signSession({ userId: approverRow.id, tokenVersion: approverRow.token_version }) }, 'POST', approvePath)).status).toBe(200);
     const retentionAfterRelease = await finance.retentionTotals(db.query, { project_id: project.id, party_type: 'client' });
     expect(num(retentionAfterRelease.released)).toBe(num(expectedRetention)); // RETENTION RELEASED
     expect(num(retentionAfterRelease.balance)).toBe(0); // RECONCILE: outstanding retention balance is zero after the release

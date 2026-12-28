@@ -119,6 +119,10 @@ router.post('/retention', authenticate, authorize(), async (req, res) => {
     if (value.direction === 'released') {
       return res.status(409).json({ success: false, error: 'Use the balanced retention release endpoint', error_code: 'retention_release_route_required', error_params: {} });
     }
+    // The system writes these rows with a posted certificate; one written by hand would pass for real held retention.
+    if (releases.SYSTEM_SOURCE_TYPES.has(String(value.source_type || '').trim())) {
+      return res.status(400).json({ success: false, error: 'This source type is recorded by the system when a certificate is posted', error_code: 'retention_source_reserved', error_params: { source_type: value.source_type } });
+    }
     const row = await auditedFin(req, (q) => finance.recordRetention(q, value), 'create',
       (created) => ({ description: `Retention held for ${created.party_type}: ${created.amount}`, entityType: 'retention_ledger', entityId: created.id }));
     res.status(201).json({ success: true, data: row });
@@ -140,12 +144,23 @@ router.post('/retention/releases', authenticate, authorize(), async (req, res) =
       party_type: Joi.string().valid('client', 'subcontractor').required(),
       amount: amountSchema.required(),
       idempotency_key: Joi.string().guid({ version: 'uuidv4' }).required(),
+      // What the release belongs to. It may be left out when only one contract holds retention in the project.
+      client_contract_id: Joi.number().integer().positive().allow(null), sub_contract_id: Joi.number().integer().positive().allow(null),
+      invoice_id: Joi.number().integer().positive().allow(null), payment_certificate_id: Joi.number().integer().positive().allow(null),
     }), req, res);
     if (!value) return;
     authorizeProjectPayload(req, value);
-    const row = await auditedFin(req, (q) => releases.createRetentionRelease(q, value, req.user), 'release',
-      (created) => ({ description: `Retention ${created.direction} for ${created.party_type}: ${created.amount}`, entityType: 'retention_release', entityId: created.id }));
+    const row = await auditedFin(req, (q) => releases.createRetentionRelease(q, value, req.user), 'create',
+      (created) => ({ description: `Retention release requested for ${created.party_type}: ${created.amount}`, entityType: 'retention_release', entityId: created.id }));
     res.status(row.reused ? 200 : 201).json({ success: true, data: row });
+  } catch (e) { return failFin(res, e); }
+});
+
+router.post('/retention/releases/:id/approve', authenticate, authorize(), async (req, res) => {
+  try {
+    const row = await auditedFin(req, (q) => releases.approveRetentionRelease(q, fid(req), req.user), 'approve',
+      (approved) => ({ description: `Retention released for ${approved.party_type}: ${approved.amount}`, entityType: 'retention_release', entityId: approved.id }));
+    res.json({ success: true, data: row });
   } catch (e) { return failFin(res, e); }
 });
 
