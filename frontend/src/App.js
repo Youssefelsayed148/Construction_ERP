@@ -3,7 +3,6 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, usePa
 import Layout from './components/layout/Layout';
 import { mainMenuItems } from './components/layout/Sidebar';
 import { portalFamilyOf, portalLandingPath } from './utils/portalFamily';
-import { roleMatches } from './utils/roles';
 import { can, canOpenPage, isMenuItemVisible } from './utils/access';
 import { canOpenProjectPage } from './utils/projectNav';
 import { NotFound, RequireAccess, whenKnown } from './components/common/AccessPages';
@@ -96,11 +95,10 @@ const page = (path, element) => {
 };
 const projectPage = (path, element) => guarded(
   (user, { id }) => isInternal(user) && whenKnown((u) => canOpenProjectPage(u, id, path))(user), element);
-// A portal belongs to its own family. Internal users reach one through a grant; the client portal also hosts the
-// preview that PortalDashboard offers to the owner, the administrator and the project manager.
+// A portal belongs to its own family. Internal users reach one through its grant, the same one its API asks for.
 const portal = (kind, module, element) => guarded((user) => (portalFamilyOf(user?.role)
   ? portalFamilyOf(user.role) === kind
-  : (kind === 'client' && roleMatches(user?.role, ['owner', 'admin', 'project_manager'])) || whenKnown((u) => can(u, module))(user)), element);
+  : whenKnown((u) => can(u, module))(user)), element);
 
 function ApprovalsRedirect() {
   const params = new URLSearchParams(useLocation().search);

@@ -10,8 +10,9 @@ describePg('S-004 dashboard role/project matrix and delivery read model', () => 
     const response = await fetch(base + route, { headers: { Authorization: `Bearer ${user.token}` }, signal: AbortSignal.timeout(10000) });
     return { status: response.status, body: await response.json() };
   };
+  let seats = 0;
   const userFor = async (role, projectId) => {
-    const user = (await db.query("INSERT INTO users (name,email,password,role) VALUES ('S004',$1,'unused',$2) RETURNING id,role,token_version", [`s004-${tag}-${role}-${projectId ?? 'all'}@test.invalid`, role])).rows[0];
+    const user = (await db.query("INSERT INTO users (name,email,password,role) VALUES ('S004',$1,'unused',$2) RETURNING id,role,token_version", [`s004-${tag}-${role}-${projectId ?? 'all'}-${seats += 1}@test.invalid`, role])).rows[0];
     await db.query('INSERT INTO user_project_roles (user_id,project_id,role_id) SELECT $1,$2,id FROM roles WHERE key=$3', [user.id, projectId, role]);
     user.token = tokens.signSession({ userId: user.id, tokenVersion: user.token_version });
     return user;
@@ -60,6 +61,15 @@ describePg('S-004 dashboard role/project matrix and delivery read model', () => 
     console.log(`S004 matrix: ${roles.length} roles x 4 scopes; failures=${JSON.stringify(failures)}`);
     expect(failures).toEqual([]);
   }, 120000);
+  test('the projects at risk are listed for whoever may see them, without the figures behind an overrun', async () => {
+    await db.query("UPDATE projects SET completion_percentage = 10, expected_completion = CURRENT_DATE + 5, budget = 777 WHERE id = ANY($1::int[])", [[own.id, foreign.id]]);
+    const scoped = (await call('/api/dashboard/overview', procurement)).body.data;
+    expect(scoped.projects_at_risk.map(row => row.id)).toEqual([own.id]);
+    expect(scoped.health.projects_at_risk).toBe(1);
+    expect(scoped.projects_at_risk[0]).not.toHaveProperty('budget');
+    const company = (await call('/api/dashboard/overview', await userFor('projects_director', null))).body.data;
+    expect(company.projects_at_risk.map(row => row.id)).toEqual(expect.arrayContaining([own.id, foreign.id]));
+  });
   test('deliveries resource lists and records enforce the PO project expression', async () => {
     const responses = [];
     const res = { status(code) { this.code = code; return this; }, json(body) { responses.push({ status: this.code || 200, body }); this.code = null; return body; } };

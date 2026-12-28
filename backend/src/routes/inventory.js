@@ -22,7 +22,7 @@ const router = express.Router();
 
 function fail(res, e) {
   if (e && /^Insufficient stock/.test(e.message || '')) {
-    return res.status(409).json({ success: false, error: e.message, error_code: 'insufficient_stock', error_params: {} });
+    return res.status(409).json({ success: false, error: e.message, error_code: 'insufficient_stock', error_params: e.error_params || {} });
   }
   return routeFail(res, e, 'INVENTORY');
 }

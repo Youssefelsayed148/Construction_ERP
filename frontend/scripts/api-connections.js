@@ -24,22 +24,31 @@ const traverseModule = load('@babel/traverse');
 const traverse = traverseModule.default || traverseModule;
 
 // Calls whose address only exists at run time, with the routes they reach. Every route named here must still exist.
-// Key: '<file> <METHOD> <address as reported>'.
+// Key: '<file> <METHOD> <address as reported>', with the file that makes the call or the shared one it goes through.
 const inventoryDocuments = (method, rest = '') => ['issues', 'returns', 'adjustments'].map((type) => `${method} /api/inventory/${type}${rest}`);
-const DECISIONS = ['procurement/pr/:id/decide', 'procurement/po/:id/decide', 'procurement/award-recommendations/:id/decide', 'procurement/invoices/:id/workflow/decide', 'commercial/variations/:id/decide', 'commercial/payment-certificates/:id/decide'];
+const DECISIONS = ['procurement/pr/:id/decide', 'procurement/po/:id/decide', 'procurement/award-recommendations/:id/decide', 'procurement/invoices/:id/workflow/decide', 'commercial/variations/:id/decide', 'commercial/payment-certificates/:id/decide'].map((route) => `POST /api/${route}`);
+const APPROVALS = ['PUT /api/approvals/:id/approve', 'PUT /api/approvals/:id/reject'];
+const ADMIN_LISTS = ['projects', 'users', 'clients', 'subcontractors', 'assets', 'costing/codes', 'boq/items/:projectId', 'subcontractors/contracts/:projectId', 'v1/openapi.json'].map((route) => `GET /api/${route}`);
 const CHECKED_BY_HAND = {
   // Stored files: the API returns their /uploads/<name> address with the record.
   'components/ProtectedMedia.js GET `${API_BASE_URL}${fileUrl}`': ['GET /uploads/:fileName'],
-  // ?type= is set by the three document type buttons of the page.
-  'pages/AdminWorkspace.js GET /api/inventory/{…}': inventoryDocuments('GET'),
-  'pages/AdminWorkspace.js POST /api/inventory/{…}': inventoryDocuments('POST'),
-  'pages/AdminWorkspace.js GET /api/inventory/{…}/{…}': inventoryDocuments('GET', '/:id'),
-  'pages/AdminWorkspace.js PUT /api/inventory/{…}/{…}': inventoryDocuments('PUT', '/:id'),
-  'pages/AdminWorkspace.js POST /api/inventory/{…}/{…}/post': inventoryDocuments('POST', '/:id/post'),
-  'pages/AdminWorkspace.js POST /api/inventory/{…}/{…}/void': inventoryDocuments('POST', '/:id/void'),
+  // The type comes from TYPES of the page, which knows these three only.
+  'pages/StockDocuments.js GET /api/inventory/{…}': inventoryDocuments('GET'),
+  'pages/StockDocuments.js POST /api/inventory/{…}': inventoryDocuments('POST'),
+  'pages/StockDocuments.js GET /api/inventory/{…}/{…}': inventoryDocuments('GET', '/:id'),
+  'pages/StockDocuments.js PUT /api/inventory/{…}/{…}': inventoryDocuments('PUT', '/:id'),
+  'pages/StockDocuments.js POST /api/inventory/{…}/{…}/post': inventoryDocuments('POST', '/:id/post'),
+  'pages/StockDocuments.js POST /api/inventory/{…}/{…}/void': inventoryDocuments('POST', '/:id/void'),
   // The API sends the address with each task: DECISION_ROUTES in backend/src/services/actionService.js.
-  'pages/MyActions.js PUT `${API_URL}${path}/${decision}`': ['PUT /api/approvals/:id/approve', 'PUT /api/approvals/:id/reject'],
-  'pages/MyActions.js POST `${API_URL}${path}`': DECISIONS.map((route) => `POST /api/${route}`),
+  'pages/mywork/TodoTab.js PUT `${path}/${decision}`': APPROVALS,
+  'pages/mywork/TodoTab.js PUT /api/{…}/approve': APPROVALS.slice(0, 1),
+  'pages/mywork/TodoTab.js PUT /api/{…}/reject': APPROVALS.slice(1),
+  'pages/mywork/TodoTab.js POST apiUrl(path)': DECISIONS,
+  'pages/mywork/TodoTab.js POST /api/{…}': DECISIONS,
+  'pages/mywork/ShortcutBar.js GET `/projects?limit=${PAGE}&offset=${current?.rows.length || 0}`': ['GET /api/projects'],
+  // The lists of LOOKUPS and CHECKLISTS in the same file.
+  'pages/admin/AdminFields.js GET `${path}?limit=${PAGE}&offset=${offset}`': ADMIN_LISTS,
+  'pages/admin/AdminFields.js GET /api/{…}': ADMIN_LISTS,
 };
 
 const ANY = '\u0000'; // a part of an address known only at run time
@@ -716,7 +725,7 @@ function check(root, routes = loadRoutes()) {
   const once = (list) => [...new Map(list.map((one) => [`${one.file} ${one.method} ${one.path} ${one.why} ${one.argument}`, one])).values()];
   const known = new Set(routes.map((route) => `${route.method} ${route.path}`));
   const byHand = (one) => {
-    const expected = CHECKED_BY_HAND[`${one.sink.replace(/:\d+$/, '')} ${one.method} ${one.path ? show(one.path) : one.argument}`];
+    const expected = [one.file, one.sink].map((file) => CHECKED_BY_HAND[`${file.replace(/:\d+$/, '')} ${one.method} ${one.path ? show(one.path) : one.argument}`]).find(Boolean);
     const gone = expected && expected.filter((route) => !known.has(route));
     if (gone && gone.length) missing.push({ ...one, why: `no longer a route: ${gone.join(', ')}` });
     return Boolean(expected);

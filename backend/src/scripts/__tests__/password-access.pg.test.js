@@ -57,6 +57,23 @@ describePg('password self-service and reset (real PostgreSQL, real app)', () => 
       expect((await one("SELECT count(*)::int AS n FROM activity_log WHERE user_id = $1 AND action = 'password_change'", [user.id])).n).toBe(1);
     });
 
+  test('an account an administrator creates must replace its first password before anything else', async () => {
+    const owner = await makeUser('owner');
+    const email = `pwd-created-${tag}@test.io`;
+    const created = await call('POST', '/api/auth/register', owner.token, { name: 'Created', email, password, role: 'storekeeper' });
+    expect(created).toMatchObject({ status: 201, body: { data: { must_change_password: true } } });
+    ids.push(created.body.data.id);
+
+    const session = await login(email, password);
+    expect(session.body.data.user.must_change_password).toBe(true);
+    const items = (token) => call('GET', '/api/items', token);
+    expect((await items(session.body.data.token)).status).toBe(403);
+    expect((await call('POST', '/api/auth/change-password', session.body.data.token, { currentPassword: password, newPassword: password })).status).toBe(400);
+    const changed = await call('POST', '/api/auth/change-password', session.body.data.token, { currentPassword: password, newPassword: 'my-own-password-4' });
+    expect(changed.status).toBe(200);
+    expect((await items(changed.body.data.token)).status).toBe(200);
+  });
+
   test('the current password is required, the length policy holds, previews are refused', async () => {
     const user = await makeUser('storekeeper');
     const attempt = (body, token = user.token) => call('POST', '/api/auth/change-password', token, body);
