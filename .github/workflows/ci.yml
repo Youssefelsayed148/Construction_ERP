@@ -27,6 +27,10 @@ jobs:
       - name: Guards (no new silent migration catches or COUNT+1 numbering)
         run: npm run lint:guards
         working-directory: backend
+      # In this job because it reads the routes of the running application, which needs the backend packages.
+      - name: Every API call of the screens reaches a backend route
+        run: npm run lint:connections
+        working-directory: frontend
       - name: Backend tests (mock DB)
         run: npm test -- --runInBand --detectOpenHandles
         working-directory: backend

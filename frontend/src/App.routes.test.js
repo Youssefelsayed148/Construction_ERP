@@ -40,7 +40,7 @@ describe('route guard', () => {
   test.each([
     ['site_engineer', '/invoices'], ['site_engineer', '/hr/payroll'], ['storekeeper', '/projects/5/operations'], ['hr_manager', '/projects/5/boq'],
     ['accountant_ap', '/hr/payroll'], ['procurement_officer', '/projects/new'], ['site_manager', '/admin'], ['hr_manager', '/admin/users'],
-    ['finance_manager', '/settings'], ['site_engineer', '/client-portal'], ['client_executive', '/projects'], ['client_executive', '/supplier-portal'],
+    ['finance_manager', '/settings'], ['site_engineer', '/client-portal'], ['project_manager', '/client-portal'], ['client_executive', '/projects'], ['client_executive', '/supplier-portal'],
   ])('%s typing %s gets the no-access page and the page calls no API', async (role, path) => {
     await open(path, user(role));
     expect(container.textContent).toContain(EN.noAccess);
