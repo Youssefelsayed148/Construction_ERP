@@ -27,12 +27,11 @@ describe('ProjectWizard', () => {
     expect(button('projectWizard.system.finishProvisionProject')).toBeDefined();
     expect(container.textContent).toContain('projectWizard.system.theseStandardFolders');
   });
-  test('a role without the employee list is told so and the list is not requested', async () => {
-    localStorage.setItem('user', JSON.stringify({ role: 'project_manager', policy_modules: ['projects', 'clients'], policy_permissions: [{ module: 'projects', action: 'create' }, { module: 'clients', action: 'view' }] }));
+  test('managers and team come from the list of names and job titles, never from the HR records', async () => {
     await show();
-    expect(global.fetch.mock.calls.some(([url]) => String(url).includes('/hr/employees'))).toBe(false);
-    expect(container.textContent).toContain('projectWizard.system.employeesNotReadable');
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    const urls = global.fetch.mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => url.includes('/projects/assignable-people'))).toHaveLength(2);
+    expect(urls.some((url) => url.includes('/hr/employees'))).toBe(false);
   });
   test('lists that fail to load are announced with a retry', async () => {
     await show(500);
