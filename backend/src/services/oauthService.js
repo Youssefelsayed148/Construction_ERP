@@ -51,7 +51,7 @@ const FAMILIES = [
   'inspections', 'ncrs', 'documents', 'transmittals', 'schedule', 'actions',
   'notifications', 'reports', 'assistants',
   'guarantees', 'insurances', 'currency-rates', 'payment-applications', 'budgets', 'forecasts', 'commitments',
-  'credit-notes', 'payment-batches',
+  'credit-notes', 'payment-batches', 'webhooks', 'ops',
 ];
 
 const SCOPE_RE = /^(api|([a-z-]+)):(read|write)$/;

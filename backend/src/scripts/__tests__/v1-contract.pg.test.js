@@ -165,6 +165,28 @@ describePg('B5 API contract: OpenAPI spec vs the live /api/v1', () => {
     expect(res.body.error.code).toBe('forbidden');
   });
 
+  test('a token reaches webhooks and ops metrics only with their scope or api:*, never with an unrelated one', async () => {
+    const oauth = require('../../services/oauthService');
+    const withScopes = (scope) => oauth.signAccessToken({ sub: `user:${owner.id}`, userId: owner.id, scope });
+    expect(['webhooks:read', 'webhooks:write', 'ops:read'].every(oauth.validScope)).toBe(true);
+    const status = async (method, path, scope, body) => (await call(method, path, body, true, withScopes(scope))).status;
+    const denied = await call('GET', '/api/v1/webhooks', undefined, true, withScopes(['projects:read']));
+    expect([denied.status, denied.body.error.code]).toEqual([403, 'insufficient_scope']);
+    for (const [method, path] of [['GET', '/api/v1/ops/metrics'], ['GET', '/api/v1/webhooks/1'], ['GET', '/api/v1/webhooks/1/deliveries']]) {
+      expect([path, await status(method, path, ['projects:read', 'webhooks:write'])]).toEqual([path, 403]);
+    }
+    for (const [method, path] of [['POST', '/api/v1/webhooks'], ['PUT', '/api/v1/webhooks/1'], ['DELETE', '/api/v1/webhooks/1'],
+      ['POST', '/api/v1/webhooks/1/rotate-secret'], ['POST', '/api/v1/webhooks/deliveries/1/redrive']]) {
+      expect([path, await status(method, path, ['api:read', 'webhooks:read'], {})]).toEqual([path, 403]);
+    }
+    expect(await status('GET', '/api/v1/webhooks', ['webhooks:read'])).toBe(200);
+    expect(await status('GET', '/api/v1/webhooks', ['api:read'])).toBe(200);
+    expect(await status('GET', '/api/v1/ops/metrics', ['ops:read'])).toBe(200);
+    expect(await status('GET', '/api/v1/ops/metrics', ['api:read'])).toBe(200);
+    expect(await status('POST', '/api/v1/webhooks', ['webhooks:write'], { url: 'not-a-uri' })).toBe(400); // past the scope check
+    expect(await status('POST', '/api/v1/webhooks', ['api:write'], { url: 'not-a-uri' })).toBe(400);
+  });
+
   test('an unauthenticated call is the structured 401 envelope, not an HTML error', async () => {
     const res = await call('GET', '/api/v1/organizations', undefined, false);
     expect(res.status).toBe(401);
