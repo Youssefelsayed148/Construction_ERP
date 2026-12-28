@@ -126,4 +126,37 @@ describe('offline site-report queue', () => {
     expect(result).toEqual({ synced: 0, queued: 0, blocked: 1 });
     expect(storage.rows.get('report-1')).toMatchObject({ status: 'conflict', errorCode: 'idempotency_key_reuse' });
   });
+  test.each([500, 502, 503, 429, 401])('keeps the report queued for retry when the server answers %i', async (status) => {
+    const storage = createStorage([item()]);
+    const fetchImpl = jest.fn().mockResolvedValue({ ok: false, status, json: async () => { throw new SyntaxError('not json'); } });
+
+    const result = await syncQueuedSiteReports({ ownerId: 'user-7', projectId: '42', token: 'test-token', storage, fetchImpl, apiUrl: '/api' });
+
+    expect(result).toEqual({ synced: 0, queued: 1, blocked: 0 });
+    expect(storage.rows.get('report-1')).toMatchObject({ status: 'queued', idempotencyKey: 'retry-key' });
+    expect(storage.rows.get('report-1').nextAttemptAt).toBeGreaterThan(Date.now());
+  });
+
+  test('an in-progress key is retried, and replaced only after it stays stuck', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(response(409, { success: false, error_code: 'idempotency_in_progress' }));
+    const storage = createStorage([item()]);
+    const run = () => syncQueuedSiteReports({ ownerId: 'user-7', projectId: '42', token: 'test-token', storage, fetchImpl, apiUrl: '/api' });
+
+    await run();
+    expect(storage.rows.get('report-1')).toMatchObject({ status: 'queued', idempotencyKey: 'retry-key' });
+    storage.rows.set('report-1', { ...storage.rows.get('report-1'), attempts: 3, nextAttemptAt: null });
+    await run();
+    expect(storage.rows.get('report-1')).toMatchObject({ status: 'queued', idempotencyKey: 'retry-key-4' });
+  });
+
+  test('a rejected report stays on the device as failed', async () => {
+    const storage = createStorage([item()]);
+    const fetchImpl = jest.fn().mockResolvedValue(response(400, { success: false, error_code: 'validation_error' }));
+
+    const result = await syncQueuedSiteReports({ ownerId: 'user-7', projectId: '42', token: 'test-token', storage, fetchImpl, apiUrl: '/api' });
+
+    expect(result).toEqual({ synced: 0, queued: 0, blocked: 1 });
+    expect(storage.rows.get('report-1').status).toBe('failed');
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
 });
