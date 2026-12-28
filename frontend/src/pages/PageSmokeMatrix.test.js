@@ -65,7 +65,7 @@ const pages = [
 const pagedPages = pages.filter(([name]) => !['Dashboard', 'Login', 'LocationDashboard'].includes(name));
 const additionalPagedPages = [
   ['LocationDashboard', LocationDashboard, '/projects/1/locations'],
-  ['MyActions', MyActions, '/my-actions'], ['Clients', Clients, '/clients'],
+  ['MyActions', MyActions, '/my-actions?tab=notifications'], ['Clients', Clients, '/clients'],
   ['DocControlExtended.RegisterTab', () => <RegisterTab projectId="1" locale="en" t={key => key} />, '/projects/1/documents'],
   ['DocControlExtended.TransmittalsTab', () => <TransmittalsTab projectId="1" locale="en" t={key => key} />, '/projects/1/documents'],
   ['Expenses', Expenses, '/expenses'],

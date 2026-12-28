@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import MyActions from './MyActions';
 
 let mockLocale = 'en';
@@ -26,14 +27,14 @@ describe.each(['en', 'ar'])('My Actions %s scoped payload recovery', locale => {
   test.each(['procurement_officer', 'storekeeper'])('%s keeps a notification rendered when its timestamp is the diagnosed empty object', async role => {
     localStorage.setItem('user', JSON.stringify({ role }));
     reply({ id: 1, title: 'S005 notification', body: 'Scoped timestamp fixture', created_at: {}, status: 'unread' });
-    await act(async () => root.render(<MyActions />));
+    await act(async () => root.render(<MemoryRouter initialEntries={['/my-actions?tab=notifications']}><MyActions /></MemoryRouter>));
     expect(container.textContent).toContain('S005 notification');
     expect(container.textContent).not.toContain('[object Object]');
     expect(container.querySelector('h1')).not.toBeNull();
   });
   test('a malformed title shows a localized recovery state and retry reloads valid data', async () => {
     reply({ id: 2, title: {}, created_at: '2026-10-17T00:00:00.000Z' });
-    await act(async () => root.render(<MyActions />));
+    await act(async () => root.render(<MemoryRouter initialEntries={['/my-actions?tab=notifications']}><MyActions /></MemoryRouter>));
     const alert = container.querySelector('[role="alert"]');
     expect(alert).not.toBeNull();
     expect(alert.textContent).toContain(locale === 'ar' ? 'تعذر عرض المهام' : 'Unable to display actions');

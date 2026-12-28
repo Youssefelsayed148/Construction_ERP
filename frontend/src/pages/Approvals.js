@@ -7,6 +7,8 @@ import { errorMessage } from '../utils/errorMessage';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
+import { ErrorState } from '../components/common/States';
+import TabBar from '../components/common/TabBar';
 import { can, grantsKnown } from '../utils/access';
 import { isTopRole } from '../utils/roles';
 import { translateRole } from '../i18n/enums';
@@ -214,23 +216,32 @@ function sourceFieldValue(field, source, locale) {
   return String(v);
 }
 
-function Approvals() {
-  const { t, locale } = useLocale();
-  const user = authService.getCurrentUser();
-  const canSeePending = user && (!grantsKnown(user) || can(user, 'approvals') || can(user, 'approvals', 'approve'));
-  const isOwnerAdmin = isTopRole(user?.role);
+// Who sees which list. Presentation only: every list and decision is authorized by the API.
+export function approvalViews(user) {
+  const known = grantsKnown(user);
+  return {
+    pending: Boolean(user && (!known || can(user, 'approvals') || can(user, 'approvals', 'approve'))),
+    mine: !known || can(user, 'approvals'),
+    audit: isTopRole(user?.role),
+  };
+}
 
-  const [tab, setTab] = useState(canSeePending ? 'pending' : 'mine');
+const VIEWS = {
+  pending: { path: '/approvals/pending', rows: 'requests' },
+  mine: { path: '/approvals/my-requests', rows: 'requests' },
+  audit: { path: '/approvals/audit', rows: 'records' },
+};
+const PAGE = 200;
+
+// One list (view: pending | mine | audit) with its decisions and the detail window. My Work shows each as a tab.
+// linkedId opens that request's detail once the list is loaded; onLinkedClose runs when that window is closed.
+export function ApprovalsSection({ view: tab, linkedId, onLinkedClose, onCount }) {
+  const { t, locale } = useLocale();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const [pending, setPending] = useState([]);
-  const pendingLength = useRef(0); pendingLength.current = pending.length;
-  const [mine, setMine] = useState([]);
-  const mineLength = useRef(0); mineLength.current = mine.length;
-  const [audit, setAudit] = useState([]);
-  const auditLength = useRef(0); auditLength.current = audit.length;
-  const [totalCounts, setTotalCounts] = useState({ pending: null, mine: null, audit: null });
+  const [rows, setRows] = useState([]);
+  const loaded = useRef(0); loaded.current = rows.length;
+  const [totalCount, setTotalCount] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [auditFilters, setAuditFilters] = useState({ module_name: 'all', status: 'all' });
   const [detail, setDetail] = useState(null); // { id, row }
@@ -240,26 +251,35 @@ function Approvals() {
     if (append) setLoadingMore(true); else setLoading(true);
     setError('');
     try {
-      if (tab === 'pending') {
-        const res = await fetchApi(`${API_URL}/approvals/pending?limit=200&offset=${append ? pendingLength.current : 0}`);
-        if (res.success) { setPending(current => append ? [...current, ...(res.requests || [])] : (res.requests || [])); setTotalCounts(current => ({ ...current, pending: res.totalCount ?? null })); }
-      } else if (tab === 'mine') {
-        const res = await fetchApi(`${API_URL}/approvals/my-requests?limit=200&offset=${append ? mineLength.current : 0}`);
-        if (res.success) { setMine(current => append ? [...current, ...(res.requests || [])] : (res.requests || [])); setTotalCounts(current => ({ ...current, mine: res.totalCount ?? null })); }
-      } else if (tab === 'audit') {
-        const params = new URLSearchParams();
-        if (auditFilters.module_name !== 'all') params.append('module_name', auditFilters.module_name);
-        if (auditFilters.status !== 'all') params.append('status', auditFilters.status);
-        params.append('limit', '200');
-        params.append('offset', String(append ? auditLength.current : 0));
-        const res = await fetchApi(`${API_URL}/approvals/audit?${params}`);
-        if (res.success) { setAudit(current => append ? [...current, ...(res.records || [])] : (res.records || [])); setTotalCounts(current => ({ ...current, audit: res.totalCount ?? null })); }
+      const params = new URLSearchParams();
+      if (tab === 'audit') Object.entries(auditFilters).forEach(([key, value]) => { if (value !== 'all') params.append(key, value); });
+      params.append('limit', String(PAGE));
+      params.append('offset', String(append ? loaded.current : 0));
+      const res = await fetchApi(`${API_URL}${VIEWS[tab].path}?${params}`);
+      if (res.success) {
+        const page = res[VIEWS[tab].rows] || [];
+        setRows(current => append ? [...current, ...page] : page);
+        setTotalCount(res.totalCount ?? null);
+        onCount?.(res.totalCount ?? page.length);
       }
     } catch (e) { setError(e); }
     finally { setLoading(false); setLoadingMore(false); }
-  }, [tab, auditFilters]);
+  }, [tab, auditFilters, onCount]);
 
   useEffect(() => { load(); }, [load]);
+
+  // The linked request opens even when it is not in the list any more (already decided): the window reads its details.
+  const openedLink = useRef(null);
+  useEffect(() => {
+    if (!linkedId) { openedLink.current = null; return; }
+    if (loading || openedLink.current === linkedId) return;
+    openedLink.current = linkedId;
+    setDetail({ id: linkedId, row: rows.find(row => String(row.id) === String(linkedId)) || null });
+  }, [linkedId, loading, rows]);
+  const closeDetail = () => {
+    setDetail(null);
+    if (linkedId) onLinkedClose?.();
+  };
 
   // Core decision submitter — throws on failure so callers can react.
   const submitDecision = async (id, action, notes) => {
@@ -287,41 +307,10 @@ function Approvals() {
   const stageLabel = (s) => STAGE_LABELS[locale]?.[s] || s;
   const statusLabel = (s) => STATUS_LABELS[locale]?.[s] || s;
 
-  const tabs = [
-    canSeePending && { key: 'pending', label: t('approvals.system.pendingApprovals'), icon: Inbox },
-    { key: 'mine', label: t('approvals.system.myRequests'), icon: ClipboardList },
-    isOwnerAdmin && { key: 'audit', label: t('approvals.system.auditLog'), icon: History },
-  ].filter(Boolean);
-
   const openDetail = (row) => setDetail({ id: row.id, row });
 
   return (
-    <div className="page-container">
-      <div className="page-header">
-        <div>
-          <h1>{t('approvals.title')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('approvals.system.reviewAndApprovePendingRequests')}
-          </p>
-        </div>
-      </div>
-
-      <div className="level-line" />
-
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        {tabs.map(tb => (
-          <button
-            key={tb.key}
-            className={`btn ${tab === tb.key ? 'btn-primary' : ''}`}
-            style={{ padding: '6px 16px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
-            onClick={() => setTab(tb.key)}
-          >
-            <tb.icon size={14} />
-            {tb.label}
-          </button>
-        ))}
-      </div>
-
+    <>
       {tab === 'audit' && (
         <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', flexWrap: 'wrap' }}>
           <select className="form-select" style={{ maxWidth: '220px' }}
@@ -340,14 +329,14 @@ function Approvals() {
         </div>
       )}
 
-      {error && <div className="alert alert-danger" style={{ marginBottom: '16px' }}>{errorMessage(error, t)}</div>}
+      {error && <ErrorState message={errorMessage(error, t)} onRetry={() => load()} />}
 
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
           <span className="spinner" />
         </div>
-      ) : tab === 'pending' ? (
-        pending.length === 0 ? (
+      ) : error && rows.length === 0 ? null : tab === 'pending' ? (
+        rows.length === 0 ? (
           <EmptyState locale={locale} text={t('approvals.system.noPendingRequests')} />
         ) : (
           <div className="table-container">
@@ -363,8 +352,8 @@ function Approvals() {
                 </tr>
               </thead>
               <tbody>
-                {pending.map(r => (
-                  <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => openDetail(r)}>
+                {rows.map(r => (
+                  <tr key={r.id} data-item-id={r.id} style={{ cursor: 'pointer' }} onClick={() => openDetail(r)}>
                     <td style={{ fontWeight: 500 }}>{moduleLabel(r.module_name)}</td>
                     <td><RequestTypeCell r={r} locale={locale} t={t} /></td>
                     <td>{r.requester_name || '-'}</td>
@@ -377,12 +366,12 @@ function Approvals() {
                         </span>
                       ) : (
                         <div style={{ display: 'flex', gap: '6px' }}>
-                          <button className="btn btn-success" style={{ padding: '6px 10px' }}
+                          <button className="btn btn-success decision-btn" aria-label={t('approvals.system.approve')}
                             onClick={() => handleInlineDecision(r, 'approve')}
                             title={t('approvals.system.approve')}>
                             <CheckCircle size={14} />
                           </button>
-                          <button className="btn btn-danger" style={{ padding: '6px 10px' }}
+                          <button className="btn btn-danger decision-btn" aria-label={t('approvals.system.reject')}
                             onClick={() => handleInlineDecision(r, 'reject')}
                             title={t('approvals.system.reject')}>
                             <XCircle size={14} />
@@ -397,7 +386,7 @@ function Approvals() {
           </div>
         )
       ) : tab === 'mine' ? (
-        mine.length === 0 ? (
+        rows.length === 0 ? (
           <EmptyState locale={locale} text={t('approvals.system.noRequestsSubmitted')} />
         ) : (
           <div className="table-container">
@@ -413,8 +402,8 @@ function Approvals() {
                 </tr>
               </thead>
               <tbody>
-                {mine.map(r => (
-                  <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => openDetail(r)}>
+                {rows.map(r => (
+                  <tr key={r.id} data-item-id={r.id} style={{ cursor: 'pointer' }} onClick={() => openDetail(r)}>
                     <td style={{ fontWeight: 500 }}>{moduleLabel(r.module_name)}</td>
                     <td><RequestTypeCell r={r} locale={locale} t={t} /></td>
                     <td>
@@ -432,7 +421,7 @@ function Approvals() {
           </div>
         )
       ) : (
-        audit.length === 0 ? (
+        rows.length === 0 ? (
           <EmptyState locale={locale} text={t('approvals.system.noRecordsFound')} />
         ) : (
           <div className="table-container">
@@ -449,8 +438,8 @@ function Approvals() {
                 </tr>
               </thead>
               <tbody>
-                {audit.map(r => (
-                  <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => openDetail(r)}>
+                {rows.map(r => (
+                  <tr key={r.id} data-item-id={r.id} style={{ cursor: 'pointer' }} onClick={() => openDetail(r)}>
                     <td style={{ fontWeight: 500 }}>{moduleLabel(r.module_name)}</td>
                     <td><RequestTypeCell r={r} locale={locale} t={t} /></td>
                     <td>{r.requester_name || '-'}</td>
@@ -467,8 +456,8 @@ function Approvals() {
       )}
 
       <LoadMore
-        loadedCount={tab === 'pending' ? pending.length : tab === 'mine' ? mine.length : audit.length}
-        totalCount={totalCounts[tab]}
+        loadedCount={rows.length}
+        totalCount={totalCount}
         loading={loadingMore}
         t={t}
         onLoadMore={() => load({ append: true })}
@@ -481,12 +470,37 @@ function Approvals() {
           t={t}
           moduleLabel={moduleLabel}
           statusLabel={statusLabel}
-          onClose={() => setDetail(null)}
+          onClose={closeDetail}
           onDecision={submitDecision}
         />
       )}
       <TextEntryDialog open={Boolean(inlineDecision)} title={t('common.dialogs.approvalNotesTitle')} label={inlineDecision?.needsReason ? t('approvals.system.decisionReasonRequired') : t('common.dialogs.approvalNotesLabel')} required={Boolean(inlineDecision?.needsReason)}
         validate={value => (inlineDecision?.needsReason && value.length < MIN_REASON ? t('approvals.system.reasonTooShort') : '')} onSubmit={confirmInlineDecision} onCancel={() => setInlineDecision(null)} />
+    </>
+  );
+}
+
+function Approvals() {
+  const { t } = useLocale();
+  const views = approvalViews(authService.getCurrentUser());
+  const [tab, setTab] = useState(views.pending ? 'pending' : 'mine');
+  const tabs = [
+    views.pending && { key: 'pending', label: t('approvals.system.pendingApprovals'), icon: Inbox },
+    { key: 'mine', label: t('approvals.system.myRequests'), icon: ClipboardList },
+    views.audit && { key: 'audit', label: t('approvals.system.auditLog'), icon: History },
+  ].filter(Boolean);
+
+  return (
+    <div className="page-container">
+      <div className="page-header">
+        <div>
+          <h1>{t('approvals.title')}</h1>
+          <p>{t('approvals.system.reviewAndApprovePendingRequests')}</p>
+        </div>
+      </div>
+      <div className="level-line" />
+      <TabBar items={tabs} active={tab} onSelect={setTab} label={t('approvals.title')} />
+      <ApprovalsSection key={tab} view={tab} />
     </div>
   );
 }
@@ -577,7 +591,7 @@ function ApprovalDetailModal({ detail, tab, locale, t, moduleLabel, statusLabel,
       <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '640px', width: '100%' }}>
         <div className="modal-header">
           <h3 className="modal-title">
-            {moduleLabel(moduleName)} — {requestTypeLabel(req.request_type, locale)} #{req.request_id}
+            {moduleName ? <>{moduleLabel(moduleName)} — {requestTypeLabel(req.request_type, locale)} #{req.request_id}</> : t('approvals.system.requestDetails')}
           </h3>
           <button className="modal-close" onClick={onClose}>&times;</button>
         </div>
@@ -585,6 +599,8 @@ function ApprovalDetailModal({ detail, tab, locale, t, moduleLabel, statusLabel,
         <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
           {loading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
+          ) : !moduleName ? (
+            <div className="alert alert-danger" role="alert">{errorMessage(err, t)}</div>
           ) : (
             <>
               {err && <div className="alert alert-danger" role="alert" style={{ marginBottom: '14px' }}>{errorMessage(err, t)}</div>}
