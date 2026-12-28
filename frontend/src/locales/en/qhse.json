@@ -154,6 +154,15 @@
     "calibrated": "Calibrated",
     "nextDue": "Next due",
     "certificate": "Certificate",
-    "save": "Save"
+    "save": "Save",
+    "inspectionItems": {
+      "ppe": "PPE compliance (helmets, boots, vests)",
+      "scaffolding": "Scaffolding safety",
+      "excavation": "Excavation protection",
+      "electrical": "Electrical safety",
+      "extinguishers": "Fire extinguishers available",
+      "firstAid": "First aid kit available",
+      "housekeeping": "Housekeeping / site cleanliness"
+    }
   }
 }

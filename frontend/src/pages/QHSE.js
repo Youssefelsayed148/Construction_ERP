@@ -487,15 +487,8 @@ function NcrModal({ projectId, locale, t, fromTest, onClose, onSave }) {
 
 // ============ SAFETY INSPECTIONS ============
 
-const DEFAULT_CHECKLIST = [
-  'PPE compliance (helmets, boots, vests)',
-  'Scaffolding safety',
-  'Excavation protection',
-  'Electrical safety',
-  'Fire extinguishers available',
-  'First aid kit available',
-  'Housekeeping / site cleanliness',
-];
+// Recorded on the inspection in the language of the person who makes it.
+const DEFAULT_CHECKLIST = ['ppe', 'scaffolding', 'excavation', 'electrical', 'extinguishers', 'firstAid', 'housekeeping'];
 
 function InspectionsTab({ projectId, locale, t, onChanged }) {
   const can = projectCan(projectId);
@@ -578,7 +571,7 @@ function InspectionsTab({ projectId, locale, t, onChanged }) {
 function InspectionModal({ projectId, locale, t, onClose, onSave }) {
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({ inspection_date: today, findings: '', status: 'pending' });
-  const [checklist, setChecklist] = useState(DEFAULT_CHECKLIST.map(item => ({ item, ok: false, note: '' })));
+  const [checklist, setChecklist] = useState(() => DEFAULT_CHECKLIST.map(key => ({ item: t(`qhse.system.inspectionItems.${key}`), ok: false, note: '' })));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
