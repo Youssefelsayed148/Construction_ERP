@@ -11,7 +11,8 @@ const policy = require('./policy');
 const inProject = (page, tab, module, table) => ({ page, tab, module, table });
 const company = (path, module, action = 'view') => ({ path, module, action });
 
-const PROCUREMENT = (table) => inProject('operations', 'procurement', 'procurement', table);
+// The procurement tab opens on its requests; every other list is a section of it.
+const PROCUREMENT = (section, table) => ({ ...inProject('operations', section ? `procurement&section=${section}` : 'procurement', 'procurement', table) });
 const FINANCE = (table) => inProject('operations', 'finance', 'finance', table);
 // Records that reach their project through another one.
 const VIA_PURCHASE_ORDER = (table) => `(SELECT r.id, po.project_id FROM ${table} r JOIN purchase_orders po ON po.id = r.purchase_order_id)`;
@@ -45,13 +46,13 @@ const RECORDS = {
   near_miss: inProject('hse', 'nearmisses', 'hse', 'near_misses'),
   jsa: inProject('hse', 'jsa', 'hse', 'jsas'),
 
-  purchase_request: PROCUREMENT('purchase_requests'),
-  rfq: PROCUREMENT('rfqs'),
-  rfq_award_recommendation: PROCUREMENT('(SELECT a.id, r.project_id FROM rfq_award_recommendations a JOIN rfqs r ON r.id = a.rfq_id)'),
-  purchase_order: PROCUREMENT('purchase_orders'),
-  material_inspection_request: PROCUREMENT('material_inspection_requests'),
-  goods_receipt_note: PROCUREMENT(VIA_PURCHASE_ORDER('goods_receipt_notes')),
-  supplier_invoice: PROCUREMENT(VIA_PURCHASE_ORDER('supplier_invoices')),
+  purchase_request: PROCUREMENT(null, 'purchase_requests'),
+  rfq: PROCUREMENT('rfqs', 'rfqs'),
+  rfq_award_recommendation: PROCUREMENT('awards', '(SELECT a.id, r.project_id FROM rfq_award_recommendations a JOIN rfqs r ON r.id = a.rfq_id)'),
+  purchase_order: PROCUREMENT('orders', 'purchase_orders'),
+  material_inspection_request: PROCUREMENT('receipts', 'material_inspection_requests'),
+  goods_receipt_note: PROCUREMENT('receipts', VIA_PURCHASE_ORDER('goods_receipt_notes')),
+  supplier_invoice: PROCUREMENT('invoices', VIA_PURCHASE_ORDER('supplier_invoices')),
   payment_application: FINANCE('payment_applications'),
   payment_certificate: FINANCE('payment_certificates'),
   credit_note: FINANCE('credit_notes'),
@@ -70,7 +71,7 @@ const RECORDS = {
   approval_request: company('/my-actions?tab=approvals', 'approvals'),
   invoice: company('/invoices', 'invoices'),
   expense: company('/expenses', 'expenses'),
-  delivery: company('/deliveries', 'procurement', 'receive'),
+  delivery: { receiving: true, table: VIA_PURCHASE_ORDER('deliveries') },
   stock_reservation: company('/reservations', 'warehouses'),
   item: company('/inventory', 'items'),
   // Issue, return and adjustment notes share a table; the note's type is its tab.
@@ -98,6 +99,8 @@ const isId = (value) => Number.isSafeInteger(Number(value)) && Number(value) > 0
 // may(module, action, projectId) from policy rows (policy.loadUserPolicy, or the previewed role's grants).
 const accessFrom = (rows) => (module, action, projectId) => policy.decide({ rows, module, action, projectId }).allowed;
 
+const deliveryLink = (project, item) => `/deliveries?project=${Number(project)}&item=${item}`;
+
 // The link of one record whose project is already known.
 function linkFor({ type, id, projectId, tab }, may) {
   const rule = ruleFor(type);
@@ -105,6 +108,10 @@ function linkFor({ type, id, projectId, tab }, may) {
   if (rule.path) return may(rule.module, rule.action) ? `${rule.path}${rule.path.includes('?') ? '&' : '?'}item=${Number(id)}` : null;
   if (rule.tabbed) return tab && may(rule.module, 'view', projectId) ? `/${rule.page}?tab=${tab}&item=${Number(id)}` : null;
   const project = rule.own ? id : projectId;
+  // Whoever receives deliveries without the procurement grants (the storekeeper) opens an order on the deliveries page.
+  const receives = isId(project) && may('procurement', 'receive', Number(project));
+  if (rule.receiving) return receives ? deliveryLink(project, Number(id)) : null;
+  if (rule === RECORDS.purchase_order && receives && !may('procurement', 'view', Number(project))) return deliveryLink(project, `order-${Number(id)}`);
   if (!isId(project) || !may(rule.module, 'view', Number(project))) return null;
   // The operations page opens for procurement or invoice viewers (frontend utils/projectNav.js); its tabs check their own module.
   if (rule.page === 'operations' && !['procurement', 'invoices'].some((module) => may(module, 'view', Number(project)))) return null;

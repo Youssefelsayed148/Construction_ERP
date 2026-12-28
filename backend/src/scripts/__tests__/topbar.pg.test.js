@@ -57,7 +57,7 @@ describePg('top bar API', () => {
     expect(status).toBe(200);
     const found = (type) => body.data.filter((row) => row.type === type);
     expect(found('project')).toEqual([expect.objectContaining({ id: a.project, title: `${tag}-A`, link: `/projects/${a.project}` })]);
-    expect(found('purchase_order')).toEqual([expect.objectContaining({ id: a.order, link: `/projects/${a.project}/operations?tab=procurement&item=${a.order}` })]);
+    expect(found('purchase_order')).toEqual([expect.objectContaining({ id: a.order, link: `/projects/${a.project}/operations?tab=procurement&section=orders&item=${a.order}` })]);
     expect(found('work_order')).toEqual([expect.objectContaining({ id: a.workOrder, link: `/projects/${a.project}/work-orders?item=${a.workOrder}` })]);
     expect(found('document')).toEqual([expect.objectContaining({ id: a.document, link: `/projects/${a.project}/documents?tab=library&item=${a.document}` })]);
     for (const name of ['B', 'CB', 'POB', 'WOB', 'DOCB', 'INVB']) {
@@ -117,7 +117,7 @@ describePg('top bar API', () => {
     const link = (key) => body.data.find((row) => row.id === ids[key]).link;
     expect(link('mine')).toBe(`/projects/${a.project}/qhse?tab=ncrs&item=${a.ncr}`);
     expect(link('theirs')).toBeNull();
-    expect(link('order')).toBe(`/projects/${a.project}/operations?tab=procurement&item=${a.order}`);
+    expect(link('order')).toBe(`/projects/${a.project}/operations?tab=procurement&section=orders&item=${a.order}`);
     expect(link('action')).toBe(`/projects/${a.project}/qhse?tab=ncrs&item=${a.ncr}`);
     expect(link('manual')).toBe(`/my-actions?item=${manual}`);
     expect(link('stock')).toBe(`/inventory/documents?tab=returns&item=${stock}`);
@@ -126,6 +126,22 @@ describePg('top bar API', () => {
     const items = Object.values((await pm.call('GET', '/api/actions/my')).body.buckets).flat();
     expect(items.find((item) => item.id === action).link).toBe(`/projects/${a.project}/qhse?tab=ncrs&item=${a.ncr}`);
     expect(items.find((item) => item.id === manual)).toMatchObject({ link: null, project_name_en: `${tag}-A`, project_name_ar: `${tag}-A` });
+  });
+
+  test('the storekeeper opens orders and deliveries on the deliveries page, the buyer in procurement', async () => {
+    const delivery = (await one("INSERT INTO deliveries (delivery_number,purchase_order_id) VALUES ($1,$2) RETURNING id", [`${tag}-DL`, a.order])).id;
+    const request = (await one("INSERT INTO purchase_requests (request_number,project_id) VALUES ($1,$2) RETURNING id", [`${tag}-PR`, a.project])).id;
+    const links = async (role) => {
+      const who = await person(role);
+      for (const [type, id] of [['purchase_order', a.order], ['delivery', delivery], ['purchase_request', request]]) {
+        await db.query('INSERT INTO notifications (user_id,title,entity_type,entity_id) VALUES ($1,$2,$2,$3)', [who.id, type, id]);
+      }
+      return Object.fromEntries((await who.call('GET', '/api/notifications')).body.data.map((row) => [row.entity_type, row.link]));
+    };
+    const deliveries = `/deliveries?project=${a.project}&item=`;
+    const procurement = `/projects/${a.project}/operations?tab=procurement`;
+    expect(await links('storekeeper')).toEqual({ purchase_order: `${deliveries}order-${a.order}`, delivery: `${deliveries}${delivery}`, purchase_request: null });
+    expect(await links('procurement_officer')).toEqual({ purchase_order: `${procurement}&section=orders&item=${a.order}`, delivery: `${deliveries}${delivery}`, purchase_request: `${procurement}&item=${request}` });
   });
 
   test('every table a link is read from exists', async () => {
