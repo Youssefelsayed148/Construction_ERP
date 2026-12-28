@@ -251,6 +251,8 @@ router.delete('/recipes/:id/lines/:lineId', authenticate, authorize(), async (re
 // Requirements — derived read path (no writes here, ever)
 // ---------------------------------------------------------------------------
 
+// source_activity_date is the start of the linked activity; required_date is that date less the material's supplier
+// lead time, computed on read so a changed lead time is never stale. Both are null without a linked activity.
 // GET /api/materials/requirements?project_id=&location_id=&boq_item_id=&material_id=&date_from=&date_to=
 router.get('/requirements', authenticate, authorize(), async (req, res) => {
   try {
@@ -266,7 +268,8 @@ router.get('/requirements', authenticate, authorize(), async (req, res) => {
     const page = await queryPaginated(req, res, query, {
       sql: `SELECT mr.*, im.code AS material_code, im.name_en AS material_name_en, im.name_ar AS material_name_ar,
               pl.name AS location_name, bi.code AS boq_item_code, bi.description AS boq_item_description,
-              rec.name AS recipe_name
+              rec.name AS recipe_name,
+              mr.source_activity_date - COALESCE(im.supplier_lead_time_days, 0) AS required_date
        FROM material_requirements mr
        JOIN item_master im ON im.id = mr.material_id
        LEFT JOIN project_locations pl ON pl.id = mr.project_location_id
