@@ -1,19 +1,32 @@
-# 2026-12-28 - Daily-work UI: My Work, menu, phone layout, screen health (Claude Code) - IN PROGRESS, NOT PUSHED, NOT DEPLOYED
+# 2026-12-28 - Daily-work UI: My Work, menu, phone layout, screen health (Claude Code) - STOPPED PART-WAY, PUSHED, NOT DEPLOYED
 
-Branch `feature/daily-work-ui` (local only), from `main` after pull request 61. The owner asked to finish items 1-4 and only note the rest.
+## START HERE to continue (locally or in a remote session)
+1. Check out `feature/daily-work-ui` from GitHub; everything below is on it. No pull request is open. The unfinished form work is on `ui/forms` (17 files plus the live form runner in `frontend/e2e/`), not merged.
+2. Read this section and `docs/FORM_CHECK_FINDINGS.md`, then ask the owner which item under "Next" to start. The owner set all of them aside for later.
+3. A remote session needs its own throwaway PostgreSQL. In `backend/`: `TEST_PG=1 npx jest --config jest.pg.config.js <file>`; the CI workflow `.github/workflows/ci.yml` shows the settings. The helper scripts and database used so far were on the owner's laptop only and are not needed.
+
+Branch `feature/daily-work-ui`, from `main` after pull request 61. The owner asked to finish items 1-4 and only note the rest.
 
 ## Done
 - [x] 1. Grouped menu, My Work as start page, search, project switcher, bell, links to the exact record, simpler project pages, phone layout, stock documents page (`/inventory/documents`), incident alert.
 - [x] 2. Approved access, server side: `actions:respond` (0098), photo upload for site_manager and construction_manager (0099), names-only staff list `GET /api/projects/assignable-people`.
 - [x] 3a. Company pages, administration and dashboard; every frontend call has a backend route (`npm run lint:connections`, also a CI step).
 
-## In progress (helper worktrees in `.claude/worktrees`)
-- [ ] 2/3b. `ui/project`: project pages, their photo buttons, staff list on the project edit page.
-- [ ] 4. `ui/forms`: live check of every form and dialog. It checks and records only; no new fixes.
+- [x] 3b. Project pages (merged from `ui/project`): buttons follow each route's grant, failed loads offer a retry, staff list and photo buttons, material quantities, milestone date can be cleared. Merged WITHOUT running tests on the combined code.
+
+## Unfinished: 4. live check of every form
+Stopped at the owner's request. Raw results are in `docs/FORM_CHECK_FINDINGS.md`: 106 forms run (73 without a reported problem), 82 dialogs run (6 without). They are not triaged. Likely real and worth checking first:
+- dates shown one day early when editing (asset, expense, invoice, employee, project, work order); commit 97f0372 on `ui/forms` addresses dates;
+- a double click saves two records in several dialogs; raw English server text or a browser alert when a save is refused; some fields cannot be cleared.
+`ui/forms` holds fixes 97f0372 (dates, optional amounts, employee status) and d3c83b1 (one shared dialog behaviour), and 40e0e15 (unfinished, unreviewed runner and a maintenance interval check). Merging it conflicts in `backend/src/routes/hr.js` only.
+
+## Failing or unexplained, must be settled before merging to main
+- Playwright desktop on the project branch: `procurement-workspace.spec.js:44` (Procurement tab not found) and `site-report-offline.spec.js:53` ("File Today's Report" not found). Cause unknown.
+- `api-connections.test.js` "every call of the frontend has a route" failed on the project branch (16 calls not worked out there); the merged `ui/connections` resolved those 16, not re-run since.
 
 ## Next - noted by the owner for later, do NOT start without being asked
-- [ ] Run the related tests for the last merged work (`ui/project`, `ui/forms`). The owner asked not to run them now, so that work is merged UNTESTED in combination.
-- [ ] 5. Fix what the form check finds (the list is added here when the check ends).
+- [ ] Run the related tests for the merged project pages (the owner asked not to run them now): Handover, HSE, QHSE, SiteManagement, ProjectDocuments, TransmittalsTab, formPayloads, ProjectPageStates, App.routes, roleTabs, PageSmokeMatrix, `project-button-grants`, `api-connections`, build, Playwright desktop and mobile. After merging `ui/forms`: `form-round-trip.pg`, HR, assets, maintenance, documents, common dialogs.
+- [ ] 5. Finish the form check: triage `docs/FORM_CHECK_FINDINGS.md`, merge `ui/forms`, fix what is confirmed, rerun the affected forms.
 - [ ] 6. Go through the screens as different roles, EN and AR, desktop and phone size, against a real database. Do this before any deployment: so far the new design was tested piece by piece.
 - [ ] 7. Update `docs/ROLES_AND_APPROVALS.md`, `docs/LAUNCH_CHECKLIST.md` (migrations 0098, 0099), `docs/CLOSEOUT_LOG.md`, `docs/CLOSEOUT_PROGRESS.md`; remove the helper worktrees (delete the `node_modules` junctions first), drop the `qdb_*` databases, stop the private test database; full final report.
 - [ ] 8. Project list for the accountants (APPROVED 2026-12-28, build later): project code and name only for `accountant_ar` (creating invoices) and `accountant_ap` (creating expenses). No budget, contract value or project pages. Today `accountant_ar` cannot create an invoice from the Invoices page, and `accountant_ap` saves expenses without a project. Places: `frontend/src/pages/Invoices.js` (`mayChoose`, `InvoiceModal`; it also fills the client from the chosen project), `frontend/src/pages/Expenses.js` (`mayChooseProject`), `frontend/src/pages/company/roleButtons.test.js`.
@@ -40,6 +53,7 @@ Branch `feature/daily-work-ui` (local only), from `main` after pull request 61. 
 
 ## Decisions needed from the owner
 - May owner_ceo and coo decide agent requests? They can open them only (`backend/src/routes/agents.js:152`).
+- project_manager and site roles lack `assets:view` (cannot add equipment to a work order); owner_ceo and coo lack `docs:create` (cannot upload handover evidence); project_manager, projects_director and site_manager lack `reports:export`. Intended?
 
 ## Known smaller gaps
 - Search on Expenses, Legal and Payroll covers loaded rows only; the API has no search there.
@@ -48,7 +62,7 @@ Branch `feature/daily-work-ui` (local only), from `main` after pull request 61. 
 - The demo script's change for the first-password rule was not run against a demo database.
 
 ## Last session
-2026-12-28, Claude Code. Waiting for `ui/project` and `ui/forms`; then merge them without running tests (owner's instruction) and stop.
+2026-12-28, Claude Code. Stopped at the owner's request to shut the laptop down; both branches pushed. Local leftovers on that laptop only: worktrees in `.claude/worktrees`, a private test database, `qdb_*` databases (item 7).
 
 
 # 2026-12-28 - Hardening: roles, approvals, notifications, tabs, finance, stock, launch (Claude Code) - CODE COMPLETE, NOT DEPLOYED
