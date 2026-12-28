@@ -16,16 +16,19 @@ exact `(module, action)` pairs the user would gain and lose. It expands wildcard
 catalog, so a blanket grant counts as every catalog pair. It only runs SELECTs (the test runs it inside a
 `READ ONLY` transaction).
 
-## Run it (restored copy only)
+## Run it (restored copy preferred; it only reads)
 
 ```
 cd backend
-npm run report:legacy-roles                      # tables on the console
-node src/scripts/legacy-role-dry-run.js --csv seats.csv --json report.json
+npm run report:legacy-roles                                   # one block per user on the console
+npm run report:legacy-roles -- --csv users.csv                # the sheet to decide from
+npm run report:legacy-roles -- --seats-csv seats.csv --json report.json
 ```
 
-CSV columns: `seat_id, user_id, name, email, is_active, users_role, project_id, old_role, new_role,
-had_blanket_grant, permissions_before, permissions_after, gained_count, lost_count, lost`.
+`users.csv` has one row per user: `user_id, name, is_active, current_role, suggested_role, decision, gained_count,
+lost_count, permissions_gained, permissions_lost, note`. Write the new role in `decision`. It opens in Excel and
+holds staff names, so keep it private and delete it when the decision is recorded. `seats.csv` is the per-assignment
+detail (`seat_id, user_id, name, email, ...`).
 
 ## Role-level result (seeded catalog: 137 permission pairs)
 
