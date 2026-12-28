@@ -1,0 +1,159 @@
+/* Phone layout (imported by components/layout/MobileNav.js). Rules carry the .app-container prefix because this file is
+   bundled next to theme.css and must win over it whatever the order. */
+
+/* List controls shared by the register pages. */
+.filter-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 20px; }
+.search-box {
+  display: flex; align-items: center; gap: 12px; flex: 1; max-width: 400px; padding: 10px 16px;
+  background: var(--color-surface); border: 1px solid var(--color-surface-raised); border-radius: var(--radius-md);
+}
+.search-box > svg { flex-shrink: 0; color: var(--color-text-secondary); }
+.app-container .search-box .form-input { flex: 1; min-width: 0; padding: 0; background: transparent; border: 0; }
+.search-clear { display: inline-flex; background: none; border: 0; color: var(--color-text-secondary); cursor: pointer; }
+.plain-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.row-toggle { display: inline-flex; padding: 0; background: none; border: 0; color: inherit; cursor: pointer; }
+
+.header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.mobile-nav { display: none; }
+
+@media (max-width: 900px) {
+  .mobile-nav:not([hidden]) {
+    position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 1000; display: flex;
+    padding-block-end: env(safe-area-inset-bottom, 0px);
+    background: var(--color-surface); border-block-start: 1px solid var(--color-surface-raised);
+  }
+  .mobile-nav-item {
+    display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    min-width: 0; min-height: 60px; padding: 6px 2px; background: none; border: 0; border-block-start: 2px solid transparent; cursor: pointer;
+    color: var(--color-text-secondary); font: inherit; font-size: 0.72rem; line-height: 1.2; text-align: center; text-decoration: none;
+  }
+  .mobile-nav-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-nav-item.active { color: var(--color-accent); border-block-start-color: var(--color-accent); font-weight: 600; }
+  .mobile-nav-item:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+  .has-mobile-nav .app-container .main-content { padding-block-end: calc(84px + env(safe-area-inset-bottom, 0px)); }
+
+  /* Below 16px, phones zoom into a field when it is tapped. */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea { font-size: 16px !important; }
+
+  .app-container .form-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .app-container .form-grid > label:not(:has(> input[type='checkbox'], > input[type='radio'])) { display: grid; gap: 6px; }
+  .app-container .form-grid input:not([type='checkbox']):not([type='radio']),
+  .app-container .form-grid select,
+  .app-container .form-grid textarea {
+    width: 100%; min-width: 0; min-height: 48px; padding: 10px 14px;
+    color: var(--color-text-primary); background: var(--color-base); border: 1px solid var(--color-surface-raised); border-radius: var(--radius-md);
+  }
+  .app-container .form-grid > .btn { min-height: 48px; }
+  .app-container input[type='checkbox'],
+  .app-container input[type='radio'] { width: 22px; height: 22px; flex-shrink: 0; }
+  .app-container label:has(> input[type='checkbox'], > input[type='radio']) { min-height: 44px; }
+
+  .app-container .form-control { min-height: 44px; padding: 8px 12px; color: var(--color-text-primary); background: var(--color-base); border: 1px solid var(--color-surface-raised); border-radius: var(--radius-md); }
+  .app-container .header-actions { width: 100%; }
+  .app-container .header-actions .btn { flex: 1 1 100%; }
+  /* Readable in sunlight: plain buttons in the main text colour, fields with a visible edge. */
+  .app-container .main-content .btn:not(.btn-primary, .btn-outline, .btn-danger, .btn-success) { color: var(--color-text-primary); }
+  .app-container .main-content :is(.form-input, .form-select, .form-textarea, .form-control, .form-grid input, .form-grid select):not(:focus) { border-color: rgba(138, 134, 128, 0.45); }
+  .app-container .search-box .form-input { border: 0; }
+  /* The menu button must not cover the title of an open dialog; messages still show above it. */
+  .app-container:has(.modal-overlay) .mobile-menu-button { display: none; }
+  .toast-region { z-index: 1300; }
+
+  /* One scrolling line of filters instead of several rows above the list. */
+  .filter-chips { flex-wrap: nowrap; margin-inline: -10px; padding-inline: 10px; overflow-x: auto; scrollbar-width: none; }
+  .filter-chips::-webkit-scrollbar { display: none; }
+  .filter-chips > .btn { flex: 0 0 auto; }
+  .search-box { max-width: none; padding-block: 2px; padding-inline: 14px 6px; }
+  .search-clear { align-items: center; justify-content: center; width: 44px; height: 44px; }
+}
+
+@media (max-width: 700px) {
+  /* Tables that opt in with .table-cards: each row is a card. Cells carry the column name in data-label;
+     .cell-title is the heading, .cell-actions the buttons, .cell-wide takes the whole width. */
+  .app-container .table-container:has(> .table-cards) { overflow: visible; background: none; border-radius: 0; }
+  .app-container .table.table-cards,
+  .app-container .table.table-cards > tbody { display: block; width: 100%; min-width: 0; }
+  .app-container .table.table-cards > thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .app-container .table.table-cards > tbody > tr {
+    position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px;
+    margin-block-end: 12px; padding: 14px;
+    background: var(--color-surface); border: 1px solid var(--color-surface-raised); border-radius: var(--radius-md);
+  }
+  .app-container .table.table-cards > tbody > tr:last-child { margin-block-end: 0; }
+  .app-container .table.table-cards > tbody > tr.linked-item { background: rgba(201, 162, 75, 0.12); }
+  .app-container .table.table-cards > tbody > tr > td {
+    display: block; min-width: 0; padding: 0; border: 0; text-align: start; overflow-wrap: anywhere;
+  }
+  .app-container .table.table-cards > tbody > tr > td:empty { display: none; }
+  .app-container .table.table-cards > tbody > tr > td[data-label]::before {
+    content: attr(data-label); display: block; margin-block-end: 2px;
+    color: var(--color-text-secondary); font-family: var(--font-body); font-size: 12px; font-weight: 400;
+  }
+  html[dir='rtl'] .app-container .table.table-cards > tbody > tr > td[data-label]::before { font-family: var(--font-arabic); }
+  /* Screen readers already announce the column header. */
+  @supports (content: 'a' / '') {
+    .app-container .table.table-cards > tbody > tr > td[data-label]::before { content: attr(data-label) / ''; }
+  }
+  .app-container .table.table-cards > tbody > tr > .cell-title {
+    grid-column: 1 / -1; order: -1; font-size: 16px; font-weight: 600; line-height: 1.4;
+  }
+  .app-container .table.table-cards > tbody > tr > .cell-wide,
+  .app-container .table.table-cards > tbody > tr > .cell-actions { grid-column: 1 / -1; }
+  .app-container .table.table-cards .cell-actions > div { flex-wrap: wrap; }
+  .app-container .table.table-cards .cell-actions:has(> div:empty) { display: none; }
+  .app-container .table.table-cards .cell-actions .btn { flex: 1 1 40%; min-height: 44px; }
+  .app-container .table.table-cards .cell-actions > .btn { width: 100%; }
+  /* Icon buttons show their name: there is room, and no hover on a phone. */
+  .app-container .table.table-cards .cell-actions .btn[aria-label]::after { content: attr(aria-label); font-size: 14px; }
+  @supports (content: 'a' / '') {
+    .app-container .table.table-cards .cell-actions .btn[aria-label]::after { content: attr(aria-label) / ''; }
+  }
+  .app-container .table.table-cards .cell-wide > .form-input { min-height: 48px; }
+  /* A row that opens: its arrow sits in the corner, beside the title. */
+  .app-container .table.table-cards > tbody > tr > .cell-corner { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; }
+  .cell-corner .row-toggle { align-items: center; justify-content: center; width: 44px; height: 44px; }
+  .app-container .table.table-cards > tbody > tr > .cell-corner + .cell-title { padding-inline-end: 40px; }
+  .app-container .table.table-cards > tbody > .row-details { padding: 0; background: none; border: 0; }
+  .app-container .table.table-cards > tbody > .row-details > td { padding: 0 !important; }
+
+  /* Dialogs fill what is visible above the keyboard; the buttons stay at its lower edge. A plain question stays small. */
+  .app-container .modal-overlay {
+    inset-block: var(--visible-top, 0px) auto; height: 100dvh; height: var(--visible-height, 100dvh); padding: 0; align-items: stretch; z-index: 1210;
+  }
+  .app-container .modal-overlay > .modal { max-width: none !important; height: 100%; max-height: none; border: 0; border-radius: 0; }
+  .app-container .modal-overlay:has(> .modal:not(:has(.form-group, input, select, textarea, table))) { align-items: flex-end; }
+  .app-container .modal-overlay > .modal:not(:has(.form-group, input, select, textarea, table)) {
+    height: auto; max-height: 100%; border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  .app-container .modal > form { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
+  .app-container .modal-overlay .modal-header { padding: 10px 16px; }
+  .app-container .modal-overlay .modal-body { min-height: 0; padding: 16px; overscroll-behavior: contain; }
+  .app-container .modal-overlay .modal-footer { padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .app-container .modal-overlay .modal-footer .btn { flex: 1; min-height: 48px; }
+  .app-container .modal-overlay .modal-close { width: 44px; height: 44px; }
+  .app-container .modal-body .form-actions {
+    position: sticky; inset-block-end: -16px; z-index: 1; margin-inline: -16px; padding: 10px 16px;
+    background: var(--color-surface); border-block-start: 1px solid var(--color-surface-raised);
+  }
+  .app-container .modal-body .form-actions .btn { flex: 1; }
+  /* What went wrong stays in sight above the buttons, wherever the form is scrolled to. */
+  .app-container .modal-overlay .modal-body .alert-danger {
+    position: sticky; inset-block-end: 0; z-index: 1; margin-block-end: 0;
+    background: linear-gradient(rgba(168, 67, 58, 0.15), rgba(168, 67, 58, 0.15)), var(--color-surface);
+  }
+  .app-container .modal .responsive-grid--two,
+  .app-container .modal .responsive-grid--three,
+  .app-container .modal .responsive-grid--four,
+  .app-container .modal .responsive-grid--five-mixed { grid-template-columns: minmax(0, 1fr); }
+
+  /* Totals above a list take one line each. */
+  .app-container .page-container > .stats-grid > .stat-card:has(> .stat-value + .stat-label:last-child) {
+    display: flex; flex-direction: row-reverse; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 14px;
+  }
+  .app-container .page-container > .stats-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

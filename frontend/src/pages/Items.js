@@ -1,11 +1,16 @@
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { apiBody } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { canAccessAdminArea } from './AdminWorkspace';
 import { useLocale } from '../hooks/useLocale';
 import { localizedName } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
-import { Search, Plus, Edit, Trash2, Package, X, RotateCcw } from 'lucide-react';
+import { Search, Plus, Edit, Eye, Trash2, Package, X, RotateCcw, ClipboardList } from 'lucide-react';
 import ReasonDialog from '../components/common/ReasonDialog';
 import LoadMore from '../components/common/LoadMore';
+import { mayLoad } from '../utils/access';
+import { authService } from '../services/api';
+import { ErrorState } from '../components/common/States';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -14,10 +19,7 @@ const headers = () => {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 };
 
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
+const fetchApi = (url, options) => apiBody(url, { headers: headers(), ...options });
 
 const CATEGORY_LABELS = {
   en: {
@@ -70,10 +72,15 @@ const SUB_CATEGORY_LABELS = {
 
 function Items() {
   const { t, locale } = useLocale();
+  const user = authService.getCurrentUser();
+  const mayCreate = mayLoad(user, 'items', 'create');
+  const mayEdit = mayLoad(user, 'items', 'edit');
+  const mayDelete = mayLoad(user, 'items', 'delete');
   const [items, setItems] = useState([]);
   const itemsLength = useRef(0);
   itemsLength.current = items.length;
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -87,6 +94,7 @@ function Items() {
 
   const loadItems = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       if (selectedCategory) params.append('category', selectedCategory);
@@ -99,7 +107,7 @@ function Items() {
         setItems(current => append ? [...current, ...(res.data || [])] : (res.data || []));
         setTotalCount(res.totalCount ?? null);
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [selectedCategory, searchQuery, showDeleted]);
 
@@ -136,16 +144,19 @@ function Items() {
           <h1>{t('common.nav.inventory')}</h1>
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('inventory.system.constructionMaterialsCatalog')}</p>
         </div>
-        <button className="btn btn-primary" onClick={() => { setEditingItem(null); setShowModal(true); }}>
-          <Plus size={16} />
-          {t('inventory.system.addItem')}
-        </button>
+        <div className="header-actions">
+          {canAccessAdminArea(user, 'inventory-documents') && <Link className="btn" to="/inventory/documents"><ClipboardList size={16} aria-hidden="true" /> {t('inventory.stockDocuments')}</Link>}
+          {mayCreate && <button className="btn btn-primary" onClick={() => { setEditingItem(null); setShowModal(true); }}>
+            <Plus size={16} />
+            {t('inventory.system.addItem')}
+          </button>}
+        </div>
       </div>
 
       <div className="level-line" />
 
       {/* Category tabs */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
+      <div className="filter-chips">
         <button
           className={`btn ${!selectedCategory ? 'btn-primary' : ''}`}
           style={{ padding: '6px 16px', fontSize: '13px' }}
@@ -167,17 +178,18 @@ function Items() {
 
       {/* Search */}
       <div style={{ marginBottom: '20px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'var(--color-surface)', padding: '10px 16px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-surface-raised)', maxWidth: '400px' }}>
+        <div className="search-box">
           <Search size={16} style={{ color: 'var(--color-text-secondary)' }} />
           <input
             className="form-input"
-            style={{ background: 'transparent', border: 'none', padding: '0', flex: 1 }}
+            enterKeyHint="search"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder={t('inventory.system.searchItems')}
+            aria-label={t('inventory.system.searchItems')}
           />
           {searchQuery && (
-            <button onClick={() => setSearchQuery('')} style={{ background: 'none', border: 'none', color: 'var(--color-text-secondary)', cursor: 'pointer' }}>
+            <button type="button" className="search-clear" aria-label={t('navigation.mobile.clearSearch')} onClick={() => setSearchQuery('')}>
               <X size={16} />
             </button>
           )}
@@ -190,11 +202,12 @@ function Items() {
       </label>
 
       {/* Items table */}
+      {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadItems()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
           <span className="spinner" />
         </div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 ? !loadError && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <Package size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
@@ -203,37 +216,37 @@ function Items() {
         </div>
       ) : (
         <div className="table-container">
-          <table className="table">
+          <table className="table table-cards" role="table">
             <thead>
-              <tr>
-                <th>{t('common.code')}</th>
-                <th>{t('common.name')}</th>
-                <th>{t('common.category')}</th>
-                <th>{t('common.unit')}</th>
-                <th>{t('common.status')}</th>
-                <th>{t('common.actions')}</th>
+              <tr role="row">
+                <th role="columnheader">{t('common.code')}</th>
+                <th role="columnheader">{t('common.name')}</th>
+                <th role="columnheader">{t('common.category')}</th>
+                <th role="columnheader">{t('common.unit')}</th>
+                <th role="columnheader">{t('common.status')}</th>
+                <th role="columnheader">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody>
               {items.map(item => (
-                <tr key={item.id}>
-                  <td style={{ fontFamily: 'monospace', color: 'var(--color-accent)' }}>{item.code}</td>
-                  <td>{itemName(item)}</td>
-                  <td style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>
+                <tr role="row" key={item.id} data-item-id={item.id}>
+                  <td role="cell" data-label={t('common.code')} style={{ fontFamily: 'monospace', color: 'var(--color-accent)' }}>{item.code}</td>
+                  <td role="cell" className="cell-title">{itemName(item)}</td>
+                  <td role="cell" data-label={t('common.category')} style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>
                     {categoryLabel(item.category)}{item.sub_category ? ` → ${SUB_CATEGORY_LABELS[locale]?.[item.sub_category] || item.sub_category}` : ''}
                   </td>
-                  <td>{unitLabel(item.unit)}</td>
-                  <td>
+                  <td role="cell" data-label={t('common.unit')}>{unitLabel(item.unit)}</td>
+                  <td role="cell" data-label={t('common.status')}>
                     <span className={`badge ${item.is_active ? 'badge-success' : 'badge-danger'}`}>
                       {item.deleted_at ? t('inventory.record.deletedBadge') : item.is_active ? t('common.statuses.active') : t('common.statuses.inactive')}
                     </span>
                   </td>
-                  <td>
+                  <td role="cell" className="cell-actions">
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      <button className="btn" style={{ padding: '6px 10px' }} onClick={() => { setEditingItem(item); setShowModal(true); }}>
-                        <Edit size={14} />
+                      <button className="btn" style={{ padding: '6px 10px' }} title={t(mayEdit ? 'common.edit' : 'common.view')} aria-label={t(mayEdit ? 'common.edit' : 'common.view')} onClick={() => { setEditingItem(item); setShowModal(true); }}>
+                        {mayEdit ? <Edit size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                       </button>
-                      {item.deleted_at ? (
+                      {!mayDelete ? null : item.deleted_at ? (
                         <button className="btn" style={{ padding: '6px 10px' }} title={t('inventory.record.restore')} aria-label={t('inventory.record.restore')} onClick={() => restoreItem(item.id)}>
                           <RotateCcw size={14} />
                         </button>
@@ -265,6 +278,7 @@ function Items() {
 
       {/* Create/Edit Modal */}
       {showModal && <ItemModal
+        readOnly={Boolean(editingItem) && !mayEdit}
         item={editingItem}
         locale={locale}
         t={t}
@@ -275,7 +289,7 @@ function Items() {
   );
 }
 
-function ItemModal({ item, locale, t, onClose, onSave }) {
+function ItemModal({ readOnly, item, locale, t, onClose, onSave }) {
   const isEdit = !!item;
   const [form, setForm] = useState({
     category: item?.category || 'raw_material',
@@ -333,23 +347,23 @@ function ItemModal({ item, locale, t, onClose, onSave }) {
           <h3 className="modal-title">
             {isEdit ? (t('inventory.system.edit', { code: item.code })) : (t('inventory.system.addNewItem'))}
           </h3>
-          <button className="modal-close" onClick={onClose}>&times;</button>
+          <button type="button" className="modal-close" aria-label={t('common.close')} onClick={onClose}>&times;</button>
         </div>
         <div className="modal-body">
-          <form onSubmit={handleSubmit}>
+          <form id="item-form" onSubmit={handleSubmit}><fieldset className="plain-fieldset" disabled={readOnly}>
             <div className="modal-form" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
-                  <label className="form-label">{t('inventory.system.code')}</label>
-                  <input
+                  <label className="form-label" htmlFor="item-code">{t('inventory.system.code')}</label>
+                  <input id="item-code"
                     className="form-input"
                     value={isEdit ? item.code : (t('inventory.system.autoGenerated'))}
                     disabled
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">{t('inventory.system.unit')}</label>
-                  <select className="form-select" value={form.unit} onChange={e => handleChange('unit', e.target.value)}>
+                  <label className="form-label" htmlFor="item-unit">{t('inventory.system.unit')}</label>
+                  <select id="item-unit" className="form-select" value={form.unit} onChange={e => handleChange('unit', e.target.value)}>
                     {ALL_UNITS.map(u => <option key={u} value={u}>{UNIT_LABELS[locale]?.[u] || u}</option>)}
                   </select>
                 </div>
@@ -357,14 +371,14 @@ function ItemModal({ item, locale, t, onClose, onSave }) {
 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
-                  <label className="form-label">{t('inventory.system.category')}</label>
-                  <select className="form-select" value={form.category} onChange={e => handleChange('category', e.target.value)}>
+                  <label className="form-label" htmlFor="item-category">{t('inventory.system.category')}</label>
+                  <select id="item-category" className="form-select" value={form.category} onChange={e => handleChange('category', e.target.value)}>
                     {CATEGORIES.map(c => <option key={c} value={c}>{CATEGORY_LABELS_EN_AR[c] || c}</option>)}
                   </select>
                 </div>
                 <div className="form-group">
-                  <label className="form-label">{t('inventory.system.subCategory')}</label>
-                  <select className="form-select" value={form.sub_category} onChange={e => handleChange('sub_category', e.target.value)}>
+                  <label className="form-label" htmlFor="item-sub-category">{t('inventory.system.subCategory')}</label>
+                  <select id="item-sub-category" className="form-select" value={form.sub_category} onChange={e => handleChange('sub_category', e.target.value)}>
                     <option value="">-- {t('inventory.system.selectSubCategory')} --</option>
                     {form.sub_category && !subCategoryOptions.includes(form.sub_category) && (
                       <option value={form.sub_category} disabled>{form.sub_category}</option>
@@ -378,18 +392,18 @@ function ItemModal({ item, locale, t, onClose, onSave }) {
 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
-                  <label className="form-label">{t('inventory.system.englishName')}</label>
-                  <input className="form-input" value={form.name_en} onChange={e => handleChange('name_en', e.target.value)} required />
+                  <label className="form-label" htmlFor="item-name-en">{t('inventory.system.englishName')}</label>
+                  <input id="item-name-en" className="form-input" value={form.name_en} onChange={e => handleChange('name_en', e.target.value)} required />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">الاسم العربي *</label>
-                  <input className="form-input" value={form.name_ar} onChange={e => handleChange('name_ar', e.target.value)} required />
+                  <label className="form-label" htmlFor="item-name-ar">الاسم العربي *</label>
+                  <input id="item-name-ar" className="form-input" value={form.name_ar} onChange={e => handleChange('name_ar', e.target.value)} required />
                 </div>
               </div>
 
               <div className="form-group">
-                <label className="form-label">{t('common.description')}</label>
-                <textarea className="form-textarea" value={form.description} onChange={e => handleChange('description', e.target.value)} />
+                <label className="form-label" htmlFor="item-description">{t('common.description')}</label>
+                <textarea id="item-description" className="form-textarea" value={form.description} onChange={e => handleChange('description', e.target.value)} />
               </div>
 
               <div className="form-group">
@@ -401,13 +415,13 @@ function ItemModal({ item, locale, t, onClose, onSave }) {
 
               {error && <div className="alert alert-danger">{errorMessage(error, t)}</div>}
             </div>
-          </form>
+          </fieldset></form>
         </div>
         <div className="modal-footer">
-          <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
-          <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
+          <button className="btn" onClick={onClose}>{t(readOnly ? 'common.close' : 'common.cancel')}</button>
+          {!readOnly && <button type="submit" form="item-form" className="btn btn-primary" disabled={saving}>
             {saving ? <span className="spinner" /> : t('common.save')}
-          </button>
+          </button>}
         </div>
       </div>
     </div>

@@ -82,7 +82,7 @@ describe('Expenses screen', () => {
     await fill(modal, 1, '1500');
     await act(async () => { container.querySelector('.modal-footer .btn-primary').click(); });
     await flush();
-    const alert = container.querySelector('.alert-danger');
+    const alert = container.querySelector('.modal .alert-danger'); // the list behind it failed too and says so on its own
     expect(alert).not.toBe(null);
     expect(alert.textContent).toBe('Cannot reach the server. Check your connection.');
     expect(container.querySelector('.modal')).not.toBe(null); // modal stays open on failure

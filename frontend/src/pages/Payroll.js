@@ -1,14 +1,16 @@
 import { apiBody } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
-import { Search, Plus, DollarSign, CheckCircle, ChevronDown, ChevronRight, X } from 'lucide-react';
+import { Search, Plus, DollarSign, CheckCircle, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { formatCurrency, localizedName } from '../utils/formatters';
 import { useToast } from '../components/common/Toast';
 import { can } from '../utils/access';
 import { isTopRole } from '../utils/roles';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
+import { ErrorState } from '../components/common/States';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -20,7 +22,8 @@ const headers = () => {
 const fetchApi = (url, options) => apiBody(url, { headers: headers(), ...options });
 
 function Payroll() {
-  const { t, locale } = useLocale();
+  const { t, locale, dir } = useLocale();
+  const ForwardIcon = dir === 'rtl' ? ChevronLeft : ChevronRight;
   const { showToast } = useToast();
   const user = authService.getCurrentUser();
   const mayPrepare = can(user, 'payroll', 'create');
@@ -39,6 +42,7 @@ function Payroll() {
   const [periods, setPeriods] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = periods.length;
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -49,6 +53,7 @@ function Payroll() {
 
   const loadPeriods = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       if (searchQuery) params.append('search', searchQuery);
@@ -56,7 +61,7 @@ function Payroll() {
       params.append('offset', String(append ? rowsLength.current : 0));
       const res = await fetchApi(`${API_URL}/payroll?${params}`);
       if (res.success) { setPeriods(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [searchQuery]);
 
@@ -78,6 +83,16 @@ function Payroll() {
       finally { setExpandedLoading(prev => ({ ...prev, [periodId]: false })); }
     }
   };
+
+  // A link to one period (/hr/payroll?item=4) opens its employees once the list shows it.
+  const linkedId = useSearchParams()[0].get('item');
+  const openedLink = useRef(null);
+  useEffect(() => {
+    const period = linkedId !== openedLink.current && periods.find((row) => String(row.id) === linkedId);
+    if (!period) return;
+    openedLink.current = linkedId;
+    if (!expandedRows[period.id]) toggleExpand(period.id);
+  });
 
   const MONTH_LABELS = {
     en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
@@ -107,28 +122,30 @@ function Payroll() {
       <div className="level-line" />
 
       <div style={{ marginBottom: '20px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'var(--color-surface)', padding: '10px 16px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-surface-raised)', maxWidth: '400px' }}>
+        <div className="search-box">
           <Search size={16} style={{ color: 'var(--color-text-secondary)' }} />
           <input
             className="form-input"
-            style={{ background: 'transparent', border: 'none', padding: '0', flex: 1 }}
+            enterKeyHint="search"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder={t('payroll.system.searchPayrollPeriod')}
+            aria-label={t('payroll.system.searchPayrollPeriod')}
           />
           {searchQuery && (
-            <button onClick={() => setSearchQuery('')} style={{ background: 'none', border: 'none', color: 'var(--color-text-secondary)', cursor: 'pointer' }}>
+            <button type="button" className="search-clear" aria-label={t('navigation.mobile.clearSearch')} onClick={() => setSearchQuery('')}>
               <X size={16} />
             </button>
           )}
         </div>
       </div>
 
+      {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadPeriods()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
           <span className="spinner" />
         </div>
-      ) : periods.length === 0 ? (
+      ) : periods.length === 0 ? !loadError && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <DollarSign size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
@@ -137,28 +154,29 @@ function Payroll() {
         </div>
       ) : (
         <div className="table-container">
-          <table className="table">
+          <table className="table table-cards" role="table">
             <thead>
-              <tr>
-                <th style={{ width: '40px' }} />
-                <th>{t('payroll.system.period')}</th>
-                <th>{t('payroll.system.employees')}</th>
-                <th>{t('payroll.system.totalNet')}</th>
-                <th>{t('common.status')}</th>
-                <th>{t('payroll.system.posted')}</th>
-                <th>{t('common.actions')}</th>
+              <tr role="row">
+                <th role="columnheader" style={{ width: '40px' }} />
+                <th role="columnheader">{t('payroll.system.period')}</th>
+                <th role="columnheader">{t('payroll.system.employees')}</th>
+                <th role="columnheader">{t('payroll.system.totalNet')}</th>
+                <th role="columnheader">{t('common.status')}</th>
+                <th role="columnheader">{t('payroll.system.posted')}</th>
+                <th role="columnheader">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody>
               {periods.map(period => (
                 <React.Fragment key={period.id}>
-                  <tr onClick={() => toggleExpand(period.id)} style={{ cursor: 'pointer' }}>
-                    <td style={{ color: 'var(--color-text-secondary)' }}>
-                      {expandedRows[period.id]
-                        ? <ChevronDown size={16} />
-                        : <ChevronRight size={16} />}
+                  <tr role="row" data-item-id={period.id} onClick={() => toggleExpand(period.id)} style={{ cursor: 'pointer' }}>
+                    <td role="cell" className="cell-corner">
+                      <button type="button" className="row-toggle" aria-expanded={Boolean(expandedRows[period.id])} aria-label={t('payroll.system.showEmployees')}
+                        onClick={(event) => { event.stopPropagation(); toggleExpand(period.id); }}>
+                        {expandedRows[period.id] ? <ChevronDown size={16} aria-hidden="true" /> : <ForwardIcon size={16} aria-hidden="true" />}
+                      </button>
                     </td>
-                    <td>
+                    <td role="cell" className="cell-title">
                       <div>
                         <span style={{ fontWeight: 500 }}>{period.period_name || `${monthLabel(period.month)} ${period.year}`}</span>
                         <span style={{ color: 'var(--color-text-secondary)', fontSize: '12px', display: 'block' }}>
@@ -166,11 +184,11 @@ function Payroll() {
                         </span>
                       </div>
                     </td>
-                    <td>{period.total_employees || 0}</td>
-                    <td style={{ fontFamily: 'monospace', color: 'var(--color-accent)', fontWeight: 600 }}>
+                    <td role="cell" data-label={t('payroll.system.employees')}>{period.total_employees || 0}</td>
+                    <td role="cell" data-label={t('payroll.system.totalNet')} style={{ fontFamily: 'monospace', color: 'var(--color-accent)', fontWeight: 600 }}>
                       {period.total_net_salary != null ? formatCurrency(period.total_net_salary) : '—'}
                     </td>
-                    <td>
+                    <td role="cell" data-label={t('common.status')}>
                       <span className={`badge ${period.status === 'approved' ? 'badge-success' : period.status === 'draft' ? 'badge-warning' : period.status === 'paid' ? 'badge-info' : 'badge-danger'}`}>
                         {period.status === 'draft' ? (t('payroll.system.draft'))
                           : period.status === 'approved' ? (t('payroll.system.approved'))
@@ -179,14 +197,14 @@ function Payroll() {
                           : period.status || '—'}
                       </span>
                     </td>
-                    <td>
+                    <td role="cell" data-label={t('payroll.system.posted')}>
                       <span className={`badge ${period.posted_to_finance ? 'badge-success' : 'badge-info'}`}>
                         {period.posted_to_finance
                           ? <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><CheckCircle size={12} />{t('payroll.system.yes')}</span>
                           : (t('payroll.system.no'))}
                       </span>
                     </td>
-                    <td>
+                    <td role="cell" className="cell-actions">
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                         {period.status === 'draft' && maySubmit && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, submit(period), t('common.actionsMenu.sentForApproval'))}>{t('common.actionsMenu.sendForApproval')}</button>}
                         {period.status === 'rejected' && mayPrepare && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, update(period, { status: 'draft' }), t('payroll.system.updated'))}>{t('payroll.system.backToDraft')}</button>}
@@ -196,35 +214,35 @@ function Payroll() {
                     </td>
                   </tr>
                   {expandedRows[period.id] && (
-                    <tr>
+                    <tr role="row" className="row-details">
                       <td />
-                      <td colSpan="6" style={{ padding: '0 16px 12px 16px' }}>
+                      <td role="cell" className="cell-wide" colSpan="6" style={{ padding: '0 16px 12px 16px' }}>
                         {expandedLoading[period.id] ? (
                           <div style={{ display: 'flex', justifyContent: 'center', padding: '16px' }}>
                             <span className="spinner" />
                           </div>
                         ) : (
                           <div className="table-container" style={{ background: 'var(--color-base)', borderRadius: 'var(--radius-md)' }}>
-                            <table className="table" style={{ fontSize: '13px' }}>
+                            <table className="table table-cards" role="table" style={{ fontSize: '13px' }}>
                               <thead>
-                                <tr>
-                                  <th>{t('payroll.system.employee')}</th>
-                                  <th>{t('payroll.system.basicSalary')}</th>
-                                  <th>{t('payroll.system.netSalary')}</th>
+                                <tr role="row">
+                                  <th role="columnheader">{t('payroll.system.employee')}</th>
+                                  <th role="columnheader">{t('payroll.system.basicSalary')}</th>
+                                  <th role="columnheader">{t('payroll.system.netSalary')}</th>
                                 </tr>
                               </thead>
                               <tbody>
                                 {(expandedData[period.id] || []).length === 0 ? (
-                                  <tr>
-                                    <td colSpan="3" style={{ textAlign: 'center', color: 'var(--color-text-secondary)', padding: '20px' }}>
+                                  <tr role="row">
+                                    <td role="cell" className="cell-wide" colSpan="3" style={{ textAlign: 'center', color: 'var(--color-text-secondary)', padding: '20px' }}>
                                       {t('payroll.system.noDetailsAvailable')}
                                     </td>
                                   </tr>
                                 ) : (expandedData[period.id] || []).map((item, idx) => (
-                                  <tr key={`${period.id}-detail-${idx}`}>
-                                    <td>{localizedName(item, locale, ['name', 'employee_name'])}</td>
-                                    <td style={{ fontFamily: 'monospace' }}>{item.basic_salary ? formatCurrency(item.basic_salary) : '—'}</td>
-                                    <td style={{ fontFamily: 'monospace', color: 'var(--color-accent)', fontWeight: 500 }}>{item.net_salary ? formatCurrency(item.net_salary) : '—'}</td>
+                                  <tr role="row" key={`${period.id}-detail-${idx}`}>
+                                    <td role="cell" className="cell-title">{localizedName(item, locale, ['name', 'employee_name'])}</td>
+                                    <td role="cell" data-label={t('payroll.system.basicSalary')} style={{ fontFamily: 'monospace' }}>{item.basic_salary ? formatCurrency(item.basic_salary) : '—'}</td>
+                                    <td role="cell" data-label={t('payroll.system.netSalary')} style={{ fontFamily: 'monospace', color: 'var(--color-accent)', fontWeight: 500 }}>{item.net_salary ? formatCurrency(item.net_salary) : '—'}</td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -295,18 +313,18 @@ function CreatePayrollModal({ locale, t, onClose, onSave }) {
       <div className="modal" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h3 className="modal-title">{t('payroll.system.createPayrollPeriod')}</h3>
-          <button className="modal-close" onClick={onClose}>&times;</button>
+          <button type="button" className="modal-close" aria-label={t('common.close')} onClick={onClose}>&times;</button>
         </div>
         <div className="modal-body">
-          <form onSubmit={handleSubmit}>
+          <form id="payroll-form" onSubmit={handleSubmit}>
             <div className="modal-form" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <p style={{ color: 'var(--color-text-secondary)', fontSize: '13px', marginBottom: '8px' }}>
                 {t('payroll.system.thisWillAutoGeneratePayrollForAllActiveEmployeesFor')}
               </p>
 
               <div className="form-group">
-                <label className="form-label">{t('payroll.system.month')}</label>
-                <select className="form-select" value={form.month} onChange={e => handleChange('month', e.target.value)} required>
+                <label className="form-label" htmlFor="payroll-month">{t('payroll.system.month')}</label>
+                <select id="payroll-month" className="form-select" value={form.month} onChange={e => handleChange('month', e.target.value)} required>
                   {MONTH_LABELS[locale || 'en'].map((label, idx) => (
                     <option key={idx + 1} value={idx + 1}>{label}</option>
                   ))}
@@ -314,8 +332,8 @@ function CreatePayrollModal({ locale, t, onClose, onSave }) {
               </div>
 
               <div className="form-group">
-                <label className="form-label">{t('payroll.system.year')}</label>
-                <select className="form-select" value={form.year} onChange={e => handleChange('year', e.target.value)} required>
+                <label className="form-label" htmlFor="payroll-year">{t('payroll.system.year')}</label>
+                <select id="payroll-year" className="form-select" value={form.year} onChange={e => handleChange('year', e.target.value)} required>
                   {years.map(y => <option key={y} value={y}>{y}</option>)}
                 </select>
               </div>
@@ -332,7 +350,7 @@ function CreatePayrollModal({ locale, t, onClose, onSave }) {
         </div>
         <div className="modal-footer">
           <button className="btn" onClick={onClose} disabled={creating}>{t('common.cancel')}</button>
-          <button className="btn btn-primary" onClick={handleSubmit} disabled={creating}>
+          <button type="submit" form="payroll-form" className="btn btn-primary" disabled={creating}>
             {creating ? <span className="spinner" /> : (t('payroll.system.generate'))}
           </button>
         </div>

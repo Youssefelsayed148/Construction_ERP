@@ -1,4 +1,4 @@
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { apiBody } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
@@ -7,6 +7,8 @@ import { formatCurrency, formatDate, formatPercent, localizedName } from '../uti
 import { can, canSeeProjectMoney, mayLoad } from '../utils/access';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
+import { errorMessage } from '../utils/errorMessage';
+import { ErrorState } from '../components/common/States';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -15,10 +17,7 @@ const headers = () => {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 };
 
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
+const fetchApi = (url, options) => apiBody(url, { headers: headers(), ...options });
 
 const STATUS_LABELS = {
   en: { planning: 'Planning', active: 'Active', on_hold: 'On Hold', completed: 'Completed', closed: 'Closed' },
@@ -51,6 +50,7 @@ function Projects() {
   projectsLength.current = projects.length;
   const [portfolio, setPortfolio] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
@@ -60,6 +60,7 @@ function Projects() {
 
   const loadProjects = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       if (statusFilter) params.append('status', statusFilter);
@@ -72,7 +73,7 @@ function Projects() {
         setProjects(current => append ? [...current, ...(res.data || [])] : (res.data || []));
         setTotalCount(res.totalCount ?? null);
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [statusFilter, typeFilter, searchQuery]);
 
@@ -154,7 +155,7 @@ function Projects() {
       )}
 
       {/* Status filter tabs */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
+      <div className="filter-chips">
         <button
           className={`btn ${!statusFilter ? 'btn-primary' : ''}`}
           style={{ padding: '6px 16px', fontSize: '13px' }}
@@ -176,17 +177,18 @@ function Projects() {
 
       {/* Type filter + Search row */}
       <div style={{ display: 'flex', gap: '16px', marginBottom: '20px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'var(--color-surface)', padding: '10px 16px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-surface-raised)', maxWidth: '400px', flex: 1 }}>
+        <div className="search-box">
           <Search size={16} style={{ color: 'var(--color-text-secondary)' }} />
           <input
             className="form-input"
-            style={{ background: 'transparent', border: 'none', padding: '0', flex: 1 }}
+            enterKeyHint="search"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder={t('projects.system.searchProjects')}
+            aria-label={t('projects.system.searchProjects')}
           />
           {searchQuery && (
-            <button onClick={() => setSearchQuery('')} style={{ background: 'none', border: 'none', color: 'var(--color-text-secondary)', cursor: 'pointer' }}>
+            <button type="button" className="search-clear" aria-label={t('navigation.mobile.clearSearch')} onClick={() => setSearchQuery('')}>
               <X size={16} />
             </button>
           )}
@@ -202,11 +204,12 @@ function Projects() {
       </div>
 
       {/* Project cards */}
+      {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadProjects()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
           <span className="spinner" />
         </div>
-      ) : projects.length === 0 ? (
+      ) : projects.length === 0 ? !loadError && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <Briefcase size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
@@ -218,6 +221,7 @@ function Projects() {
           {projects.map(p => (
             <div
               key={p.id}
+              data-item-id={p.id}
               className="card"
               style={{ cursor: 'pointer', padding: '20px', transition: 'border-color var(--transition-fast)' }}
               onClick={() => navigate(`/projects/${p.id}`)}

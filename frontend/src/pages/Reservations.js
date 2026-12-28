@@ -132,7 +132,7 @@ function Reservations() {
             </select>
           </label>
           <label>{t('inventory.reservations.quantity')}
-            <input required type="number" min="0.001" step="0.001" value={form.quantity}
+            <input required type="number" inputMode="decimal" min="0.001" step="0.001" value={form.quantity}
               onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
           </label>
           <label>{t('inventory.reservations.warehouse')}
@@ -161,27 +161,27 @@ function Reservations() {
         </div>
       ) : (
         <div className="table-container">
-          <table className="table">
-            <thead><tr>
-              <th>{t('inventory.reservations.material')}</th>
-              <th>{t('common.quantity')}</th>
-              <th>{t('inventory.reservations.project')}</th>
-              <th>{t('common.status')}</th>
-              <th>{t('inventory.reservations.expiresAt')}</th>
-              <th>{t('inventory.reservations.createdAt')}</th>
-              {canManage && <th>{t('common.actions')}</th>}
+          <table className="table table-cards" role="table">
+            <thead><tr role="row">
+              <th role="columnheader">{t('inventory.reservations.material')}</th>
+              <th role="columnheader">{t('common.quantity')}</th>
+              <th role="columnheader">{t('inventory.reservations.project')}</th>
+              <th role="columnheader">{t('common.status')}</th>
+              <th role="columnheader">{t('inventory.reservations.expiresAt')}</th>
+              <th role="columnheader">{t('inventory.reservations.createdAt')}</th>
+              {canManage && <th role="columnheader">{t('common.actions')}</th>}
             </tr></thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>{row.material_code ? `${row.material_code} — ` : ''}{localizedName(row, locale, ['material_name'])}</td>
-                  <td>{formatNumber(row.quantity, { decimals: 3 })}</td>
-                  <td>{row.project_name || t('inventory.reservations.noProject')}</td>
-                  <td>{translateStatus(t, row.status)}</td>
-                  <td>{row.expires_at ? formatDate(row.expires_at) : t('inventory.reservations.noExpiry')}</td>
-                  <td>{formatDate(row.created_at)}</td>
+                <tr role="row" key={row.id} data-item-id={row.id}>
+                  <td role="cell" className="cell-title">{row.material_code ? `${row.material_code} — ` : ''}{localizedName(row, locale, ['material_name'])}</td>
+                  <td role="cell" data-label={t('common.quantity')}>{formatNumber(row.quantity, { decimals: 3 })}</td>
+                  <td role="cell" data-label={t('inventory.reservations.project')}>{row.project_name || t('inventory.reservations.noProject')}</td>
+                  <td role="cell" data-label={t('common.status')}>{translateStatus(t, row.status)}</td>
+                  <td role="cell" data-label={t('inventory.reservations.expiresAt')}>{row.expires_at ? formatDate(row.expires_at) : t('inventory.reservations.noExpiry')}</td>
+                  <td role="cell" data-label={t('inventory.reservations.createdAt')}>{formatDate(row.created_at)}</td>
                   {canManage && (
-                    <td>
+                    <td role="cell" className="cell-actions">
                       {row.status === 'active' && (
                         <button className="btn btn-sm" disabled={busy === `release:${row.id}`}
                           onClick={() => release(row)}>

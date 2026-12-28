@@ -83,7 +83,7 @@ export default function ProcurementReview() {
     <p>{t('procurement.comparison.description')}</p>
     <form onSubmit={load} className="portal-toolbar" style={{ marginBottom: 16 }}>
       <label htmlFor="rfq-id">{t('procurement.comparison.rfqId')}</label>
-      <input id="rfq-id" className="form-control" type="number" min="1" required value={rfqId} onChange={(e) => setRfqId(e.target.value)} />
+      <input id="rfq-id" className="form-control" type="number" inputMode="numeric" min="1" required value={rfqId} onChange={(e) => setRfqId(e.target.value)} />
       <button className="btn btn-primary" disabled={loading}>{loading ? t('common.loading') : t('procurement.comparison.compare')}</button>
     </form>
     {error && <div className="alert alert-danger">{errorMessage(error, t)}</div>}
@@ -93,8 +93,8 @@ export default function ProcurementReview() {
         {DOCUMENTS.map((kind) =>
           <button key={kind} className="btn btn-secondary btn-sm" onClick={() => download(kind)}>{t(`procurement.comparison.documents.${kind.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())}`)}</button>)}
       </div>
-      {comparison.rows.length ? <div className="table-container"><table className="table"><thead><tr>{COLUMNS.map((key) => <th key={key}>{t(`procurement.fields.${key}`)}</th>)}</tr></thead>
-        <tbody>{comparison.rows.map((row) => <tr key={row.quotation_id}>{COLUMNS.map((key) => <td key={key}><bdi>{cell(row[key], t, locale, key)}</bdi></td>)}</tr>)}</tbody></table></div>
+      {comparison.rows.length ? <div className="table-container"><table className="table table-cards" role="table"><thead><tr role="row">{COLUMNS.map((key) => <th role="columnheader" key={key}>{t(`procurement.fields.${key}`)}</th>)}</tr></thead>
+        <tbody>{comparison.rows.map((row) => <tr role="row" key={row.quotation_id} data-item-id={row.quotation_id}>{COLUMNS.map((key) => <td role="cell" key={key} className={key === 'supplier_name' ? 'cell-title' : undefined} data-label={key === 'supplier_name' ? undefined : t(`procurement.fields.${key}`)}><bdi>{cell(row[key], t, locale, key)}</bdi></td>)}</tr>)}</tbody></table></div>
         : <p>{t('procurement.comparison.noQuotations')}</p>}
       <LoadMore loadedCount={comparison.rows.length} totalCount={totalCount} loading={loadingMore} t={t} onLoadMore={loadMore} />
       {comparison.recommendation && <div className="alert alert-info">{t('procurement.comparison.recommendation', {

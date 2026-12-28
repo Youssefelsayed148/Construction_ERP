@@ -27,7 +27,9 @@
     "purchaseCost": "Purchase Cost",
     "location": "Location",
     "inYardUnassigned": "In Yard (Unassigned)",
-    "operatorRequired": "Operator Required"
+    "operatorRequired": "Operator Required",
+    "repair": "In repair",
+    "outOfService": "Out of service"
   },
   "inactiveProject": "Inactive project"
 }

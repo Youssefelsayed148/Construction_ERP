@@ -65,5 +65,11 @@
     "people": "People",
     "clients": "Clients & Legal",
     "admin": "Administration"
+  },
+  "mobile": {
+    "label": "Quick navigation",
+    "menu": "Menu",
+    "clearSearch": "Clear search",
+    "invoices": "Invoices"
   }
 }
