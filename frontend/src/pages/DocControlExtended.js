@@ -14,9 +14,10 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
 import { Plus, Send, FileText, Search, Download, AlertTriangle } from 'lucide-react';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-const showError = (error, t) => alert(errorMessage(error, t));
+const showError = (error, t) => notifyError(errorMessage(error, t));
 
 const downloadPdf = async (url, filename) => {
   const res = await apiFetch(url);
@@ -209,22 +210,22 @@ export function TransmittalsTab({ projectId, locale, t }) {
         {can('POST /docs/transmittals') && <button className="btn btn-primary" onClick={openModal}><Plus size={16} />{t('documentControl.transmittalForm.new')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px', maxWidth: 520 }}>
-          <select className="input" value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', maxWidth: 520 }}>
+          <label className="form-group"><span className="form-label">{t('documentControl.transmittalForm.direction')}</span><select className="form-select" value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })}>
             <option value="outgoing">{t('documentControl.transmittalForm.outgoing')}</option>
             <option value="incoming">{t('documentControl.transmittalForm.incoming')}</option>
-          </select>
-          <label>{t('documentControl.transmittalForm.recipient')}
-            <select className="input" value={form.recipient_organization_id} onChange={e => setForm({ ...form, recipient_organization_id: e.target.value })}>
+          </select></label>
+          <label className="form-group"><span className="form-label">{t('documentControl.transmittalForm.recipient')}</span>
+            <select className="form-select" value={form.recipient_organization_id} onChange={e => setForm({ ...form, recipient_organization_id: e.target.value })}>
               <option value="">{t('documentControl.transmittalForm.selectRecipient')}</option>
               {recipients.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
             </select>
           </label>
-          <label>{t('documentControl.transmittalForm.purpose')}<input className="input" value={form.purpose} onChange={e => setForm({ ...form, purpose: e.target.value })} /></label>
-          <label>{t('documentControl.transmittalForm.attention')}<input className="input" value={form.attention} onChange={e => setForm({ ...form, attention: e.target.value })} /></label>
-          <label>{t('documentControl.transmittalForm.responseDue')}<input className="input" type="date" value={form.response_due} onChange={e => setForm({ ...form, response_due: e.target.value })} /></label>
-          <label>{t('documentControl.transmittalForm.documents')}
-            <select className="input" multiple value={form.document_ids.map(String)} disabled={modalLoading}
+          <label className="form-group"><span className="form-label">{t('documentControl.transmittalForm.purpose')}</span><input className="form-input" value={form.purpose} onChange={e => setForm({ ...form, purpose: e.target.value })} /></label>
+          <label className="form-group"><span className="form-label">{t('documentControl.transmittalForm.attention')}</span><input className="form-input" value={form.attention} onChange={e => setForm({ ...form, attention: e.target.value })} /></label>
+          <label className="form-group"><span className="form-label">{t('documentControl.transmittalForm.responseDue')}</span><input className="form-input" type="date" value={form.response_due} onChange={e => setForm({ ...form, response_due: e.target.value })} /></label>
+          <label className="form-group"><span className="form-label">{t('documentControl.transmittalForm.documents')}</span>
+            <select className="form-select" multiple value={form.document_ids.map(String)} disabled={modalLoading}
               onChange={e => setForm({ ...form, document_ids: [...e.target.selectedOptions].map(option => Number(option.value)) })}>
               {documents.map((document) => <option key={document.id} value={document.id}>{document.doc_number ? `${document.doc_number} · ` : ''}{document.title}</option>)}
             </select>
@@ -355,15 +356,15 @@ export function CorrespondenceTab({ projectId, locale, t }) {
         {can('POST /docs/correspondence') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('documentControl.system.newCorrespondence')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px', maxWidth: 560 }}>
-          <div className="responsive-grid responsive-grid--two" style={{ gap: 10 }}>
-            <select className="input" value={form.corr_type} onChange={e => setForm({ ...form, corr_type: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', maxWidth: 560 }}>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: 10, rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('documentControl.register.type')}</span><select className="form-select" value={form.corr_type} onChange={e => setForm({ ...form, corr_type: e.target.value })}>
               {Object.entries(CORR_TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{translateEnum(t, 'correspondenceType', k)}</option>)}
-            </select>
-            <input className="input" type="date" title={t('documentControl.transmittalForm.responseDue')} value={form.response_due} onChange={e => setForm({ ...form, response_due: e.target.value })} />
+            </select></label>
+            <label className="form-group"><span className="form-label">{t('documentControl.transmittalForm.responseDue')}</span><input className="form-input" type="date" value={form.response_due} onChange={e => setForm({ ...form, response_due: e.target.value })} /></label>
           </div>
-          <input className="input" required placeholder={t('documentControl.system.subject')} value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })} />
-          <textarea className="input" rows={4} placeholder={t('documentControl.system.body')} value={form.body} onChange={e => setForm({ ...form, body: e.target.value })} />
+          <label className="form-group"><span className="form-label">{t('documentControl.system.subject')} *</span><input className="form-input" required value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })} /></label>
+          <label className="form-group"><span className="form-label">{t('documentControl.system.body')}</span><textarea className="form-textarea" rows={4} value={form.body} onChange={e => setForm({ ...form, body: e.target.value })} /></label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('documentControl.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('documentControl.system.cancel')}</button>
@@ -435,8 +436,8 @@ export function DocSearchTab({ projectId, locale, t }) {
 
   return (
     <div>
-      <form onSubmit={run} style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <input className="input" placeholder={t('documentControl.system.searchDocumentsTransmittalsCorrespondenceRfisSubmittals')} value={term} onChange={e => setTerm(e.target.value)} style={{ flex: 1 }} />
+      <form onSubmit={run} style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'flex-end' }}>
+        <label className="form-group" style={{ flex: 1, margin: 0 }}><span className="form-label">{t('documentControl.system.search')}</span><input className="form-input" value={term} onChange={e => setTerm(e.target.value)} /></label>
         <button className="btn btn-primary" type="submit"><Search size={16} />{t('documentControl.system.search')}</button>
       </form>
       {loading ? (

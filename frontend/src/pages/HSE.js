@@ -17,9 +17,10 @@ import { useLocale } from '../hooks/useLocale';
 import { Plus, Flame, AlertTriangle, ShieldAlert, Users, Download, Activity } from 'lucide-react';
 import LoadMore from '../components/common/LoadMore';
 import useProjectSection from '../components/project/useProjectSection';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-const showError = (error, t) => alert(errorMessage(error, t));
+const showError = (error, t) => notifyError(errorMessage(error, t));
 
 const downloadPdf = async (url, filename) => {
   const res = await apiFetch(url);
@@ -175,18 +176,18 @@ function PermitsTab({ projectId, locale, t }) {
         {can('POST /hse/permits') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.newPermit')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <input className="input" required placeholder={t('hse.system.title')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <select className="input" value={form.permit_type} onChange={e => setForm({ ...form, permit_type: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('hse.system.title')} *</span><input className="form-input" required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.type')}</span><select className="form-select" value={form.permit_type} onChange={e => setForm({ ...form, permit_type: e.target.value })}>
               {Object.entries(PERMIT_TYPE_LABELS[locale] || PERMIT_TYPE_LABELS.en).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-            <input className="input" placeholder={t('hse.system.conditions')} value={form.conditions} onChange={e => setForm({ ...form, conditions: e.target.value })} />
+            </select></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.conditions')}</span><input className="form-input" value={form.conditions} onChange={e => setForm({ ...form, conditions: e.target.value })} /></label>
           </div>
-          <textarea className="input" placeholder={t('hse.system.description')} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <input className="input" type="date" title={t('hse.system.validFrom')} value={form.valid_from} onChange={e => setForm({ ...form, valid_from: e.target.value })} />
-            <input className="input" type="date" title={t('hse.system.validTo')} value={form.valid_to} onChange={e => setForm({ ...form, valid_to: e.target.value })} />
+          <label className="form-group"><span className="form-label">{t('hse.system.description')}</span><textarea className="form-textarea" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.validFrom')}</span><input className="form-input" type="date" value={form.valid_from} onChange={e => setForm({ ...form, valid_from: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.validTo')}</span><input className="form-input" type="date" value={form.valid_to} onChange={e => setForm({ ...form, valid_to: e.target.value })} /></label>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('hse.system.save')}</button>
@@ -285,29 +286,29 @@ function IncidentsTab({ projectId, locale, t }) {
         {can('POST /hse/incidents') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportIncident')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <textarea className="input" required placeholder={t('hse.system.description')} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <div className="responsive-grid responsive-grid--three" style={{ gap: '10px' }}>
-            <select className="input" value={form.incident_category} onChange={e => setForm({ ...form, incident_category: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('hse.system.description')} *</span><textarea className="form-textarea" required value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--three" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.category')}</span><select className="form-select" value={form.incident_category} onChange={e => setForm({ ...form, incident_category: e.target.value })}>
               <option value="injury">{t('hse.system.injury')}</option><option value="environmental">{t('hse.system.environmental')}</option>
               <option value="property">{t('hse.system.property')}</option><option value="vehicle">{t('hse.system.vehicle')}</option><option value="other">{t('hse.system.other')}</option>
-            </select>
-            <select className="input" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
+            </select></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.severity')}</span><select className="form-select" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
               <option value="minor">{t('hse.system.minor')}</option><option value="major">{t('hse.system.major')}</option><option value="critical">{t('hse.system.critical')}</option>
-            </select>
-            <input className="input" placeholder={t('hse.system.injuredParty')} value={form.injured_party} onChange={e => setForm({ ...form, injured_party: e.target.value })} />
+            </select></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.injuredParty')}</span><input className="form-input" value={form.injured_party} onChange={e => setForm({ ...form, injured_party: e.target.value })} /></label>
           </div>
-          <div className="responsive-grid responsive-grid--three" style={{ gap: '10px' }}>
-            <input className="input" type="date" aria-label={t('hse.system.date')} title={t('hse.system.date')} value={form.incident_date} onChange={e => setForm({ ...form, incident_date: e.target.value })} />
-            <input className="input" placeholder={t('hse.system.incidentType')} value={form.incident_type} onChange={e => setForm({ ...form, incident_type: e.target.value })} />
-            <input className="input" placeholder={t('hse.system.correctiveAction')} value={form.corrective_action} onChange={e => setForm({ ...form, corrective_action: e.target.value })} />
+          <div className="responsive-grid responsive-grid--three" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.date')}</span><input className="form-input" type="date" value={form.incident_date} onChange={e => setForm({ ...form, incident_date: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.incidentType')}</span><input className="form-input" placeholder={t('hse.system.incidentType')} value={form.incident_type} onChange={e => setForm({ ...form, incident_type: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.correctiveAction')}</span><input className="form-input" placeholder={t('hse.system.correctiveAction')} value={form.corrective_action} onChange={e => setForm({ ...form, corrective_action: e.target.value })} /></label>
           </div>
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px', alignItems: 'center' }}>
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0, alignItems: 'center' }}>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, marginBottom: 16 }}>
               <input type="checkbox" checked={form.is_lti} onChange={e => setForm({ ...form, is_lti: e.target.checked })} />
               {t('hse.system.lostTimeInjuryLti')}
             </label>
-            <input className="input" type="number" min="0" placeholder={t('hse.system.lostDays')} value={form.lost_days} onChange={e => setForm({ ...form, lost_days: e.target.value })} disabled={!form.is_lti} />
+            <label className="form-group"><span className="form-label">{t('hse.system.lostDays')}</span><input className="form-input" type="number" min="0" value={form.lost_days} onChange={e => setForm({ ...form, lost_days: e.target.value })} disabled={!form.is_lti} /></label>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('hse.system.save')}</button>
@@ -383,15 +384,15 @@ function NearMissesTab({ projectId, locale, t }) {
         {can('POST /hse/near-misses') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportNearMiss')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <textarea className="input" required placeholder={t('hse.system.description')} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <input className="input" placeholder={t('hse.system.category')} value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} />
-            <select className="input" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('hse.system.description')} *</span><textarea className="form-textarea" required value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.category')}</span><input className="form-input" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.severity')}</span><select className="form-select" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
               <option value="minor">{t('hse.system.minor')}</option><option value="major">{t('hse.system.major')}</option><option value="critical">{t('hse.system.critical')}</option>
-            </select>
+            </select></label>
           </div>
-          <textarea className="input" placeholder={t('hse.system.immediateAction')} value={form.immediate_action} onChange={e => setForm({ ...form, immediate_action: e.target.value })} />
+          <label className="form-group"><span className="form-label">{t('hse.system.immediateAction')}</span><textarea className="form-textarea" value={form.immediate_action} onChange={e => setForm({ ...form, immediate_action: e.target.value })} /></label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('hse.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('hse.system.cancel')}</button>
@@ -472,20 +473,20 @@ function JsaTab({ projectId, locale, t }) {
         {can(kind === 'jsas' ? 'POST /hse/jsas' : 'POST /hse/risk-assessments') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.new')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <input className="input" required placeholder={t('hse.system.title')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
-          <input className="input" placeholder={t('hse.system.activity')} value={form.activity} onChange={e => setForm({ ...form, activity: e.target.value })} />
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('hse.system.title')} *</span><input className="form-input" required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></label>
+          <label className="form-group"><span className="form-label">{t('hse.system.activity')}</span><input className="form-input" value={form.activity} onChange={e => setForm({ ...form, activity: e.target.value })} /></label>
           {kind === 'risk-assessments' && (
-            <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-              <select className="input" value={form.likelihood} onChange={e => setForm({ ...form, likelihood: e.target.value })}>
+            <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+              <label className="form-group"><span className="form-label">{t('hse.system.likelihood')}</span><select className="form-select" value={form.likelihood} onChange={e => setForm({ ...form, likelihood: e.target.value })}>
                 <option value="low">{t('hse.system.likelihoodLow')}</option><option value="medium">{t('hse.system.likelihoodMedium')}</option><option value="high">{t('hse.system.likelihoodHigh')}</option>
-              </select>
-              <select className="input" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
+              </select></label>
+              <label className="form-group"><span className="form-label">{t('hse.system.severity')}</span><select className="form-select" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
                 <option value="low">{t('hse.system.severityLow')}</option><option value="medium">{t('hse.system.severityMedium')}</option><option value="high">{t('hse.system.severityHigh')}</option>
-              </select>
+              </select></label>
             </div>
           )}
-          <textarea className="input" placeholder={t('hse.system.controls')} value={form.controls} onChange={e => setForm({ ...form, controls: e.target.value })} />
+          <label className="form-group"><span className="form-label">{t('hse.system.controls')}</span><textarea className="form-textarea" value={form.controls} onChange={e => setForm({ ...form, controls: e.target.value })} /></label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('hse.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('hse.system.cancel')}</button>
@@ -586,26 +587,26 @@ function RegistersTab({ projectId, locale, t }) {
         {can(KINDS.find(k => k.key === kind).create) && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.add')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px', maxWidth: 480 }}>
-          {kind === 'inspections' && <input className="input" placeholder={t('hse.system.findings')} value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} />}
-          {kind === 'inductions' && <input className="input" placeholder={t('hse.system.personName')} value={form.person_name} onChange={e => setForm({ ...form, person_name: e.target.value })} required />}
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', maxWidth: 480 }}>
+          {kind === 'inspections' && <label className="form-group"><span className="form-label">{t('hse.system.findings')}</span><input className="form-input" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} /></label>}
+          {kind === 'inductions' && <label className="form-group"><span className="form-label">{t('hse.system.personName')} *</span><input className="form-input" value={form.person_name} onChange={e => setForm({ ...form, person_name: e.target.value })} required /></label>}
           {kind === 'toolbox-talks' && (
             <>
-              <input className="input" placeholder={t('hse.system.title')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} required />
-              <input className="input" type="number" placeholder={t('hse.system.attendees')} value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} />
+              <label className="form-group"><span className="form-label">{t('hse.system.title')} *</span><input className="form-input" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} required /></label>
+              <label className="form-group"><span className="form-label">{t('hse.system.attendees')}</span><input className="form-input" type="number" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} /></label>
             </>
           )}
           {kind === 'ppe-records' && (
             <>
-              <input className="input" placeholder={t('hse.system.personName')} value={form.person_name} onChange={e => setForm({ ...form, person_name: e.target.value })} required />
-              <input className="input" placeholder={t('hse.system.ppeItem')} value={form.item} onChange={e => setForm({ ...form, item: e.target.value })} required />
+              <label className="form-group"><span className="form-label">{t('hse.system.personName')} *</span><input className="form-input" value={form.person_name} onChange={e => setForm({ ...form, person_name: e.target.value })} required /></label>
+              <label className="form-group"><span className="form-label">{t('hse.system.ppeItem')} *</span><input className="form-input" value={form.item} onChange={e => setForm({ ...form, item: e.target.value })} required /></label>
             </>
           )}
-          {kind === 'equipment-inspections' && <input className="input" placeholder={t('hse.system.equipmentName')} value={form.equipment_name} onChange={e => setForm({ ...form, equipment_name: e.target.value })} required />}
+          {kind === 'equipment-inspections' && <label className="form-group"><span className="form-label">{t('hse.system.equipmentName')} *</span><input className="form-input" value={form.equipment_name} onChange={e => setForm({ ...form, equipment_name: e.target.value })} required /></label>}
           {kind === 'emergency-drills' && (
             <>
-              <input className="input" placeholder={t('hse.system.drillType')} value={form.drill_type} onChange={e => setForm({ ...form, drill_type: e.target.value })} required />
-              <input className="input" type="number" placeholder={t('hse.system.participants')} value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} />
+              <label className="form-group"><span className="form-label">{t('hse.system.drillType')} *</span><input className="form-input" value={form.drill_type} onChange={e => setForm({ ...form, drill_type: e.target.value })} required /></label>
+              <label className="form-group"><span className="form-label">{t('hse.system.participants')}</span><input className="form-input" type="number" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} /></label>
             </>
           )}
           <div style={{ display: 'flex', gap: '8px' }}>

@@ -15,6 +15,7 @@ import LoadMore from '../components/common/LoadMore';
 import { Plus, FlaskConical, AlertOctagon, ShieldCheck, Siren, X, CheckCircle } from 'lucide-react';
 import { ItpTab, WirTab, PunchTab, CapaTab, MockUpsTab, CalibrationTab } from './QHSEExtended';
 import QHSECertificatesTab from './QHSECertificatesTab';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -328,7 +329,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
     } catch (e) {
       // Closing an NCR they corrected themselves: top management may continue with a written reason.
       if (e.code === 'override_reason_required') { setOverrideTarget(ncr); return; }
-      alert(errorMessage(e, t));
+      notifyError(errorMessage(e, t));
     }
   };
 
@@ -675,7 +676,7 @@ function IncidentsTab({ projectId, locale, t, onChanged }) {
     try {
       await fetchApi(`${API_URL}/qhse/incidents/${incident.id}`, { method: 'PUT', body: JSON.stringify({ status }) });
       load(); onChanged();
-    } catch (e) { alert(errorMessage(e, t)); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   return (

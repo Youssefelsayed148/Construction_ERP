@@ -14,6 +14,7 @@ import { RegisterTab, TransmittalsTab, CorrespondenceTab, DocSearchTab } from '.
 import DocumentUpload from '../components/DocumentUpload';
 import { openProtectedFile } from '../components/ProtectedMedia';
 import WorkPackageSelect from '../components/project/WorkPackageSelect';
+import { notifyError } from '../components/common/Toast';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const API_URL = `${API_BASE_URL}/api`;
@@ -117,13 +118,13 @@ function LibraryTab({ projectId, locale, t }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { loadCategories(); }, [loadCategories]);
 
-  const openFile = (url) => openProtectedFile(url).catch(error => window.alert(errorMessage(error, t)));
+  const openFile = (url) => openProtectedFile(url).catch(error => notifyError(errorMessage(error, t)));
 
   const act = async (docId, action) => {
     try {
       await fetchApi(`${API_URL}/docs/documents/${docId}/${action}`, { method: 'POST' });
       load();
-    } catch (e) { alert(errorMessage(e, t)); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   return (
@@ -462,7 +463,7 @@ function VersionHistoryModal({ doc, locale, t, onClose }) {
                       {v.uploaded_by_name || ''} — {formatDate(v.created_at)}
                     </div>
                   </div>
-                  <a className="btn" style={{ padding: '6px 10px' }} href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(v.file_url).catch(error => window.alert(errorMessage(error, t))); }} title={t('documentControl.system.download')}>
+                  <a className="btn" style={{ padding: '6px 10px' }} href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(v.file_url).catch(error => notifyError(errorMessage(error, t))); }} title={t('documentControl.system.download')}>
                     <Download size={14} />
                   </a>
                 </div>
@@ -507,7 +508,7 @@ function RfisTab({ projectId, locale, t }) {
       const base = rfi.status === 'acknowledged' ? 'consultant' : 'docs';
       await fetchApi(`${API_URL}/${base}/rfis/${rfi.id}/close`, { method: 'POST' });
       load();
-    } catch (e) { alert(errorMessage(e, t)); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   return (

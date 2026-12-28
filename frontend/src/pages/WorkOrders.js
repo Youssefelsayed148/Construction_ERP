@@ -10,6 +10,7 @@ import { errorMessage } from '../utils/errorMessage';
 import { projectCan } from '../utils/projectActions';
 import { Plus, Edit, Trash2, ClipboardList, CheckCircle, XCircle, Package, Wrench, Users, Calendar } from 'lucide-react';
 import { formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -826,7 +827,7 @@ function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
       await fetchApi(`${API_URL}/work-orders/${wo.id}/completions/${compId}/verify`, { method: 'PUT', body: JSON.stringify({ status: 'verified' }) });
       loadCompletions();
       loadWorkOrders();
-    } catch (e) { alert(errorMessage(e, t)); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   const handleReject = async (compId) => {
@@ -834,7 +835,7 @@ function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
       await fetchApi(`${API_URL}/work-orders/${wo.id}/completions/${compId}/verify`, { method: 'PUT', body: JSON.stringify({ status: 'rejected' }) });
       loadCompletions();
       loadWorkOrders();
-    } catch (e) { alert(errorMessage(e, t)); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   return (

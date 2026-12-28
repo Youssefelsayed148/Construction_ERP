@@ -16,10 +16,11 @@ import SiteWorkspace from './SiteWorkspace';
 import { Plus, CalendarDays, ClipboardList, Users, Sun, CheckCircle, X, Trash2, RefreshCw, WifiOff } from 'lucide-react';
 import { openProtectedFile, ProtectedImage } from '../components/ProtectedMedia';
 import { currentQueueOwnerId, isRetryableSyncError, notifySiteReportQueueChanged, siteReportQueueStore, syncQueuedSiteReports } from '../services/siteReportQueue';
+import { notifyError } from '../components/common/Toast';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const API_URL = `${API_BASE_URL}/api`;
-const showError = (error, t) => alert(errorMessage(error, t));
+const showError = (error, t) => notifyError(errorMessage(error, t));
 
 const newId = () => window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
