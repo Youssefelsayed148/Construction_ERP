@@ -103,19 +103,11 @@ router.get('/data/:reportKey', authenticate, authorize(), async (req, res, next)
     const list = listQueryFor(req, spec, selectedColumns, scope);
     if (!list) return res.status(403).json({ success: false, error: 'Report requires a project-scoped assignment', error_code: 'report_scope_denied' });
     const { where, params, page, pageSize, sort, direction } = list;
-    let rows = [];
-    try {
-      const result = await queryPaginated(req, res, (sql, values) => queryCancellable(req, res, sql, values), {
-        sql: `SELECT ${selectedColumns.map(([key]) => key).join(', ')} FROM ${spec.table}${where}`,
-        params, orderBy: [{ column: sort, direction }],
-      });
-      rows = result.rows;
-    } catch (e) {
-      if (e.error_code) throw e;
-      // a fresh system may not have a module's table yet — empty report
-      res.setHeader('X-Total-Count', '0');
-      rows = [];
-    }
+    // A query error is an error, never an empty report.
+    let rows = (await queryPaginated(req, res, (sql, values) => queryCancellable(req, res, sql, values), {
+      sql: `SELECT ${selectedColumns.map(([key]) => key).join(', ')} FROM ${spec.from || spec.table}${where}`,
+      params, orderBy: [{ column: sort, direction }],
+    })).rows;
     // Scoped portal roles only see their participants' rows.
     if (PORTAL_ROLES.includes(req.user.role) && rows.length) {
       try {
@@ -145,10 +137,7 @@ router.get('/export/:reportKey', authenticate, authorize(), async (req, res, nex
     const list = listQueryFor(req, spec, columns, scope);
     if (!list) return res.status(403).json({ success: false, error: 'Report requires a project-scoped assignment', error_code: 'report_scope_denied' });
     const { where, params, order } = list;
-    let rows = [];
-    try {
-      rows = (await queryCancellable(req, res, `SELECT ${columns.map(([key]) => key).join(', ')} FROM ${spec.table}${where}${order}`, params)).rows;
-    } catch (e) { if (e.error_code) throw e; rows = []; }
+    let rows = (await queryCancellable(req, res, `SELECT ${columns.map(([key]) => key).join(', ')} FROM ${spec.from || spec.table}${where}${order}`, params)).rows;
     if (PORTAL_ROLES.includes(req.user.role) && rows.length) {
       try {
         const ids = (await query(
@@ -168,7 +157,7 @@ router.get('/export/:reportKey', authenticate, authorize(), async (req, res, nex
       return sendPdf(res, pdf, `${req.params.reportKey}-report.pdf`);
     }
     return sendCsv(res, toCsv(rows, columns), `${req.params.reportKey}-report.csv`);
-  } catch (error) { if (error.error_code) return next(error); res.status(500).json({ success: false, error: error.message }); }
+  } catch (error) { if (error.error_code) return next(error); routeFail(res, error, 'reports.GET /export/:reportKey', req); }
 });
 
 // ---------------------------------------------------------------------------
@@ -309,15 +298,13 @@ router.get('/project-report/:projectId/pdf', authenticate, authorize(), async (r
 });
 
 async function autoProjectReport(q, projectId, user) {
-  const safe = async (sql, params) => {
-    try { return (await q(sql, params)).rows; } catch (e) { if (e.error_code) throw e; return []; }
-  };
+  const rowsOf = async (sql, params) => (await q(sql, params)).rows;
   const count = (rows) => rows.length;
   const sum = (rows, key) => rows.reduce((s, r) => s + (parseFloat(r[key]) || 0), 0);
   const sections = [];
 
   // 1 Executive summary
-  const project = (await safe('SELECT * FROM projects WHERE id = $1', [projectId]))[0] || {};
+  const project = (await rowsOf('SELECT * FROM projects WHERE id = $1', [projectId]))[0] || {};
   sections.push({
     key: 'executive_summary', title: 'Executive Summary',
     lines: [
@@ -328,7 +315,7 @@ async function autoProjectReport(q, projectId, user) {
   });
 
   // 2 Progress
-  const acts = await safe('SELECT * FROM schedule_activities WHERE project_id = $1', [projectId]);
+  const acts = await rowsOf('SELECT * FROM schedule_activities WHERE project_id = $1', [projectId]);
   sections.push({
     key: 'progress', title: 'Progress',
     lines: [
@@ -340,52 +327,52 @@ async function autoProjectReport(q, projectId, user) {
   // 3 Schedule + 4 Milestones
   const delayed = acts.filter((a) => a.planned_finish && new Date(a.planned_finish) < new Date() && (parseFloat(a.percent_complete) || 0) < 100);
   sections.push({ key: 'schedule', title: 'Schedule', lines: [`Delayed activities: ${count(delayed)}`, `Critical open: ${acts.filter((a) => a.critical === true && (parseFloat(a.percent_complete) || 0) < 100).length}`] });
-  const milestones = await safe('SELECT * FROM project_milestones WHERE project_id = $1', [projectId]);
+  const milestones = await rowsOf('SELECT * FROM project_milestones WHERE project_id = $1', [projectId]);
   sections.push({
     key: 'milestones', title: 'Milestones',
     lines: [`Total: ${count(milestones)}, achieved: ${milestones.filter((m) => m.status === 'achieved').length}, late: ${milestones.filter((m) => m.status !== 'achieved' && m.target_date && new Date(m.target_date) < new Date()).length}`],
   });
 
   // 5 Manpower + 6 Equipment
-  const attendance = await safe(`SELECT * FROM attendance WHERE project_id = $1 AND date = CURRENT_DATE`, [projectId]);
+  const attendance = await rowsOf(`SELECT * FROM attendance WHERE project_id = $1 AND date = CURRENT_DATE`, [projectId]);
   sections.push({ key: 'manpower', title: 'Manpower (today)', lines: [`Present/late: ${attendance.filter((a) => ['present', 'late'].includes(a.status)).length}`] });
-  const equipment = await safe(`SELECT * FROM equipment_assignments WHERE project_id = $1 AND assigned_to IS NULL`, [projectId]);
+  const equipment = await rowsOf(`SELECT * FROM equipment_assignments WHERE project_id = $1 AND assigned_to IS NULL`, [projectId]);
   sections.push({ key: 'equipment', title: 'Equipment on site', lines: [`Active assignments: ${count(equipment)}`] });
 
   // 7 Quantities (Phase 8)
-  const measurements = await safe(`SELECT * FROM quantity_measurements WHERE project_id = $1 AND approval_state = 'approved'`, [projectId]);
+  const measurements = await rowsOf(`SELECT * FROM quantity_measurements WHERE project_id = $1 AND approval_state = 'approved'`, [projectId]);
   sections.push({ key: 'quantities', title: 'Approved quantities', lines: [`Measurements: ${count(measurements)}, total qty: ${Math.round(sum(measurements, 'quantity') * 1000) / 1000}`] });
 
   // 8 Procurement + 9 Materials
-  const prs = await safe('SELECT * FROM purchase_requests WHERE project_id = $1', [projectId]);
-  const pos = await safe('SELECT * FROM purchase_orders WHERE project_id = $1', [projectId]);
+  const prs = await rowsOf('SELECT * FROM purchase_requests WHERE project_id = $1', [projectId]);
+  const pos = await rowsOf('SELECT * FROM purchase_orders WHERE project_id = $1', [projectId]);
   sections.push({ key: 'procurement', title: 'Procurement', lines: [`PRs: ${count(prs)} (open ${prs.filter((r) => !['approved', 'rejected'].includes(r.status)).length})`, `POs: ${count(pos)} (issued ${pos.filter((r) => r.status === 'issued').length})`] });
-  const mirs = await safe('SELECT * FROM material_inspection_requests WHERE project_id = $1', [projectId]);
+  const mirs = await rowsOf('SELECT * FROM material_inspection_requests WHERE project_id = $1', [projectId]);
   sections.push({ key: 'materials', title: 'Material inspections', lines: [`MIRs: ${count(mirs)}, pending: ${mirs.filter((m) => m.status === 'pending').length}`] });
 
   // 10 Quality + 11 Safety
-  const wirs = await safe('SELECT * FROM wirs WHERE project_id = $1', [projectId]);
-  const qtests = await safe('SELECT * FROM quality_tests WHERE project_id = $1', [projectId]);
-  const ncrs = await safe('SELECT * FROM ncrs WHERE project_id = $1', [projectId]);
+  const wirs = await rowsOf('SELECT * FROM wirs WHERE project_id = $1', [projectId]);
+  const qtests = await rowsOf('SELECT * FROM quality_tests WHERE project_id = $1', [projectId]);
+  const ncrs = await rowsOf('SELECT * FROM ncrs WHERE project_id = $1', [projectId]);
   sections.push({ key: 'quality', title: 'Quality', lines: [`WIRs: ${count(wirs)} (open ${wirs.filter((w) => !['approved', 'approved_with_comments', 'rejected'].includes(w.status)).length})`, `Tests: ${count(qtests)}, failed: ${qtests.filter((t) => t.result === 'fail').length}`, `NCRs open: ${ncrs.filter((n) => n.status !== 'closed').length}`] });
-  const incidents = await safe('SELECT * FROM incidents WHERE project_id = $1', [projectId]);
-  const permits = await safe('SELECT * FROM permits WHERE project_id = $1', [projectId]);
+  const incidents = await rowsOf('SELECT * FROM incidents WHERE project_id = $1', [projectId]);
+  const permits = await rowsOf('SELECT * FROM permits WHERE project_id = $1', [projectId]);
   sections.push({ key: 'safety', title: 'Safety', lines: [`Open incidents: ${incidents.filter((i) => i.status !== 'closed').length}`, `LTIs: ${incidents.filter((i) => i.is_lti === true).length}`, `Active permits: ${permits.filter((p) => p.status === 'active').length}`] });
 
   // 12 RFIs + 13 Submittals + 14 Consultant observations
-  const rfis = await safe('SELECT * FROM project_rfis WHERE project_id = $1', [projectId]);
-  const submittals = await safe('SELECT * FROM project_submittals WHERE project_id = $1', [projectId]);
-  const observations = await safe('SELECT * FROM observations WHERE project_id = $1', [projectId]);
+  const rfis = await rowsOf('SELECT * FROM project_rfis WHERE project_id = $1', [projectId]);
+  const submittals = await rowsOf('SELECT * FROM project_submittals WHERE project_id = $1', [projectId]);
+  const observations = await rowsOf('SELECT * FROM observations WHERE project_id = $1', [projectId]);
   sections.push({ key: 'rfis', title: 'RFIs', lines: [`Open: ${rfis.filter((r) => r.status === 'open').length} / ${count(rfis)}`] });
   sections.push({ key: 'submittals', title: 'Submittals', lines: [`Under review: ${submittals.filter((s) => ['submitted', 'under_review'].includes(s.status)).length} / ${count(submittals)}`] });
   sections.push({ key: 'consultant_observations', title: 'Consultant observations', lines: [`Open: ${observations.filter((o) => !['accepted', 'closed'].includes(o.status)).length} / ${count(observations)}`] });
 
   // 15 Variations + 16 Financial status
-  const variations = await safe('SELECT * FROM variations WHERE project_id = $1', [projectId]);
+  const variations = await rowsOf('SELECT * FROM variations WHERE project_id = $1', [projectId]);
   sections.push({ key: 'variations', title: 'Variations', lines: [`Count: ${count(variations)}, value: ${Math.round(sum(variations, 'amount') * 100) / 100}`] });
-  const invoicesRows = await safe('SELECT * FROM invoices WHERE project_id = $1', [projectId]);
-  const paymentsRows = await safe('SELECT * FROM payments WHERE project_id = $1 AND voided_at IS NULL', [projectId]);
-  const expensesRows = await safe('SELECT * FROM expenses WHERE project_id = $1', [projectId]);
+  const invoicesRows = await rowsOf('SELECT * FROM invoices WHERE project_id = $1', [projectId]);
+  const paymentsRows = await rowsOf('SELECT * FROM payments WHERE project_id = $1 AND voided_at IS NULL', [projectId]);
+  const expensesRows = await rowsOf('SELECT * FROM expenses WHERE project_id = $1', [projectId]);
   sections.push({
     key: 'financial_status', title: 'Financial status',
     lines: [
@@ -396,14 +383,14 @@ async function autoProjectReport(q, projectId, user) {
   });
 
   // 17 Photos + 18 Key risks + 19 Actions
-  const photos = await safe('SELECT * FROM photos WHERE project_id = $1', [projectId]);
+  const photos = await rowsOf('SELECT * FROM photos WHERE project_id = $1', [projectId]);
   sections.push({ key: 'photos', title: 'Photos', lines: [`Total photos: ${count(photos)}`] });
   const lateMilestones = milestones.filter((m) => m.status !== 'achieved' && m.target_date && new Date(m.target_date) < new Date());
   sections.push({
     key: 'key_risks', title: 'Key risks',
     lines: [`Delayed activities: ${count(delayed)}`, `Late milestones: ${count(lateMilestones)}`],
   });
-  const actionItems = await safe('SELECT * FROM action_items WHERE project_id = $1 AND status IN (\'open\',\'in_progress\')', [projectId]);
+  const actionItems = await rowsOf('SELECT * FROM action_items WHERE project_id = $1 AND status IN (\'open\',\'in_progress\')', [projectId]);
   sections.push({ key: 'actions', title: 'Open actions', lines: [`Count: ${count(actionItems)}`] });
 
   return sections;

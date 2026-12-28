@@ -73,19 +73,21 @@ const REPORTS = {
   },
   purchase_requests: {
     module: 'procurement', label: 'Purchase requisitions', table: 'purchase_requests',
-    columns: [['id', 'ID'], ['pr_number', 'PR'], ['status', 'Status'], ['total_amount', 'Value', 'internal']],
+    columns: [['id', 'ID'], ['request_number', 'PR'], ['status', 'Status'], ['amount', 'Value', 'internal']],
   },
   purchase_orders: {
     module: 'procurement', label: 'Purchase orders', table: 'purchase_orders',
-    columns: [['id', 'ID'], ['po_number', 'PO'], ['status', 'Status'], ['total_amount', 'Value', 'internal']],
+    columns: [['id', 'ID'], ['order_number', 'PO'], ['status', 'Status'], ['total_amount', 'Value', 'internal']],
   },
   deliveries: {
     module: 'procurement', label: 'Deliveries', table: 'deliveries',
+    // A delivery's project is its purchase order's.
+    from: '(SELECT d.*, po.project_id FROM deliveries d LEFT JOIN purchase_orders po ON po.id = d.purchase_order_id) AS deliveries',
     columns: [['id', 'ID'], ['delivery_number', 'Delivery'], ['status', 'Status'], ['delivery_date', 'Date']],
   },
   sub_contracts: {
     module: 'commercial', label: 'Subcontracts', table: 'sub_contracts',
-    columns: [['id', 'ID'], ['sub_contract_number', 'Contract'], ['status', 'Status'], ['contract_value', 'Value', 'internal']],
+    columns: [['id', 'ID'], ['contract_number', 'Contract'], ['status', 'Status'], ['contract_value', 'Value', 'internal']],
   },
   variations: {
     module: 'commercial', label: 'Variations', table: 'variations',
@@ -101,7 +103,7 @@ const REPORTS = {
   },
   employees: {
     module: 'hr', label: 'Employees', table: 'employees',
-    columns: [['id', 'ID'], ['name', 'Name'], ['position', 'Position'], ['status', 'Status']],
+    columns: [['id', 'ID'], ['name', 'Name'], ['designation', 'Position'], ['status', 'Status']],
   },
   inductions: {
     module: 'hse', label: 'Inductions', table: 'inductions',
