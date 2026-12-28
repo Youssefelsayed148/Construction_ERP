@@ -1,6 +1,6 @@
 import { translateEnum } from '../../i18n/enums';
 import { apiFetch } from '../../services/apiClient';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ClipboardList, FileText, RefreshCw, Send, ShoppingCart, Truck } from 'lucide-react';
 import { useLocale } from '../../hooks/useLocale';
 import { useToast } from '../common/Toast';
@@ -53,6 +53,8 @@ function ProcurementWorkspace({ projectId }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
+  // Synchronous guard: a second submit in the same tick arrives before `busy` disables the button.
+  const inFlight = useRef(false);
   const [formError, setFormError] = useState('');
   const [cancelTarget, setCancelTarget] = useState(null);
   const [selectedRfq, setSelectedRfq] = useState('');
@@ -106,6 +108,8 @@ function ProcurementWorkspace({ projectId }) {
   }, [selectedPo]);
 
   const run = async (operation, successKey = 'saved') => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
     setBusy(true); setFormError('');
     try {
       await operation();
@@ -119,9 +123,14 @@ function ProcurementWorkspace({ projectId }) {
       return true;
     } catch (error) {
       const code = error.code || 'requestFailed';
-      setFormError(t(`errors.${code}`, { defaultValue: t('errors.requestFailed') }));
+      const reason = t(`errors.${code}`, { defaultValue: t('errors.requestFailed') });
+      if (error.unallocatedPaymentId) {
+        // The money record exists. Reload to clear the form so it is not recorded a second time.
+        await reload();
+        setFormError(t('procurement.messages.paymentNotAllocated', { id: error.unallocatedPaymentId, reason }));
+      } else setFormError(reason);
       return false;
-    } finally { setBusy(false); }
+    } finally { inFlight.current = false; setBusy(false); }
   };
 
   const postAction = (path, body = {}) => run(() => send(path, 'POST', body));
@@ -323,10 +332,11 @@ function ProcurementWorkspace({ projectId }) {
       <div className="procurement-action-row">{options.invoices.filter((invoice) => invoice.status === 'received' && invoice.match_status === 'matched').map((invoice) => <div className="procurement-action" key={invoice.id}>
         <b>{invoice.invoice_number} · {t(`procurement.values.match_${invoice.match_status || 'pending'}`)}</b>
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => postAction(`/procurement/invoices/${invoice.id}/approve`)}>{t('procurement.actions.approveInvoice')}</button></div>)}</div>
-      <h3>{t('procurement.workspace.recordPayment')}</h3><form onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget);
+      <h3>{t('procurement.workspace.recordPayment')}</h3><form onSubmit={(event) => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement);
         run(async () => { const payment = await send('/payments', 'POST', { direction: 'ap', project_id: Number(projectId), supplier_id: Number(form.get('supplier_id')), amount: Number(form.get('amount')),
           payment_date: form.get('payment_date'), payment_method: form.get('payment_method'), reference_number: form.get('reference_number') });
-          const invoiceId = Number(form.get('supplier_invoice_id')); if (invoiceId) await send(`/finance-ledger/payments/${payment.id}/allocate`, 'POST', { allocations: [{ target_type: 'supplier_invoice', supplier_invoice_id: invoiceId, amount: Number(form.get('amount')) }] }); }, 'paymentRecorded'); }}>
+          const invoiceId = Number(form.get('supplier_invoice_id')); if (invoiceId) await send(`/finance-ledger/payments/${payment.id}/allocate`, 'POST', { allocations: [{ target_type: 'supplier_invoice', supplier_invoice_id: invoiceId, amount: Number(form.get('amount')) }] })
+            .catch((error) => { formElement.reset(); throw Object.assign(error, { unallocatedPaymentId: payment.id }); }); }, 'paymentRecorded'); }}>
         <SelectField id="payment-supplier" name="supplier_id" label={t('common.suppliers')} value="" options={supplierOptions} emptyLabel={t('common.none')} />
         <div className="procurement-form-row"><FormField id="payment-amount" name="amount" label={t('common.amount')} required type="number" min="0.01" step="0.01" />
           <FormField id="payment-date" name="payment_date" label={t('procurement.fields.paymentDate')} required type="date" defaultValue={new Date().toISOString().slice(0, 10)} /></div>
