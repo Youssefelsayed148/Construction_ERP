@@ -279,6 +279,7 @@ const ACTION_OVERRIDES = Object.freeze([
   ['qhse', 'POST', /^\/wirs\/:id\/submit$/, 'submit'],
   ['subcontractors', 'PUT', /^\/certificates\/:id$/, 'approve'],
   ['work-orders', 'PUT', /^\/:woId\/completions\/:compId\/verify$/, 'approve'],
+  ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
   ['reports', 'GET', /^\/export\//, 'export'],
 ]);
 
