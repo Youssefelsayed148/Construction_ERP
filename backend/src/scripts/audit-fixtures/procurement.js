@@ -68,7 +68,7 @@ module.exports = {
     const w = await world(ctx);
     return { body: { supplier_id: w.supplier, invoice_number: `r02-inv-${ctx.n()}`, invoice_date: '2026-10-14', total_amount: 100, lines: [{ material_id: w.material, quantity: 10, unit_price: 10 }] }, status: 201 };
   }),
-  ...group(['POST /api/procurement/invoices/:id/approve', 'POST /api/v1/supplier-invoices/:id/approve'], async ctx => ({ params: { id: (await invoice(ctx, await world(ctx))).id }, body: {} })),
+  ...group(['POST /api/procurement/invoices/:id/approve', 'POST /api/v1/supplier-invoices/:id/approve'], async ctx => ({ params: { id: (await invoice(ctx, await world(ctx))).id }, body: { override_reason: 'r02 billed before receipt' } })),
   ...group(['POST /api/procurement/invoices/:id/workflow/start', 'POST /api/v1/supplier-invoices/:id/workflow/start'], async ctx => ({ params: { id: (await invoice(ctx, await world(ctx))).id }, body: {} })),
   ...group(['POST /api/procurement/invoices/:id/workflow/decide', 'POST /api/v1/supplier-invoices/:id/workflow/decide'], async ctx => {
     const inv = await invoice(ctx, await world(ctx));

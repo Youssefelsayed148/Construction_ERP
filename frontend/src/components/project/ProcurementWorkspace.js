@@ -55,6 +55,7 @@ function ProcurementWorkspace({ projectId }) {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [overrideTarget, setOverrideTarget] = useState(null);
   const [selectedRfq, setSelectedRfq] = useState('');
   const [rfqDetail, setRfqDetail] = useState(null);
   const [comparison, setComparison] = useState(null);
@@ -322,7 +323,10 @@ function ProcurementWorkspace({ projectId }) {
         columns={[["id", t('procurement.fields.invoiceId')], ['invoice_number', t('procurement.fields.invoiceNumber')], ['match_status', t('procurement.fields.matchStatus')], ['total_amount', t('common.total')], ['status', t('common.status')]]} />
       <div className="procurement-action-row">{options.invoices.filter((invoice) => invoice.status === 'received' && invoice.match_status === 'matched').map((invoice) => <div className="procurement-action" key={invoice.id}>
         <b>{invoice.invoice_number} · {t(`procurement.values.match_${invoice.match_status || 'pending'}`)}</b>
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => postAction(`/procurement/invoices/${invoice.id}/approve`)}>{t('procurement.actions.approveInvoice')}</button></div>)}</div>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => postAction(`/procurement/invoices/${invoice.id}/approve`)}>{t('procurement.actions.approveInvoice')}</button></div>)}
+        {options.invoices.filter((invoice) => invoice.status === 'received' && invoice.match_status === 'exception').map((invoice) => <div className="procurement-action" key={invoice.id}>
+          <b>{invoice.invoice_number} · {t('procurement.values.match_exception')}</b>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setOverrideTarget(invoice)}>{t('procurement.actions.approveInvoiceOverride')}</button></div>)}</div>
       <h3>{t('procurement.workspace.recordPayment')}</h3><form onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget);
         run(async () => { const payment = await send('/payments', 'POST', { direction: 'ap', project_id: Number(projectId), supplier_id: Number(form.get('supplier_id')), amount: Number(form.get('amount')),
           payment_date: form.get('payment_date'), payment_method: form.get('payment_method'), reference_number: form.get('reference_number') });
@@ -330,7 +334,7 @@ function ProcurementWorkspace({ projectId }) {
         <SelectField id="payment-supplier" name="supplier_id" label={t('common.suppliers')} value="" options={supplierOptions} emptyLabel={t('common.none')} />
         <div className="procurement-form-row"><FormField id="payment-amount" name="amount" label={t('common.amount')} required type="number" min="0.01" step="0.01" />
           <FormField id="payment-date" name="payment_date" label={t('procurement.fields.paymentDate')} required type="date" defaultValue={new Date().toISOString().slice(0, 10)} /></div>
-        <SelectField id="payment-invoice" name="supplier_invoice_id" label={t('procurement.fields.invoiceId')} required={false} value="" options={options.invoices.map((invoice) => ({ value: invoice.id, label: `${invoice.invoice_number} · ${invoice.total_amount} · ${invoice.status}` }))} emptyLabel={t('common.none')} />
+        <SelectField id="payment-invoice" name="supplier_invoice_id" label={t('procurement.fields.invoiceId')} required={false} value="" options={options.invoices.filter((invoice) => invoice.status === 'approved').map((invoice) => ({ value: invoice.id, label: `${invoice.invoice_number} · ${invoice.total_amount} · ${invoice.status}` }))} emptyLabel={t('common.none')} />
         <div className="procurement-form-row"><SelectField id="payment-method" name="payment_method" label={t('procurement.fields.paymentMethod')} value="bank_transfer" options={['bank_transfer', 'check', 'cash', 'other'].map((value) => ({ value, label: t(`procurement.values.${value}`) }))} emptyLabel={t('common.none')} />
           <FormField id="payment-ref" name="reference_number" label={t('procurement.fields.reference')} /></div>
         <button className="btn btn-primary" disabled={busy}>{t('procurement.actions.recordPayment')}</button></form>
@@ -351,6 +355,11 @@ function ProcurementWorkspace({ projectId }) {
     if (completed) setCancelTarget(null);
   };
 
+  const finishOverride = async (reason) => {
+    if (!overrideTarget) return;
+    if (await run(() => send(`/procurement/invoices/${overrideTarget.id}/approve`, 'POST', { override_reason: reason }))) setOverrideTarget(null);
+  };
+
   const sectionContent = { requests: renderRequests, rfqs: renderRfqs, awards: renderAwards, orders: renderOrders, receipts: renderReceipts, invoices: renderInvoices, analytics: renderAnalytics };
   if (loading) return <LoadingState message={t('procurement.messages.loadingWorkspace')} />;
   if (loadError) return <ErrorState message={t('errors.requestFailed')} onRetry={reload} />;
@@ -366,6 +375,8 @@ function ProcurementWorkspace({ projectId }) {
     {sectionContent[active]()}
     <ReasonDialog open={Boolean(cancelTarget)} title={t('procurement.actions.cancel')} message={t('procurement.messages.cancelConfirm', { reference: cancelTarget?.reference || '' })}
       reasonRequired destructive busy={busy} onCancel={() => setCancelTarget(null)} onConfirm={finishCancel} />
+    <ReasonDialog open={Boolean(overrideTarget)} title={t('procurement.actions.approveInvoiceOverride')} message={t('procurement.messages.invoiceOverrideConfirm', { reference: overrideTarget?.invoice_number || '' })}
+      confirmLabel={t('procurement.actions.approveInvoiceOverride')} reasonRequired destructive={false} busy={busy} error={formError} onCancel={() => setOverrideTarget(null)} onConfirm={finishOverride} />
   </div>;
 }
 

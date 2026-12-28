@@ -390,6 +390,18 @@ async function allocatePayment(q, {
     if (a.target_type === 'supplier_invoice') {
       if (!a.supplier_invoice_id) throw svcError(400, 'invalid_input', 'Supplier invoice ID is required');
       if (payment.direction === 'ar') throw svcError(400, 'invalid_input', 'A client payment cannot settle a supplier invoice');
+      const bill = (await q('SELECT * FROM supplier_invoices WHERE id = $1', [a.supplier_invoice_id])).rows[0];
+      if (!bill) throw svcError(404, 'record_not_found', `Supplier invoice #${a.supplier_invoice_id} not found`);
+      // Paying is not a way round the approval (or its match check): only an approved, not rejected, invoice is payable.
+      if (!['approved', 'paid'].includes(bill.status)) {
+        throw svcError(409, 'supplier_invoice_not_payable', `Supplier invoice ${bill.invoice_number} is ${bill.status}: only an approved invoice can be paid`, { supplier_invoice_id: bill.id, status: bill.status });
+      }
+      if (bill.workflow_instance_id != null) {
+        const workflow = (await q('SELECT status FROM workflow_instances WHERE id = $1', [bill.workflow_instance_id])).rows[0];
+        if (workflow && workflow.status === 'rejected') {
+          throw svcError(409, 'supplier_invoice_rejected', `Supplier invoice ${bill.invoice_number} was rejected and cannot be paid`, { supplier_invoice_id: bill.id });
+        }
+      }
       const bal = await supplierInvoiceOutstanding(q, a.supplier_invoice_id);
       const key = `supplier:${a.supplier_invoice_id}`;
       const planned = round2((plannedByTarget.get(key) || 0) + amount);

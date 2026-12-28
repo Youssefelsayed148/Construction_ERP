@@ -78,7 +78,8 @@ describePg('A2.1 supplier-return reversal and accrual pairing (real PostgreSQL, 
     });
     expect(created.status).toBe(201);
     const invoice = created.body.data.invoice || created.body.data;
-    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`);
+    // Some of these invoices arrive before their goods or bill a service: the owner approves those over the match exception.
+    const approved = await call('POST', `/api/procurement/invoices/${invoice.id}/approve`, { override_reason: 'billed before receipt' });
     expect(approved.status).toBe(200);
     return invoice;
   };

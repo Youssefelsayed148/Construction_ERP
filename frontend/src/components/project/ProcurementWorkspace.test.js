@@ -44,4 +44,31 @@ describe('ProcurementWorkspace', () => {
     expect(container.textContent).toContain('EXCEPTION-1');
     expect(global.fetch.mock.calls.some(([url]) => String(url).includes('/procurement/invoices?project_id=42'))).toBe(true);
   });
+
+  test('an unmatched invoice is approved only with a written reason, and only approved invoices are offered for payment', async () => {
+    const mock = global.fetch.getMockImplementation();
+    global.fetch.mockImplementation(async (url, options) => (String(url).includes('/procurement/invoices?project_id=')
+      ? { ok: true, json: async () => ({ success: true, data: [
+        { id: 7, invoice_number: 'EXC-7', status: 'received', match_status: 'exception', total_amount: 10 },
+        { id: 8, invoice_number: 'APP-8', status: 'approved', match_status: 'matched', total_amount: 20 },
+      ] }) } : mock(url, options)));
+    await act(async () => { root.render(<ProcurementWorkspace projectId="42" />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const button = (text, scope = container) => [...scope.querySelectorAll('button')].find((b) => b.textContent.includes(text));
+    await act(async () => { button('procurement.workspace.sections.invoices').click(); });
+    expect([...container.querySelectorAll('#payment-invoice option')].map((o) => o.value)).toEqual(['', '8']);
+    await act(async () => { button('procurement.actions.approveInvoiceOverride').click(); });
+    const dialog = container.querySelector('[role="dialog"]');
+    const approvals = () => global.fetch.mock.calls.filter(([url]) => String(url).includes('/procurement/invoices/7/approve'));
+    const confirm = () => act(async () => { dialog.querySelector('button[type="submit"]').click(); });
+    await confirm();
+    expect(approvals()).toHaveLength(0);
+    const input = dialog.querySelector('textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(input, 'balance arrives Sunday');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await confirm();
+    expect(JSON.parse(approvals()[0][1].body)).toEqual({ override_reason: 'balance arrives Sunday' });
+  });
 });

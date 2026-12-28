@@ -30,6 +30,7 @@ const inventoryEngine = require('./inventoryEngine');
 const inventoryLots = require('./inventoryLots');
 const costAccrual = require('./costAccrual');
 const costView = require('./costView');
+const policy = require('./policy');
 const { svcError } = require('../utils/serviceErrors');
 
 const PRICE_VARIANCE_TOLERANCE = 0.02;   // 2% line-price tolerance
@@ -801,10 +802,12 @@ async function createGrn(q, { mir_id, warehouse_id, created_by = null, received_
 // (UPDATE ... WHERE status = 'received' RETURNING) so two concurrent approvals cannot both accrue;
 // the accrual and its ledger entry commit or roll back with the approval. An invoice whose goods
 // already accrued at the GRN accrues nothing here (no double count).
-async function approveSupplierInvoice(q, invoiceId, user) {
-  const invoice = (await q('SELECT * FROM supplier_invoices WHERE id = $1', [invoiceId])).rows[0];
+async function approveSupplierInvoice(q, invoiceId, user, { overrideReason = null } = {}) {
+  const invoice = (await q('SELECT * FROM supplier_invoices WHERE id = $1 FOR UPDATE', [invoiceId])).rows[0];
   if (!invoice) throw new NotFoundError(`Supplier invoice #${invoiceId} not found`);
   if (invoice.status === 'approved') throw new ConflictError('Supplier invoice is already approved');
+  if (invoice.status === 'received') await assertNotRejected(q, invoice);
+  const matchOverride = invoice.status === 'received' ? await requireMatchOrOverride(q, invoice, user, overrideReason) : null;
   const claimed = (await q(
     `UPDATE supplier_invoices
         SET status = 'approved', approved_by = $2, approved_at = NOW()
@@ -816,7 +819,43 @@ async function approveSupplierInvoice(q, invoiceId, user) {
     throw new ConflictError(`Supplier invoice is ${invoice.status} — only a received invoice can be approved`);
   }
   const accrual = await costAccrual.accrueSupplierInvoiceCost(q, claimed, { userId: user ? user.id : null });
-  return { invoice: claimed, accrual };
+  return { invoice: claimed, accrual, match_override: matchOverride };
+}
+
+// A rejection in the invoice workflow is final: the invoice is neither approved nor paid until it is resubmitted
+// (POST /invoices/:id/workflow/start, which opens a new review).
+async function assertNotRejected(q, invoice) {
+  if (invoice.workflow_instance_id == null) return;
+  const workflow = (await q('SELECT status FROM workflow_instances WHERE id = $1', [invoice.workflow_instance_id])).rows[0];
+  if (workflow && workflow.status === 'rejected') {
+    throw svcError(409, 'supplier_invoice_rejected', `Supplier invoice ${invoice.invoice_number} was rejected; resubmit it before approving or paying it`, { supplier_invoice_id: invoice.id });
+  }
+}
+
+// Who may approve an invoice that does not match its order and receipts, and only with a written reason.
+const MATCH_OVERRIDE_ROLES = new Set(['owner', 'admin', 'owner_ceo', 'coo', 'finance_manager']);
+
+// The match is worked out again here (goods may have arrived or gone back since the invoice was recorded). An exception
+// cleared in the AP review queue is resolved; any other blocks the approval. Returns the override, or null.
+async function requireMatchOrOverride(q, invoice, user, overrideReason) {
+  const { exceptions } = await threeWayMatch(q, invoice.id);
+  const cleared = new Set((await q("SELECT exception_type FROM ap_review_queue WHERE supplier_invoice_id = $1 AND status = 'cleared'", [invoice.id])).rows.map((r) => r.exception_type));
+  const open = exceptions.filter((e) => !cleared.has(e.type));
+  if (!open.length) return null;
+  const types = [...new Set(open.map((e) => e.type))];
+  const reason = String(overrideReason || '').trim();
+  if (reason.length < 3) {
+    throw svcError(409, 'supplier_invoice_match_exception', `Supplier invoice ${invoice.invoice_number} does not match its order and receipts: ${open.map((e) => e.detail).join('; ')}`, { supplier_invoice_id: invoice.id, exceptions: types });
+  }
+  const po = invoice.purchase_order_id == null ? null : (await q('SELECT project_id FROM purchase_orders WHERE id = $1', [invoice.purchase_order_id])).rows[0];
+  const projectId = po ? po.project_id : null;
+  const holdsRole = user && (MATCH_OVERRIDE_ROLES.has(user.role) || (await policy.loadUserPolicy(user.id, q))
+    .some((g) => MATCH_OVERRIDE_ROLES.has(g.role_key) && (g.project_id == null || Number(g.project_id) === Number(projectId))));
+  if (!holdsRole) {
+    throw svcError(403, 'supplier_invoice_override_forbidden', 'Only the owner, the COO or the finance manager can approve an invoice that does not match', { supplier_invoice_id: invoice.id, exceptions: types });
+  }
+  await policy.recordAuditEvent({ entity: 'supplier_invoice', entityId: invoice.id, action: 'match_override', after: { reason, exceptions: open }, userId: user.id, projectId }, { query: q });
+  return { reason, exceptions: types };
 }
 
 // Supplier return — draws the material back out of stock (Phase 10 ledger). A return is checked against what
@@ -1097,6 +1136,7 @@ module.exports = {
   matchInvoiceLine,
   recordSupplierInvoice,
   approveSupplierInvoice,
+  assertNotRejected,
   threeWayMatch,
   issueMaterialToWorkPackage,
 };

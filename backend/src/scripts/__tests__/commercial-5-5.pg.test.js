@@ -684,7 +684,7 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
     const po = await tx((q) => svc.createPurchaseOrder(q, { supplier_id: supplier1, project_id: project, taxes: 0, freight: 0, approved_charges: 0, lines: [{ material_id: null, description: `c55 svc ${seq}`, quantity: 1, unit: 'ea', unit_rate: total - tax }], created_by: users.owner.id }));
     const created = await tx((q) => svc.recordSupplierInvoice(q, { supplier_id: supplier1, purchase_order_id: po.id, invoice_number: `C55-${tag}-${seq}`, total_amount: total, tax_amount: tax, vat_recoverable: recoverable, lines: [{ purchase_order_line_id: po.lines[0].id, material_id: null, quantity: 1, unit_price: total - tax }], created_by: users.owner.id }));
     const invoice = created.invoice || created;
-    if (approve) await tx((q) => svc.approveSupplierInvoice(q, invoice.id, users.owner));
+    if (approve) await tx((q) => svc.approveSupplierInvoice(q, invoice.id, users.owner, { overrideReason: 'service invoice, nothing to receive' }));
     return one('SELECT * FROM supplier_invoices WHERE id = $1', [invoice.id]);
   };
   const projectCost = async (project) => Number((await one('SELECT COALESCE(SUM(amount), 0) AS s FROM project_costs WHERE project_id = $1', [project])).s);
@@ -807,7 +807,10 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
     const ap = await call('POST', `${url}/decide`, users.owner, { decision: 'approve' });
     expect(ap.body.data.workflow.current_step_key).toBe('approval');
     expect(await projectCost(pA)).toBeCloseTo(before, 2);                                  // still nothing: the approval step is next
-    const approval = await call('POST', `${url}/decide`, users.owner, { decision: 'approve' });
+    // A service has no goods receipt, so the match has an exception: the approval step needs a written reason too.
+    const refused = await call('POST', `${url}/decide`, users.owner, { decision: 'approve' });
+    expect([refused.status, refused.body.error_code]).toEqual([409, 'supplier_invoice_match_exception']);
+    const approval = await call('POST', `${url}/decide`, users.owner, { decision: 'approve', override_reason: 'service invoice, nothing to receive' });
     expect(approval.status).toBe(200);
     expect(approval.body.data.approval.invoice.status).toBe('approved');
     expect(await projectCost(pA)).toBeCloseTo(before + 1000, 2);                           // accrued exactly once

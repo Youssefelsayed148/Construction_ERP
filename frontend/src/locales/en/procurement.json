@@ -41,7 +41,7 @@
     "approve": "Approve", "reject": "Reject", "createPo": "Create purchase order", "startPoApproval": "Submit for approval", "approveIssue": "Approve purchase order",
     "save": "Save changes", "recordDelivery": "Record delivery", "createMir": "Create inspection request", "accept": "Accept inspection",
     "markSupplierCollected": "Mark collected by supplier", "createGrn": "Create goods receipt", "createReturn": "Record supplier return", "recordInvoice": "Record supplier invoice",
-    "approveInvoice": "Approve supplier invoice", "recordPayment": "Record supplier payment"
+    "approveInvoice": "Approve supplier invoice", "approveInvoiceOverride": "Approve with a reason", "recordPayment": "Record supplier payment"
   },
   "workspace": {
     "title": "Project procurement", "subtitle": "Manage requisitions, supplier quotes, approvals, receipts, invoices, and payments for this project.",
@@ -67,6 +67,7 @@
     "threeWayMatch": "Invoice lines are checked against the purchase order and accepted goods receipts. Approval records the supplier liability.",
     "apReviewHelp": "Use the supplier invoice ID returned when an invoice is recorded. Approval follows the configured ledger mapping.",
     "cancelConfirm": "Cancel {reference}? A reason is required and the record will remain in the audit trail.",
+    "invoiceOverrideConfirm": "{reference} does not match its order and accepted receipts. Write why it should be approved anyway; the reason is kept in the audit trail.",
     "loadingWorkspace": "Loading project procurement..."
   },
   "values": { "low": "Low", "normal": "Normal", "high": "High", "urgent": "Urgent", "comparison": "Best evaluated comparison", "technical": "Technical evaluation", "commercial": "Commercial evaluation", "direct_award": "Direct award with justification", "bank_transfer": "Bank transfer", "check": "Check", "cash": "Cash", "other": "Other", "match_matched": "Matched", "match_exception": "Exception", "match_pending": "Pending" }

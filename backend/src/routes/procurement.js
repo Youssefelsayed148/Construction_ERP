@@ -383,9 +383,9 @@ router.post('/invoices/:id/workflow/start', authenticate, authorize(), async (re
 });
 router.post('/invoices/:id/workflow/decide', authenticate, authorize(), async (req, res) => {
   try {
-    const value = typedBody(Joi.object({ decision: Joi.string().valid('approve', 'reject').required(), comment: Joi.string().allow('', null) }), req, res);
+    const value = typedBody(Joi.object({ decision: Joi.string().valid('approve', 'reject').required(), comment: Joi.string().allow('', null), override_reason: Joi.string().trim().max(1000).allow('', null) }), req, res);
     if (!value) return;
-    const out = await auditedProc(req, (q) => invoiceFlow.decideSupplierInvoice(q, parseInt(req.params.id, 10), req.user, value.decision, value.comment),
+    const out = await auditedProc(req, (q) => invoiceFlow.decideSupplierInvoice(q, parseInt(req.params.id, 10), req.user, value.decision, value.comment, { overrideReason: value.override_reason }),
       (row) => ({ action: value.decision === 'approve' ? 'approve' : 'reject', description: `Supplier invoice ${row.invoice.invoice_number} workflow decision: ${value.decision}`, entityType: 'supplier_invoice', entityId: row.invoice.id }));
     res.json({ success: true, data: out });
   } catch (e) { return typedFail(res, e); }
@@ -722,14 +722,16 @@ router.post('/invoices', authenticate, authorize(), async (req, res) => {
 router.post('/invoices/:id/approve', authenticate, authorize(), async (req, res) => {
   try {
     const invoiceId = parseInt(req.params.id, 10);
+    const { error, value } = Joi.object({ override_reason: Joi.string().trim().max(1000).allow('', null) }).unknown(true).validate(req.body || {});
+    if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
     const result = await auditedChange(req, { action: 'approve', module: 'procurement', entityType: 'supplier_invoice' }, {
-      table: 'supplier_invoices', id: invoiceId, run: (q) => svc.approveSupplierInvoice(q, invoiceId, req.user),
-      describe: (row) => `Approved supplier invoice ${row?.invoice_number || invoiceId}`,
+      table: 'supplier_invoices', id: invoiceId, run: (q) => svc.approveSupplierInvoice(q, invoiceId, req.user, { overrideReason: value.override_reason }),
+      describe: (row, data) => `Approved supplier invoice ${row?.invoice_number || invoiceId}${data?.match_override ? ` despite ${data.match_override.exceptions.join(', ')}: ${data.match_override.reason}` : ''}`,
       amountOf: (row) => (row?.total_amount == null ? undefined : Number(row.total_amount)),
     });
     res.json({ success: true, data: result });
   } catch (e) {
-    if (e.status === 404) return routeFail(res, e, 'PROCUREMENT', req);
+    if (e.status === 404 || e.error_code) return routeFail(res, e, 'PROCUREMENT', req);
     if (e.status === 409) return res.status(409).json({ success: false, error: e.message, error_code: 'supplier_invoice_not_approvable', error_params: {} });
     if (e.key) return res.status(500).json({ success: false, error: e.message, error_code: 'ledger_account_not_mapped', error_params: { key: e.key } });
     return routeFail(res, e, 'PROCUREMENT', req);
