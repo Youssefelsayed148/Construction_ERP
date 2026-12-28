@@ -3279,3 +3279,5 @@ Checks on the merged code (private throwaway PostgreSQL 17, no Docker):
 | `npm audit --omit=dev` | backend 0; frontend 0 after `react-scripts` (build tool, not shipped) moved to devDependencies, same versions |
 | Browser walk, 48 roles, every tab | no crash, no broken number |
 | Upgrade rehearsal from 69dccde (live version) with staging data | preflight 0 problems; 7 applied, 152 already there, second run 0; row counts unchanged; `smoke:staging` passes |
+
+GitHub database job (PostgreSQL 16) failed on 88568ad and 6a2fb35 with 3 of 131 files; earlier local runs gave each file its own database and hid it. Fixed: the outbox delivered a claimed batch in no fixed order (application bug, `outboxDispatcher.claim`); the shared public API rate limit and leftover outbox events between suites (test setup); the retention formula in `finance-flows` counted requested releases (test). Whole suite run as GitHub does, one shared database: 131/131 files.

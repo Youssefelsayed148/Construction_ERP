@@ -15,7 +15,11 @@ describePg('outbox: periodic recovery without double delivery (real PostgreSQL)'
     "INSERT INTO event_outbox (event_type, entity_type, payload, event_id) VALUES ($1, 'test_entity', '{}', $2) RETURNING id", [type, `${type}-${n}`])).rows[0].id;
   const goStale = (id) => db.query("UPDATE event_outbox SET next_attempt_at = now() - interval '1 hour' WHERE id = $1", [id]);
 
-  beforeAll(() => { db = require('../../config/database'); outbox = require('../../services/outboxDispatcher'); });
+  beforeAll(async () => {
+    db = require('../../config/database'); outbox = require('../../services/outboxDispatcher');
+    // The suites share one database: events left by earlier suites would use up this dispatcher's small time budget.
+    await db.query("UPDATE event_outbox SET next_attempt_at = now() + interval '1 day' WHERE status = 'pending'");
+  });
   afterAll(async () => { outbox.stopOutboxDispatcher(); await sleep(150); await db.pool.end(); });
 
   test('rows left over when the time budget ends go straight back to the queue, their attempt not counted', async () => {
@@ -28,6 +32,15 @@ describePg('outbox: periodic recovery without double delivery (real PostgreSQL)'
     expect(await Promise.all(ids.map(row))).toEqual([{ status: 'delivered', attempts: 1 }, { status: 'pending', attempts: 0 }, { status: 'pending', attempts: 0 }]);
     await outbox.dispatchOnce(null, { types: [type], handlers }); await outbox.dispatchOnce(null, { types: [type], handlers });
     expect(seen).toEqual(ids);
+  });
+
+  test('a claimed batch comes back in the order the events were written', async () => {
+    const type = `reap.order.${tag}`;
+    const ids = []; for (let i = 0; i < 6; i += 1) ids.push(await seed(type, i));
+    // Rewriting the first rows moves them behind the others in the table, as a retry does.
+    for (const id of ids.slice(0, 3)) await db.query('UPDATE event_outbox SET updated_at = now() WHERE id = $1', [id]);
+    expect((await outbox.claim(db.query, 25, [type])).map((r) => r.id)).toEqual(ids);
+    await db.query('DELETE FROM event_outbox WHERE event_type = $1', [type]);
   });
 
   test('a row this process is still delivering is not reaped, however long it takes', async () => {

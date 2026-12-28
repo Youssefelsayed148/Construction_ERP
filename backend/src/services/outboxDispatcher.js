@@ -112,7 +112,8 @@ async function claim(q, limit = BATCH_SIZE, types = null, ids = null) {
           RETURNING *`,
         [limit]
       )).rows;
-  return rows;
+  // RETURNING gives no order; events must be delivered in the order they were written.
+  return rows.sort((a, b) => Number(a.id) - Number(b.id));
 }
 
 // Deliver claimed events sequentially until the time budget runs out; each event is its own try:
