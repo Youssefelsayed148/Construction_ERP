@@ -141,7 +141,7 @@
     "loadError": "The selected record could not be loaded. Refresh and try again.",
     "submitError": "The action could not be submitted. Refresh and try again.",
     "actions": { "accept": "Accept", "reject": "Reject", "reopen": "Reopen", "acknowledge": "Acknowledge", "assign": "Assign", "start_rectification": "Start rectification", "submit_for_verification": "Submit for verification", "close": "Close" },
-    "stages": { "coordinator": "Coordinator review", "manager": "Manager review", "response": "Final response", "consultant_coordinator": "Consultant coordinator review", "consultant_manager": "Consultant manager review", "discipline_review": "Discipline review", "official_response": "Official response", "internal_technical_review": "Internal technical review", "pm": "Project manager review", "reviewer": "Reviewer review" }
+    "stages": { "coordinator": "Coordinator review", "manager": "Manager review", "response": "Final response", "consultant_coordinator": "Consultant coordinator review", "consultant_manager": "Consultant manager review", "discipline_review": "Discipline review", "acknowledgement": "Acknowledgement", "official_response": "Official response", "internal_technical_review": "Internal technical review", "pm": "Project manager review", "reviewer": "Reviewer review" }
   },
   "actionCenter": "Action center",
   "myReviews": "My reviews",
