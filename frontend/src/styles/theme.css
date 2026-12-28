@@ -347,6 +347,9 @@ body {
 .admin-secret { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 .admin-secret code { direction: ltr; overflow-wrap: anywhere; }
 .admin-form { padding: 1rem; margin-block: 1rem; }
+.admin-checklist, .admin-lines { border: 0; padding: 0; margin-inline: 0; min-inline-size: 0; }
+.admin-checklist-options { display: flex; flex-wrap: wrap; gap: 0 1.25rem; max-block-size: 16rem; overflow-y: auto; }
+.admin-checklist-options label { display: inline-flex; align-items: center; gap: 0.5rem; min-block-size: 44px; overflow-wrap: anywhere; }
 
 .admin-workspace .table-responsive {
   max-inline-size: 100%;
