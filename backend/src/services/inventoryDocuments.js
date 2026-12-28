@@ -168,6 +168,29 @@ async function returnableOn(q, issueLineId) {
   return round3(toNum(il.quantity) - toNum(returned.qty));
 }
 
+// A return is checked under a lock on the issue documents it undoes: a second return posting at the same time, or
+// a void of the issue, waits here and then sees this one. The quantity is summed per issue line, so two lines of
+// one return cannot each take the full room.
+async function lockAndCheckReturns(q, lines) {
+  const wanted = new Map();
+  for (const line of lines) {
+    if (line.issue_line_id != null) wanted.set(line.issue_line_id, round3((wanted.get(line.issue_line_id) || 0) + toNum(line.quantity)));
+  }
+  if (wanted.size === 0) return;
+  const issues = (await q(
+    `SELECT d.id, d.status FROM inventory_documents d
+      WHERE d.id IN (SELECT document_id FROM inventory_document_lines WHERE id = ANY($1::int[])) ORDER BY d.id FOR UPDATE`,
+    [[...wanted.keys()]])).rows;
+  const closed = issues.find((d) => d.status !== 'posted');
+  if (closed) throw conflict('issue_not_posted', `The issue being returned is ${closed.status}`, { id: closed.id, status: closed.status });
+  for (const [issueLineId, qty] of wanted) {
+    const room = await returnableOn(q, issueLineId);
+    if (qty > room + 1e-9) {
+      throw conflict('return_exceeds_issue', `Line returns ${qty} but only ${room} of the issue line is still out`, { issue_line_id: issueLineId, requested: qty, returnable: room });
+    }
+  }
+}
+
 // Replace a draft line by one line per movement part (FEFO may split an issue across lots).
 async function settleLine(q, line, movement) {
   const parts = movement.parts || [movement];
@@ -188,6 +211,7 @@ async function postDocument(q, id, docType, user = {}) {
   if (doc.status !== 'draft') throw conflict('document_not_draft', `Document ${doc.doc_number} is already ${doc.status}`, { id: doc.id, status: doc.status });
   const lines = (await q('SELECT * FROM inventory_document_lines WHERE document_id = $1 ORDER BY id', [doc.id])).rows;
   if (lines.length === 0) throw bad('lines_required', 'A document needs at least one line');
+  if (doc.doc_type === 'return') await lockAndCheckReturns(q, lines);
   const ref = { reference_type: 'inventory_document', reference_id: doc.id, created_by: user.id || null };
 
   for (const line of lines) {
@@ -201,10 +225,6 @@ async function postDocument(q, id, docType, user = {}) {
     } else if (doc.doc_type === 'return') {
       let unitCost = null; let lotId = line.lot_id; let issueMovement = null;
       if (line.issue_line_id != null) {
-        const room = await returnableOn(q, line.issue_line_id);
-        if (qty > room + 1e-9) {
-          throw conflict('return_exceeds_issue', `Line returns ${qty} but only ${room} of the issue line is still out`, { issue_line_id: line.issue_line_id, requested: qty, returnable: room });
-        }
         const il = (await q('SELECT * FROM inventory_document_lines WHERE id = $1', [line.issue_line_id])).rows[0];
         unitCost = il.unit_cost; lotId = il.lot_id;
         issueMovement = (await q('SELECT * FROM stock_movements WHERE id = $1', [il.movement_id])).rows[0];

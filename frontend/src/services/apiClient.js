@@ -59,6 +59,7 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'reason_required', 'commitment_not_found', 'commitment_cancelled', 'commitment_unchanged',
   'record_not_found', 'invalid_state', 'insufficient_stock', 'invalid_input', 'amount_exceeds_limit',
   'stock_correction_not_authorized', 'adjustment_reason_required', 'movement_belongs_to_document',
+  'return_exceeds_issue', 'issue_not_posted',
   'not_authorized_for_action', 'upload_rejected',
 ]);
 

@@ -121,5 +121,7 @@
   "stock_correction_not_authorized": "You are not allowed to correct stock directly. Use an inventory adjustment or return document.",
   "adjustment_reason_required": "Enter a written reason for the stock correction.",
   "movement_belongs_to_document": "This movement belongs to a document. Void or decide that document instead.",
+  "return_exceeds_issue": "The return is more than the quantity still out on this issue.",
+  "issue_not_posted": "The issue being returned is no longer posted.",
   "upload_rejected": "This file could not be uploaded. Check its type and size and try again."
 }

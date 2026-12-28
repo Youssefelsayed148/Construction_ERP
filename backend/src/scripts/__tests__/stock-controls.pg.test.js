@@ -114,4 +114,45 @@ describePg('stock controls (real PostgreSQL, real app)', () => {
       expect(await balances(whA, m)).toMatchObject({ physical: 8, quarantined: 2 });
     });
   });
+
+  describe('returns against an issue', () => {
+    const issue = async (m, quantity) => {
+      const doc = await call('POST', '/api/inventory/issues', 'keeper', { warehouse_id: whA, project_id: pA, lines: [{ material_id: m, quantity }] });
+      return (await call('POST', `/api/inventory/issues/${doc.body.data.id}/post`, 'keeper')).body.data;
+    };
+    const draftReturn = async (m, issueLineId, quantities) => (await call('POST', '/api/inventory/returns', 'keeper', {
+      warehouse_id: whA, project_id: pA, lines: quantities.map((quantity) => ({ material_id: m, quantity, issue_line_id: issueLineId })),
+    })).body.data.id;
+    const post = (id) => call('POST', `/api/inventory/returns/${id}/post`, 'keeper');
+
+    test('two lines of one return cannot each take the full issued quantity', async () => {
+      const m = await makeItem(); await stock(whA, m, 10);
+      const issued = await issue(m, 10);
+      const over = await post(await draftReturn(m, issued.lines[0].id, [6, 6]));
+      expect(result(over)).toEqual([409, 'return_exceeds_issue']);
+      expect(over.body.error_params).toMatchObject({ requested: 12, returnable: 10 });
+      expect((await post(await draftReturn(m, issued.lines[0].id, [6, 4]))).status).toBe(200);
+      expect((await balances(whA, m)).physical).toBe(10);
+    });
+
+    test('returns posted at the same time never exceed the issue', async () => {
+      const m = await makeItem(); await stock(whA, m, 10);
+      const issued = await issue(m, 10);
+      const drafts = [];
+      for (let i = 0; i < 6; i += 1) drafts.push(await draftReturn(m, issued.lines[0].id, [4]));
+      const out = await Promise.all(drafts.map(post));
+      expect(out.filter((r) => r.status === 200)).toHaveLength(2);
+      expect(out.filter((r) => r.body.error_code === 'return_exceeds_issue')).toHaveLength(4);
+      expect((await balances(whA, m)).physical).toBe(8);
+    });
+
+    test('a return drafted before the issue was voided cannot bring the stock back twice', async () => {
+      const m = await makeItem(); await stock(whA, m, 10);
+      const issued = await issue(m, 5);
+      const id = await draftReturn(m, issued.lines[0].id, [5]);
+      expect((await call('POST', `/api/inventory/issues/${issued.id}/void`, 'manager', { reason: 'wrong' })).status).toBe(200);
+      expect(result(await post(id))).toEqual([409, 'issue_not_posted']);
+      expect((await balances(whA, m)).physical).toBe(10);
+    });
+  });
 });
