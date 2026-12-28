@@ -12,6 +12,8 @@
 
 'use strict';
 
+const { isTopRole } = require('../services/roles');
+
 const REPORTS = {
   projects: {
     module: 'projects', label: 'Projects register', table: 'projects',
@@ -178,7 +180,7 @@ function toCsv(rows, columns) {
 // Permission-aware column filter — internal-only columns are stripped unless
 // the viewer holds internal financial authority.
 function visibleColumns(columns, user) {
-  const showInternal = user && ['owner', 'admin', 'finance_manager'].includes(user.role);
+  const showInternal = user && (isTopRole(user.role) || user.role === 'finance_manager');
   return columns.filter(([, , tag]) => !tag || tag !== 'internal' || showInternal);
 }
 

@@ -283,7 +283,7 @@ const ACTION_OVERRIDES = Object.freeze([
   ['work-orders', 'PUT', /^\/:woId\/completions\/:compId\/verify$/, 'approve'],
   ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
   ['reports', 'GET', /^\/export\//, 'export'],
-  ['reports', 'GET', /^\/scheduled\/:id\/latest$/, 'export'],
+  ['reports', 'GET', /^\/scheduled\/:id\/latest$/, 'view'],
 ]);
 
 function routePathOf(req) {

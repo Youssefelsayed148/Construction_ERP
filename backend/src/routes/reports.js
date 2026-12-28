@@ -20,6 +20,7 @@ const sweepLeader = require('../services/sweepLeader');
 const policy = require('../services/policy');
 const { routeFail } = require('../utils/typedRoute');
 const { isExternalPortalRole } = require('../services/portalFamily');
+const { TOP_ROLES } = require('../services/roles');
 
 const PORTAL_ROLES = ['consultant', 'client', 'subcontractor', 'supplier'];
 
@@ -466,7 +467,7 @@ async function generateScheduledReport(jobId, now) {
 async function notifyScheduledReport({ job, spec, recipients, runId, rowCount }) {
   const ids = [...recipients, job.created_by].map(Number).filter(Number.isSafeInteger);
   const users = (await query(
-    `SELECT id, name, email, role FROM users WHERE is_active = true AND (id = ANY($1::int[]) OR role IN ('owner', 'admin'))`, [ids]
+    `SELECT id, name, email, role FROM users WHERE is_active = true AND (id = ANY($1::int[]) OR role = ANY($2::text[]))`, [ids, TOP_ROLES]
   )).rows;
   let notified = 0;
   for (const user of users) {
@@ -474,7 +475,7 @@ async function notifyScheduledReport({ job, spec, recipients, runId, rowCount })
     // Only people the download would accept are told about it.
     const decision = await policy.evaluate({ user, module: spec.module, action: 'view', projectId: job.project_id });
     if (!decision.allowed || (job.project_id == null && !decision.company_wide)) continue;
-    if (!(await policy.evaluate({ user, module: 'reports', action: 'export', projectId: job.project_id })).allowed) continue;
+    if (!(await policy.evaluate({ user, module: 'reports', action: 'view', projectId: job.project_id })).allowed) continue;
     const result = await require('../services/notificationService').notify({
       userId: user.id, user,
       title: `Scheduled report generated: ${spec.label} — ${job.name}`,
