@@ -7,10 +7,11 @@ import { Search, Plus, DollarSign, CheckCircle, ChevronDown, ChevronLeft, Chevro
 import { formatCurrency, localizedName } from '../utils/formatters';
 import { useToast } from '../components/common/Toast';
 import { can } from '../utils/access';
+import { mayAct, matchesSearch } from './company/shared';
 import { isTopRole } from '../utils/roles';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
-import { ErrorState } from '../components/common/States';
+import { EmptyState, ErrorState } from '../components/common/States';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -26,7 +27,9 @@ function Payroll() {
   const ForwardIcon = dir === 'rtl' ? ChevronLeft : ChevronRight;
   const { showToast } = useToast();
   const user = authService.getCurrentUser();
-  const mayPrepare = can(user, 'payroll', 'create');
+  // The grant and the roles of each route (routes/payroll.js).
+  const mayPrepare = can(user, 'payroll', 'create') && mayAct(user, 'payroll', 'create', ['owner', 'admin', 'finance_manager', 'hr_manager']);
+  const mayEdit = can(user, 'payroll', 'edit');
   const maySubmit = can(user, 'approvals', 'create');
   const mayPay = can(user, 'payroll', 'edit') && (isTopRole(user?.role) || ['finance_manager', 'accountant'].includes(user?.role));
   const [working, setWorking] = useState(null);
@@ -50,22 +53,32 @@ function Payroll() {
   const [expandedRows, setExpandedRows] = useState({});
   const [expandedData, setExpandedData] = useState({});
   const [expandedLoading, setExpandedLoading] = useState({});
+  const [expandedError, setExpandedError] = useState({});
 
   const loadPeriods = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
     setLoadError(null);
     try {
       const params = new URLSearchParams();
-      if (searchQuery) params.append('search', searchQuery);
       params.append('limit', '200');
       params.append('offset', String(append ? rowsLength.current : 0));
       const res = await fetchApi(`${API_URL}/payroll?${params}`);
       if (res.success) { setPeriods(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
     } catch (e) { setLoadError(e); }
     finally { setLoading(false); setLoadingMore(false); }
-  }, [searchQuery]);
+  }, []);
 
   useEffect(() => { loadPeriods(); }, [loadPeriods]);
+
+  const loadDetails = async (periodId) => {
+    setExpandedLoading(prev => ({ ...prev, [periodId]: true }));
+    setExpandedError(prev => ({ ...prev, [periodId]: null }));
+    try {
+      const res = await fetchApi(`${API_URL}/payroll/${periodId}`);
+      if (res.success) setExpandedData(prev => ({ ...prev, [periodId]: res.data?.details || [] }));
+    } catch (e) { setExpandedError(prev => ({ ...prev, [periodId]: e })); }
+    finally { setExpandedLoading(prev => ({ ...prev, [periodId]: false })); }
+  };
 
   const toggleExpand = async (periodId) => {
     const currentlyExpanded = !!expandedRows[periodId];
@@ -74,14 +87,7 @@ function Payroll() {
       return;
     }
     setExpandedRows(prev => ({ ...prev, [periodId]: true }));
-    if (!expandedData[periodId]) {
-      setExpandedLoading(prev => ({ ...prev, [periodId]: true }));
-      try {
-        const res = await fetchApi(`${API_URL}/payroll/${periodId}`);
-        if (res.success) setExpandedData(prev => ({ ...prev, [periodId]: res.data?.details || [] }));
-      } catch (e) { console.error(e); }
-      finally { setExpandedLoading(prev => ({ ...prev, [periodId]: false })); }
-    }
+    if (!expandedData[periodId]) await loadDetails(periodId);
   };
 
   // A link to one period (/hr/payroll?item=4) opens its employees once the list shows it.
@@ -103,6 +109,8 @@ function Payroll() {
     const n = Number(num);
     return MONTH_LABELS[locale]?.[n - 1] || num;
   };
+  // The API has no search for payroll periods.
+  const shown = periods.filter((period) => matchesSearch(searchQuery, [period.period_name, `${monthLabel(period.month)} ${period.year}`, `${period.month}/${period.year}`]));
 
   return (
     <div className="page-container">
@@ -152,7 +160,7 @@ function Payroll() {
             {t('payroll.system.noPayrollPeriodsFoundCreateYourFirstPayroll')}
           </p>
         </div>
-      ) : (
+      ) : shown.length === 0 ? <EmptyState filtered /> : (
         <div className="table-container">
           <table className="table table-cards" role="table">
             <thead>
@@ -167,7 +175,7 @@ function Payroll() {
               </tr>
             </thead>
             <tbody>
-              {periods.map(period => (
+              {shown.map(period => (
                 <React.Fragment key={period.id}>
                   <tr role="row" data-item-id={period.id} onClick={() => toggleExpand(period.id)} style={{ cursor: 'pointer' }}>
                     <td role="cell" className="cell-corner">
@@ -207,7 +215,7 @@ function Payroll() {
                     <td role="cell" className="cell-actions">
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                         {period.status === 'draft' && maySubmit && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, submit(period), t('common.actionsMenu.sentForApproval'))}>{t('common.actionsMenu.sendForApproval')}</button>}
-                        {period.status === 'rejected' && mayPrepare && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, update(period, { status: 'draft' }), t('payroll.system.updated'))}>{t('payroll.system.backToDraft')}</button>}
+                        {period.status === 'rejected' && mayEdit && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, update(period, { status: 'draft' }), t('payroll.system.updated'))}>{t('payroll.system.backToDraft')}</button>}
                         {period.status === 'approved' && mayPay && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, update(period, { status: 'paid' }), t('payroll.system.updated'))}>{t('payroll.system.markPaid')}</button>}
                         {period.status === 'paid' && !period.posted_to_finance && mayPay && <button className="btn btn-sm" disabled={working === period.id} onClick={(event) => act(event, period, update(period, { posted_to_finance: true }), t('payroll.system.updated'))}>{t('payroll.system.postToFinance')}</button>}
                       </div>
@@ -221,7 +229,7 @@ function Payroll() {
                           <div style={{ display: 'flex', justifyContent: 'center', padding: '16px' }}>
                             <span className="spinner" />
                           </div>
-                        ) : (
+                        ) : expandedError[period.id] ? <ErrorState message={errorMessage(expandedError[period.id], t)} onRetry={() => loadDetails(period.id)} /> : (
                           <div className="table-container" style={{ background: 'var(--color-base)', borderRadius: 'var(--radius-md)' }}>
                             <table className="table table-cards" role="table" style={{ fontSize: '13px' }}>
                               <thead>
@@ -302,7 +310,7 @@ function CreatePayrollModal({ locale, t, onClose, onSave }) {
         setSuccess(true);
         setTimeout(() => { onSave(); onClose(); }, 1200);
       } else {
-        setError(res.error || 'Failed to generate payroll');
+        setError(res.error || t('common.states.error'));
       }
     } catch (e) { setError(e); }
     finally { setCreating(false); }

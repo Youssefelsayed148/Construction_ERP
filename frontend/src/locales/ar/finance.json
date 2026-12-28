@@ -184,7 +184,8 @@
     "paymentDate": "تاريخ الدفع",
     "paymentMethod": "طريقة الدفع",
     "referenceNumber": "رقم مرجعي",
-    "recordPayment2": "تسجيل الدفعة"
+    "recordPayment2": "تسجيل الدفعة",
+    "invoiceNeedsLists": "لا يمكنك إضافة فاتورة: تحتاج الفاتورة إلى مشروع وعميل، ودورك لا يفتح القائمتين معًا. تواصل مع مسؤول النظام."
   },
   "cashFlow": {
     "title": "التدفق النقدي",

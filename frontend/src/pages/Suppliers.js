@@ -4,6 +4,7 @@ import { useLocale } from '../hooks/useLocale';
 import ReasonDialog from '../components/common/ReasonDialog';
 import LoadMore from '../components/common/LoadMore';
 import { mayLoad } from '../utils/access';
+import { useSideList } from './company/shared';
 import { authService } from '../services/api';
 import { errorMessage } from '../utils/errorMessage';
 import { ErrorState } from '../components/common/States';
@@ -46,6 +47,7 @@ function Suppliers() {
   suppliersLength.current = suppliers.length;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [selectedSpecialty, setSelectedSpecialty] = useState('');
@@ -85,15 +87,16 @@ function Suppliers() {
       await fetchApi(`${API_URL}/suppliers/${deleteTarget.id}`, { method: 'DELETE', body: JSON.stringify({ reason }) });
       setDeleteTarget(null);
       loadSuppliers();
-    } catch (e) { setDialogError(e.message); }
+    } catch (e) { setDialogError(errorMessage(e, t)); }
     finally { setBusy(false); }
   };
 
   const restoreSupplier = async (id) => {
+    setActionError(null);
     try {
       await fetchApi(`${API_URL}/suppliers/${id}/restore`, { method: 'POST' });
       loadSuppliers();
-    } catch (e) { setDialogError(e.message); }
+    } catch (e) { setActionError(e); }
   };
 
   const specialtyLabel = (s) => SPECIALTY_LABELS[locale]?.[s] || s;
@@ -163,6 +166,7 @@ function Suppliers() {
         {t('suppliers.record.showDeleted')}
       </label>
 
+      {actionError && <div className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
       {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadSuppliers()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
@@ -282,8 +286,8 @@ function SupplierModal({ readOnly, supplier, locale, t, onClose, onSave }) {
       const method = isEdit ? 'PUT' : 'POST';
       const res = await fetchApi(url, { method, body: JSON.stringify(form) });
       if (res.success) { onSave(); onClose(); }
-      else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+      else { setError(res.error || t('common.states.error')); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -379,7 +383,7 @@ function SupplierModal({ readOnly, supplier, locale, t, onClose, onSave }) {
             </div>
           </fieldset></form>
 
-          {isEdit && <SuppliedMaterials readOnly={readOnly} supplierId={supplier.id} locale={locale} t={t} />}
+          {isEdit && <SuppliedMaterials supplierId={supplier.id} locale={locale} t={t} />}
         </div>
         <div className="modal-footer">
           <button className="btn" onClick={onClose}>{t(readOnly ? 'common.close' : 'common.cancel')}</button>
@@ -392,9 +396,14 @@ function SupplierModal({ readOnly, supplier, locale, t, onClose, onSave }) {
   );
 }
 
-function SuppliedMaterials({ readOnly, supplierId, locale, t }) {
+function SuppliedMaterials({ supplierId, locale, t }) {
+  const user = authService.getCurrentUser();
+  // Adding is a POST and removing a DELETE of the suppliers module; the material is chosen from the items.
+  const mayAdd = mayLoad(user, 'suppliers', 'create') && mayLoad(user, 'items');
+  const mayRemove = mayLoad(user, 'suppliers', 'delete');
   const [links, setLinks] = useState([]);
-  const [items, setItems] = useState([]);
+  const [loadError, setLoadError] = useState(null);
+  const { rows: items, error: itemsError, reload: reloadItems } = useSideList('/items?limit=1000&is_active=true', mayAdd);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({ material_id: '', unit_price: '', lead_time_days: '', notes: '' });
   const [error, setError] = useState('');
@@ -402,14 +411,11 @@ function SuppliedMaterials({ readOnly, supplierId, locale, t }) {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const [linksRes, itemsRes] = await Promise.all([
-        fetchApi(`${API_URL}/suppliers/${supplierId}/materials`),
-        fetchApi(`${API_URL}/items?limit=500&is_active=true`),
-      ]);
-      if (linksRes.success) setLinks(linksRes.data || []);
-      if (itemsRes.success) setItems(itemsRes.data || []);
-    } catch (e) { console.error(e); }
+      const res = await fetchApi(`${API_URL}/suppliers/${supplierId}/materials`);
+      if (res.success) setLinks(res.data || []);
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); }
   }, [supplierId]);
 
@@ -437,16 +443,17 @@ function SuppliedMaterials({ readOnly, supplierId, locale, t }) {
       if (res.success) {
         setForm({ material_id: '', unit_price: '', lead_time_days: '', notes: '' });
         load();
-      } else { setError(res.error || 'Failed to link material'); }
-    } catch (e) { setError(e.message); }
+      } else { setError(res.error || t('common.states.error')); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setAdding(false); }
   };
 
   const handleRemove = async (materialId) => {
+    setError('');
     try {
       await fetchApi(`${API_URL}/suppliers/${supplierId}/materials/${materialId}`, { method: 'DELETE' });
       load();
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
   };
 
   return (
@@ -457,7 +464,7 @@ function SuppliedMaterials({ readOnly, supplierId, locale, t }) {
 
       {loading ? (
         <span className="spinner" />
-      ) : (
+      ) : loadError ? <ErrorState message={errorMessage(loadError, t)} onRetry={load} /> : (
         <>
           {links.length === 0 ? (
             <p style={{ color: 'var(--color-text-secondary)', fontSize: '13px', marginBottom: '12px' }}>
@@ -483,7 +490,7 @@ function SuppliedMaterials({ readOnly, supplierId, locale, t }) {
                       <td role="cell" data-label={t('suppliers.system.leadTimeDays')} style={{ fontFamily: 'monospace' }}>{l.lead_time_days != null ? l.lead_time_days : '-'}</td>
                       <td role="cell" data-label={t('suppliers.system.notes')} style={{ fontSize: '13px', color: 'var(--color-text-secondary)' }}>{l.notes || '-'}</td>
                       <td role="cell" className="cell-actions">
-                        {!readOnly && <button type="button" className="btn btn-danger" style={{ padding: '4px 8px' }} title={t('common.delete')} aria-label={t('common.delete')} onClick={() => handleRemove(l.material_id)}>
+                        {mayRemove && <button type="button" className="btn btn-danger" style={{ padding: '4px 8px' }} title={t('common.delete')} aria-label={t('common.delete')} onClick={() => handleRemove(l.material_id)}>
                           <Trash2 size={12} />
                         </button>}
                       </td>
@@ -494,7 +501,8 @@ function SuppliedMaterials({ readOnly, supplierId, locale, t }) {
             </div>
           )}
 
-          {!readOnly && <div className="responsive-grid responsive-grid--five-mixed" style={{ gap: '8px', alignItems: 'end' }}>
+          {mayAdd && itemsError && <ErrorState message={errorMessage(itemsError, t)} onRetry={reloadItems} />}
+          {mayAdd && !itemsError && <div className="responsive-grid responsive-grid--five-mixed" style={{ gap: '8px', alignItems: 'end' }}>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label" htmlFor="supplier-material-material-id">{t('suppliers.system.addMaterial')}</label>
               <select id="supplier-material-material-id" className="form-select" value={form.material_id} onChange={e => setForm(f => ({ ...f, material_id: e.target.value }))}>

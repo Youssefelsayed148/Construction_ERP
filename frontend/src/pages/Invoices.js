@@ -9,6 +9,7 @@ import { ErrorState } from '../components/common/States';
 import { Search, Plus, Edit, Trash2, FileText, Receipt, Eye, X, CreditCard } from 'lucide-react';
 import { formatCurrency, formatDate, localizedName } from '../utils/formatters';
 import { mayLoad } from '../utils/access';
+import { useSideList } from './company/shared';
 import { authService } from '../services/api';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -41,6 +42,8 @@ function Invoices() {
   const { t, locale } = useLocale();
   const user = authService.getCurrentUser();
   const mayCreate = mayLoad(user, 'invoices', 'create');
+  // An invoice needs a project and a client; without those lists the form could never be saved.
+  const mayChoose = mayLoad(user, 'projects') && mayLoad(user, 'clients');
   const mayEdit = mayLoad(user, 'invoices', 'edit');
   const mayDelete = mayLoad(user, 'invoices', 'void');
   const [invoices, setInvoices] = useState([]);
@@ -64,32 +67,18 @@ function Invoices() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showDetailModal, setShowDetailModal] = useState(null);
   const [editingInvoice, setEditingInvoice] = useState(null);
-  const [projects, setProjects] = useState([]);
-  const [clients, setClients] = useState([]);
+  const [summaryError, setSummaryError] = useState(null);
   const [voidTarget, setVoidTarget] = useState(null);
   const [dialogError, setDialogError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const loadProjects = useCallback(async () => {
-    try {
-      const res = await fetchApi(`${API_URL}/projects?limit=200`);
-      if (res.success) setProjects(res.data || []);
-    } catch (e) { console.error(e); }
-  }, []);
-
-  const loadClients = useCallback(async () => {
-    try {
-      const res = await fetchApi(`${API_URL}/clients?limit=200`);
-      if (res.success) setClients(res.data || []);
-    } catch (e) { console.error(e); }
-  }, []);
-
   const loadSummary = useCallback(async () => {
     if (!mayLoad(authService.getCurrentUser(), 'finance')) return;
+    setSummaryError(null);
     try {
       const res = await fetchApi(`${API_URL}/finance/summary`);
       if (res.success) setSummary(res.data || {});
-    } catch (e) { console.error(e); }
+    } catch (e) { setSummaryError(e); }
   }, []);
 
   const loadInvoices = useCallback(async ({ append = false } = {}) => {
@@ -120,7 +109,7 @@ function Invoices() {
       setVoidTarget(null);
       loadInvoices();
       loadSummary();
-    } catch (e) { setDialogError(e.message); }
+    } catch (e) { setDialogError(errorMessage(e, t)); }
     finally { setBusy(false); }
   };
 
@@ -149,15 +138,17 @@ function Invoices() {
             {t('finance.system.invoiceManagementCollections')}
           </p>
         </div>
-        {mayCreate && <button className="btn btn-primary" onClick={() => { loadProjects(); loadClients(); setEditingInvoice(null); setShowAddModal(true); }}>
+        {mayCreate && mayChoose && <button className="btn btn-primary" onClick={() => { setEditingInvoice(null); setShowAddModal(true); }}>
           <Plus size={16} />
           {t('finance.system.addInvoice')}
         </button>}
       </div>
+      {mayCreate && !mayChoose && <p className="form-hint">{t('finance.system.invoiceNeedsLists')}</p>}
 
       <div className="level-line" />
 
       {/* Not loaded, or not allowed: no cards rather than zeros. */}
+      {summaryError && !loadError && <ErrorState message={errorMessage(summaryError, t)} onRetry={loadSummary} />}
       {summary && <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-value" style={{ color: 'var(--color-success)' }}>
@@ -283,7 +274,7 @@ function Invoices() {
                         <button className="btn" style={{ padding: '6px 10px' }} title={t('finance.system.viewDetails')} aria-label={t('finance.system.viewDetails')} onClick={() => openDetail(inv.id)}>
                           <Eye size={14} />
                         </button>
-                        {mayEdit && <button className="btn" style={{ padding: '6px 10px' }} title={t('common.edit')} aria-label={t('common.edit')} onClick={() => { setEditingInvoice(inv); loadProjects(); loadClients(); setShowAddModal(true); }}>
+                        {mayEdit && <button className="btn" style={{ padding: '6px 10px' }} title={t('common.edit')} aria-label={t('common.edit')} onClick={() => { setEditingInvoice(inv); setShowAddModal(true); }}>
                           <Edit size={14} />
                         </button>}
                         {mayDelete && paid === 0 && inv.status !== 'void' && (
@@ -307,8 +298,6 @@ function Invoices() {
           invoice={editingInvoice}
           locale={locale}
           t={t}
-          projects={projects}
-          clients={clients}
           onClose={() => { setShowAddModal(false); setEditingInvoice(null); }}
           onSave={() => { loadInvoices(); loadSummary(); setShowAddModal(false); setEditingInvoice(null); }}
         />
@@ -339,8 +328,12 @@ function Invoices() {
   );
 }
 
-function InvoiceModal({ invoice, locale, t, projects, clients, onClose, onSave }) {
+function InvoiceModal({ invoice, locale, t, onClose, onSave }) {
   const isEdit = !!invoice;
+  const user = authService.getCurrentUser();
+  // The project of an existing invoice is fixed, so only a new one needs the projects.
+  const { rows: projects, error: projectsError, reload: reloadProjects } = useSideList('/projects?limit=1000', !isEdit && mayLoad(user, 'projects'));
+  const { rows: clients, error: clientsError, reload: reloadClients } = useSideList('/clients?limit=1000', mayLoad(user, 'clients'));
   const [form, setForm] = useState({
     project_id: invoice?.project_id || '',
     client_id: invoice?.client_id || '',
@@ -385,7 +378,7 @@ function InvoiceModal({ invoice, locale, t, projects, clients, onClose, onSave }
       const method = isEdit ? 'PUT' : 'POST';
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); }
-      else { setError(res.error || 'Save failed'); }
+      else { setError(res.error || t('common.states.error')); }
     } catch (e) { setError(e); }
     finally { setSaving(false); }
   };
@@ -408,20 +401,24 @@ function InvoiceModal({ invoice, locale, t, projects, clients, onClose, onSave }
                 <label className="form-label" htmlFor="invoice-project-id">{t('finance.system.project')} *</label>
                 <select id="invoice-project-id" className="form-select" value={form.project_id} onChange={e => handleChange('project_id', e.target.value)} required disabled={isEdit}>
                   <option value="">-- {t('finance.system.selectProject')} --</option>
+                  {isEdit && <option value={invoice.project_id}>{localizedName(invoice, locale, ['project_name']) || invoice.project_code || `#${invoice.project_id}`}</option>}
                   {projects.map(p => (
                     <option key={p.id} value={p.id}>{localizedName(p, locale)} ({p.code})</option>
                   ))}
                 </select>
+                {projectsError && <ErrorState message={errorMessage(projectsError, t)} onRetry={reloadProjects} />}
               </div>
 
               <div className="form-group">
                 <label className="form-label" htmlFor="invoice-client-id">{t('finance.workbench.client')} *</label>
                 <select id="invoice-client-id" className="form-select" value={form.client_id} onChange={e => handleChange('client_id', e.target.value)} required>
                   <option value="">-- {t('finance.system.selectClient')} --</option>
+                  {isEdit && !clients.some(c => c.id === invoice.client_id) && <option value={invoice.client_id}>{localizedName(invoice, locale, ['client_name']) || invoice.client_code || `#${invoice.client_id}`}</option>}
                   {clients.map(c => (
                     <option key={c.id} value={c.id}>{localizedName(c, locale)} ({c.code})</option>
                   ))}
                 </select>
+                {clientsError && <ErrorState message={errorMessage(clientsError, t)} onRetry={reloadClients} />}
               </div>
 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
@@ -477,7 +474,9 @@ function InvoiceDetailModal({ invoice, locale, t, onClose, onPaymentSaved }) {
   const totalPaid = payments.filter((p) => !p.voided_at).reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
   const remaining = (parseFloat(invoice.amount) || 0) - totalPaid;
 
+  const [refreshError, setRefreshError] = useState(null);
   const refreshInvoice = async () => {
+    setRefreshError(null);
     try {
       const res = await fetchApi(`${API_URL}/invoices/${invoice.id}`);
       if (res.success) {
@@ -485,7 +484,7 @@ function InvoiceDetailModal({ invoice, locale, t, onClose, onPaymentSaved }) {
         setPayments(data.payments || []);
         setRecalcInvoice(data);
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { setRefreshError(e); }
   };
 
   const confirmVoidPayment = async (reason) => {
@@ -495,7 +494,7 @@ function InvoiceDetailModal({ invoice, locale, t, onClose, onPaymentSaved }) {
       setVoidPayment(null);
       await refreshInvoice();
       onPaymentSaved();
-    } catch (e) { setVoidError(e.message); }
+    } catch (e) { setVoidError(errorMessage(e, t)); }
     finally { setVoidBusy(false); }
   };
 
@@ -572,6 +571,7 @@ function InvoiceDetailModal({ invoice, locale, t, onClose, onPaymentSaved }) {
             )}
           </div>
 
+          {refreshError && <ErrorState message={errorMessage(refreshError, t)} onRetry={refreshInvoice} />}
           {payments.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '30px', color: 'var(--color-text-secondary)', fontSize: '13px' }}>
               <Receipt size={32} style={{ marginBottom: '8px', opacity: 0.5 }} />
@@ -687,7 +687,7 @@ function PaymentForm({ invoice, locale, t, onClose, onSaved }) {
       };
       const res = await fetchApi(`${API_URL}/payments`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSaved(); }
-      else { setError(res.error || 'Save failed'); }
+      else { setError(res.error || t('common.states.error')); }
     } catch (e) { setError(e); }
     finally { setSaving(false); }
   };

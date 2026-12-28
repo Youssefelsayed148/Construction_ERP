@@ -5,9 +5,10 @@ import { useLocale } from '../hooks/useLocale';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import LoadMore from '../components/common/LoadMore';
 import { mayLoad } from '../utils/access';
+import { matchesSearch, useSideList } from './company/shared';
 import { authService } from '../services/api';
 import { errorMessage } from '../utils/errorMessage';
-import { ErrorState } from '../components/common/States';
+import { EmptyState, ErrorState } from '../components/common/States';
 import { Search, Plus, Edit, Eye, Trash2, Shield, CheckCircle, XCircle, X } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -42,7 +43,7 @@ const docTypes = ['contract', 'permit', 'insurance', 'report', 'license', 'compl
 function Legal() {
   const { t, locale } = useLocale();
   const user = authService.getCurrentUser();
-  const mayCreate = mayLoad(user, 'legal', 'create');
+  const mayCreate = mayLoad(user, 'legal', 'create') && mayLoad(user, 'projects'); // the form needs a project
   const mayEdit = mayLoad(user, 'legal', 'edit');
   const mayDelete = mayLoad(user, 'legal', 'delete');
   const [documents, setDocuments] = useState([]);
@@ -50,6 +51,7 @@ function Legal() {
   documentsLength.current = documents.length;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -64,7 +66,6 @@ function Legal() {
     try {
       const params = new URLSearchParams();
       if (statusFilter !== 'all') params.append('status', statusFilter);
-      if (searchQuery) params.append('search', searchQuery);
       params.append('limit', '200');
       params.append('offset', String(append ? documentsLength.current : 0));
       const res = await fetchApi(`${API_URL}/legal?${params}`);
@@ -74,18 +75,19 @@ function Legal() {
       }
     } catch (e) { setLoadError(e); }
     finally { setLoading(false); setLoadingMore(false); }
-  }, [statusFilter, searchQuery]);
+  }, [statusFilter]);
 
   useEffect(() => { loadDocuments(); }, [loadDocuments]);
 
   const handleStatusUpdate = async (id, status) => {
+    setActionError(null);
     try {
       await fetchApi(`${API_URL}/legal/${id}`, {
         method: 'PUT',
         body: JSON.stringify({ status })
       });
       loadDocuments();
-    } catch (e) { alert(e.message); }
+    } catch (e) { setActionError(e); }
   };
 
   const handleDelete = (id) => setDeleteTarget(documents.find((item) => item.id === id));
@@ -94,10 +96,11 @@ function Legal() {
     const id = deleteTarget?.id;
     setDeleteTarget(null);
     if (!id) return;
+    setActionError(null);
     try {
       await fetchApi(`${API_URL}/legal/${id}`, { method: 'DELETE' });
       loadDocuments();
-    } catch (e) { alert(e.message); }
+    } catch (e) { setActionError(e); }
   };
 
   const statusLabel = (s) => STATUS_LABELS[locale]?.[s] || s;
@@ -112,6 +115,9 @@ function Legal() {
     if (s === 'rejected') return t('legal.system.rejected');
     return t('legal.system.pending');
   };
+
+  // The API has no search for legal documents.
+  const shown = documents.filter((doc) => matchesSearch(searchQuery, [doc.title, doc.description, doc.submitted_by, docTypeLabel(doc.document_type)]));
 
   const formatDate = sharedDate;
 
@@ -164,6 +170,7 @@ function Legal() {
         </div>
       </div>
 
+      {actionError && <div className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
       {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadDocuments()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
@@ -176,7 +183,7 @@ function Legal() {
             {t('legal.system.noDocumentsFoundAddYourFirstDocument')}
           </p>
         </div>
-      ) : (
+      ) : shown.length === 0 ? <EmptyState filtered /> : (
         <div className="table-container">
           <table className="table table-cards" role="table">
             <thead>
@@ -190,7 +197,7 @@ function Legal() {
               </tr>
             </thead>
             <tbody>
-              {documents.map(doc => (
+              {shown.map(doc => (
                 <tr role="row" key={doc.id} data-item-id={doc.id}>
                   <td role="cell" className="cell-title" style={{ fontWeight: 500 }}>{doc.title}</td>
                   <td role="cell" data-label={t('common.category')} style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>
@@ -264,16 +271,9 @@ function LegalModal({ readOnly, document, locale, t, onClose, onSave }) {
     status: document?.status || 'pending',
   });
   const [projectId, setProjectId] = useState('');
-  const [projects, setProjects] = useState([]);
+  const { rows: projects, error: projectsError, reload } = useSideList('/projects?limit=1000', !isEdit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (isEdit) return;
-    fetchApi(`${API_URL}/projects?limit=200`)
-      .then(res => { if (res.success) setProjects(res.data || []); })
-      .catch((e) => setError(e.message));
-  }, [isEdit]);
 
   const handleChange = (field, value) => setForm(f => ({ ...f, [field]: value }));
 
@@ -290,8 +290,8 @@ function LegalModal({ readOnly, document, locale, t, onClose, onSave }) {
       const method = isEdit ? 'PUT' : 'POST';
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
-      else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+      else { setError(res.error || t('common.states.error')); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -321,6 +321,7 @@ function LegalModal({ readOnly, document, locale, t, onClose, onSave }) {
                     <option value="">{t('legal.system.selectProject')}</option>
                     {projects.map(p => <option key={p.id} value={p.id}>{p.code} — {localizedName(p, locale)}</option>)}
                   </select>
+                  {projectsError && <ErrorState message={errorMessage(projectsError, t)} onRetry={reload} />}
                 </div>
               )}
 

@@ -6,9 +6,10 @@ import ConfirmDialog from '../components/common/ConfirmDialog';
 import { errorMessage } from '../utils/errorMessage';
 import { useToast } from '../components/common/Toast';
 import { can, mayLoad } from '../utils/access';
+import { matchesSearch, useSideList } from './company/shared';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
-import { ErrorState } from '../components/common/States';
+import { EmptyState, ErrorState } from '../components/common/States';
 import { Plus, Send, Edit, Eye, Trash2, DollarSign, Filter, X } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 
@@ -58,6 +59,7 @@ function Expenses() {
   expensesLength.current = expenses.length;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -65,14 +67,6 @@ function Expenses() {
   const [showModal, setShowModal] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [projects, setProjects] = useState([]);
-
-  const loadProjects = useCallback(async () => {
-    try {
-      const res = await fetchApi(`${API_URL}/projects?limit=200`);
-      if (res.success) setProjects(res.data || []);
-    } catch (e) { console.error(e); }
-  }, []);
 
   const loadExpenses = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
@@ -80,7 +74,6 @@ function Expenses() {
     try {
       const params = new URLSearchParams();
       if (selectedCategory) params.append('category', selectedCategory);
-      if (searchQuery) params.append('search', searchQuery);
       params.append('limit', '200');
       params.append('offset', String(append ? expensesLength.current : 0));
       const res = await fetchApi(`${API_URL}/expenses?${params}`);
@@ -90,7 +83,7 @@ function Expenses() {
       }
     } catch (e) { setLoadError(e); }
     finally { setLoading(false); setLoadingMore(false); }
-  }, [selectedCategory, searchQuery]);
+  }, [selectedCategory]);
 
   useEffect(() => { loadExpenses(); }, [loadExpenses]);
 
@@ -100,13 +93,17 @@ function Expenses() {
     const id = deleteTarget?.id;
     setDeleteTarget(null);
     if (!id) return;
+    setActionError(null);
     try {
       await fetchApi(`${API_URL}/expenses/${id}`, { method: 'DELETE' });
       loadExpenses();
-    } catch (e) { alert(e.message); }
+    } catch (e) { setActionError(e); }
   };
 
   const categoryLabel = (cat) => CATEGORY_LABELS[locale]?.[cat] || cat;
+
+  // The API has no search for expenses.
+  const shown = expenses.filter((e) => matchesSearch(searchQuery, [e.description, e.notes, e.paid_by, e.project_code, e.project_name_en, e.project_name_ar, categoryLabel(e.category), e.amount]));
 
   const formatDate = sharedDate;
 
@@ -126,7 +123,7 @@ function Expenses() {
           <h1>{t('expenses.title')}</h1>
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('expenses.system.expenseLedger')}</p>
         </div>
-        {mayCreate && <button className="btn btn-primary" onClick={() => { setEditingExpense(null); loadProjects(); setShowModal(true); }}>
+        {mayCreate && <button className="btn btn-primary" onClick={() => { setEditingExpense(null); setShowModal(true); }}>
           <Plus size={16} />
           {t('expenses.system.addExpense')}
         </button>}
@@ -134,8 +131,8 @@ function Expenses() {
 
       <div className="level-line" />
 
-      {/* Stats row */}
-      <div className="stats-grid">
+      {/* Stats row; not loaded: no cards rather than zeros. */}
+      {!loadError && <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-value">{expenses.length}</div>
           <div className="stat-label">{t('expenses.system.totalExpenses')}</div>
@@ -150,7 +147,7 @@ function Expenses() {
           </div>
           <div className="stat-label">{t('expenses.system.thisMonthTotal')}</div>
         </div>
-      </div>
+      </div>}
 
       {/* Category filter */}
       <div className="filter-chips">
@@ -193,6 +190,7 @@ function Expenses() {
         </div>
       </div>
 
+      {actionError && <div className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
       {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadExpenses()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
@@ -205,7 +203,7 @@ function Expenses() {
             {t('expenses.system.noExpensesFoundAddYourFirstExpense')}
           </p>
         </div>
-      ) : (
+      ) : shown.length === 0 ? <EmptyState filtered /> : (
         <div className="table-container">
           <table className="table table-cards" role="table">
             <thead>
@@ -220,7 +218,7 @@ function Expenses() {
               </tr>
             </thead>
             <tbody>
-              {expenses.map(e => (
+              {shown.map(e => (
                 <tr role="row" key={e.id} data-item-id={e.id}>
                   <td role="cell" data-label={t('common.category')} style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>
                     {categoryLabel(e.category)}
@@ -251,7 +249,7 @@ function Expenses() {
                           <Send size={14} />
                         </button>
                       )}
-                      <button className="btn" style={{ padding: '6px 10px' }} title={t(mayEdit ? 'common.edit' : 'common.view')} aria-label={t(mayEdit ? 'common.edit' : 'common.view')} onClick={() => { setEditingExpense(e); loadProjects(); setShowModal(true); }}>
+                      <button className="btn" style={{ padding: '6px 10px' }} title={t(mayEdit ? 'common.edit' : 'common.view')} aria-label={t(mayEdit ? 'common.edit' : 'common.view')} onClick={() => { setEditingExpense(e); setShowModal(true); }}>
                         {mayEdit ? <Edit size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                       </button>
                       {mayDelete && <button className="btn btn-danger" style={{ padding: '6px 10px' }} title={t('common.delete')} aria-label={t('common.delete')} onClick={() => handleDelete(e.id)}>
@@ -272,7 +270,6 @@ function Expenses() {
         expense={editingExpense}
         locale={locale}
         t={t}
-        projects={projects}
         onClose={() => setShowModal(false)}
         onSave={loadExpenses}
       />}
@@ -281,8 +278,12 @@ function Expenses() {
   );
 }
 
-function ExpenseModal({ readOnly, expense, locale, t, projects, onClose, onSave }) {
+function ExpenseModal({ readOnly, expense, locale, t, onClose, onSave }) {
   const isEdit = !!expense;
+  // Accounts payable records expenses without a projects grant: the project is then left out, not offered as an empty list.
+  const mayChooseProject = mayLoad(authService.getCurrentUser(), 'projects');
+  const { rows: projects, error: projectsError, reload } = useSideList('/projects?limit=1000', !readOnly && mayChooseProject);
+  const ownProject = expense?.project_id ? `${localizedName(expense, locale, 'project_name')} (${expense.project_code || expense.project_id})` : '';
   const [form, setForm] = useState({
     category: expense?.category || 'materials',
     description: expense?.description || '',
@@ -304,10 +305,11 @@ function ExpenseModal({ readOnly, expense, locale, t, projects, onClose, onSave 
     try {
       const url = isEdit ? `${API_URL}/expenses/${expense.id}` : `${API_URL}/expenses`;
       const method = isEdit ? 'PUT' : 'POST';
-      const body = { ...form, project_id: form.project_id ? Number(form.project_id) : null };
+      const { project_id: projectId, ...fields } = form;
+      const body = mayChooseProject ? { ...fields, project_id: projectId ? Number(projectId) : null } : fields;
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
-      else { setError(res.error || 'Save failed'); }
+      else { setError(res.error || t('common.states.error')); }
     } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
@@ -352,12 +354,15 @@ function ExpenseModal({ readOnly, expense, locale, t, projects, onClose, onSave 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
                   <label className="form-label" htmlFor="expense-project-id">{t('expenses.system.projectOptional')}</label>
-                  <select id="expense-project-id" className="form-select" value={form.project_id} onChange={e => handleChange('project_id', e.target.value)}>
+                  <select id="expense-project-id" className="form-select" value={form.project_id} disabled={!mayChooseProject} aria-describedby={mayChooseProject ? undefined : 'expense-project-note'} onChange={e => handleChange('project_id', e.target.value)}>
                     <option value="">-- {t('expenses.system.noProject')} --</option>
+                    {ownProject && !projects.some(p => p.id === expense.project_id) && <option value={expense.project_id}>{ownProject}</option>}
                     {projects.map(p => (
                       <option key={p.id} value={p.id}>{localizedName(p, locale)} ({p.code})</option>
                     ))}
                   </select>
+                  {!mayChooseProject && !readOnly && <p id="expense-project-note" className="form-hint">{t(isEdit ? 'expenses.system.projectStays' : 'expenses.system.projectUnavailable')}</p>}
+                  {projectsError && <ErrorState message={errorMessage(projectsError, t)} onRetry={reload} />}
                 </div>
                 <div className="form-group">
                   <label className="form-label" htmlFor="expense-paid-by">{t('expenses.system.paidBy')}</label>

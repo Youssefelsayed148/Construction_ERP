@@ -81,6 +81,7 @@ function Items() {
   itemsLength.current = items.length;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -120,15 +121,16 @@ function Items() {
       await fetchApi(`${API_URL}/items/${deleteTarget.id}`, { method: 'DELETE', body: JSON.stringify({ reason }) });
       setDeleteTarget(null);
       loadItems();
-    } catch (e) { setDialogError(e.message); }
+    } catch (e) { setDialogError(errorMessage(e, t)); }
     finally { setBusy(false); }
   };
 
   const restoreItem = async (id) => {
+    setActionError(null);
     try {
       await fetchApi(`${API_URL}/items/${id}/restore`, { method: 'POST' });
       loadItems();
-    } catch (e) { setDialogError(e.message); }
+    } catch (e) { setActionError(e); }
   };
 
   const categoryLabel = (cat) => CATEGORY_LABELS[locale]?.[cat] || cat;
@@ -202,6 +204,7 @@ function Items() {
       </label>
 
       {/* Items table */}
+      {actionError && <div className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
       {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadItems()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
@@ -327,7 +330,7 @@ function ItemModal({ readOnly, item, locale, t, onClose, onSave }) {
       const body = !isEdit && !form.sub_category ? { ...form, sub_category: undefined } : form;
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
-      else { setError(res.error || 'Save failed'); }
+      else { setError(res.error || t('common.states.error')); }
     } catch (e) { setError(e); }
     finally { setSaving(false); }
   };

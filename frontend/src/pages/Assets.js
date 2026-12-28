@@ -4,6 +4,7 @@ import { useLocale } from '../hooks/useLocale';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import LoadMore from '../components/common/LoadMore';
 import { mayLoad } from '../utils/access';
+import { useSideList } from './company/shared';
 import { authService } from '../services/api';
 import { errorMessage } from '../utils/errorMessage';
 import { ErrorState } from '../components/common/States';
@@ -33,6 +34,10 @@ const CATEGORY_LABELS = {
   }
 };
 
+// The states the API keeps (routes/assets.js), each with its badge.
+const STATUSES = { active: 'badge-success', maintenance: 'badge-warning', repair: 'badge-warning', out_of_service: 'badge-danger' };
+const STATUS_KEYS = { active: 'inService', maintenance: 'maintenance', repair: 'repair', out_of_service: 'outOfService' };
+
 const EQUIPMENT_TYPE_LABELS = {
   en: { owned: 'Owned', rented: 'Rented' },
   ar: { owned: 'مملوكة', rented: 'مستأجرة' }
@@ -49,6 +54,7 @@ function Assets() {
   assetsLength.current = assets.length;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -56,14 +62,6 @@ function Assets() {
   const [showModal, setShowModal] = useState(false);
   const [editingAsset, setEditingAsset] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [projects, setProjects] = useState([]);
-
-  const loadProjects = useCallback(async () => {
-    try {
-      const res = await fetchApi(`${API_URL}/projects?status=active&limit=200`);
-      if (res.success) setProjects(res.data || []);
-    } catch (e) { console.error(e); }
-  }, []);
 
   const loadAssets = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
@@ -91,10 +89,11 @@ function Assets() {
     const id = deleteTarget?.id;
     setDeleteTarget(null);
     if (!id) return;
+    setActionError(null);
     try {
       await fetchApi(`${API_URL}/assets/${id}`, { method: 'DELETE' });
       loadAssets();
-    } catch (e) { alert(e.message); }
+    } catch (e) { setActionError(e); }
   };
 
   const categoryLabel = (cat) => CATEGORY_LABELS[locale]?.[cat] || cat;
@@ -112,7 +111,7 @@ function Assets() {
             {t('assets.system.projectEquipmentAssetManagement')}
           </p>
         </div>
-        {mayCreate && <button className="btn btn-primary" onClick={() => { setEditingAsset(null); loadProjects(); setShowModal(true); }}>
+        {mayCreate && <button className="btn btn-primary" onClick={() => { setEditingAsset(null); setShowModal(true); }}>
           <Plus size={16} />
           {t('assets.system.addEquipment')}
         </button>}
@@ -159,6 +158,7 @@ function Assets() {
         </div>
       </div>
 
+      {actionError && <div className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
       {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadAssets()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
@@ -196,18 +196,13 @@ function Assets() {
                   <td role="cell" data-label={t('assets.system.hourlyRate')} style={{ fontFamily: 'monospace' }}>{asset.hourly_rate != null ? Number(asset.hourly_rate).toFixed(2) : '-'}</td>
                   <td role="cell" data-label={t('assets.system.dailyRate')} style={{ fontFamily: 'monospace' }}>{asset.daily_rate != null ? Number(asset.daily_rate).toFixed(2) : '-'}</td>
                   <td role="cell" data-label={t('common.status')}>
-                    <span className={`badge ${asset.status === 'available' ? 'badge-success' : asset.status === 'in_use' ? 'badge-warning' : asset.status === 'maintenance' ? 'badge-danger' : 'badge-info'}`}>
-                      {asset.status === 'available' ? (t('assets.system.available'))
-                        : asset.status === 'in_use' ? (t('assets.system.inUse'))
-                        : asset.status === 'maintenance' ? (t('assets.system.maintenance'))
-                        : asset.status === 'repair' ? t('assets.system.repair')
-                        : asset.status === 'out_of_service' ? t('assets.system.outOfService')
-                        : translateStatus(t, asset.status) || '—'}
+                    <span className={`badge ${STATUSES[asset.status] || 'badge-info'}`}>
+                      {STATUS_KEYS[asset.status] ? t(`assets.system.${STATUS_KEYS[asset.status]}`) : translateStatus(t, asset.status) || '—'}
                     </span>
                   </td>
                   <td role="cell" className="cell-actions">
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      <button className="btn" style={{ padding: '6px 10px' }} title={t(mayEdit ? 'common.edit' : 'common.view')} aria-label={t(mayEdit ? 'common.edit' : 'common.view')} onClick={() => { setEditingAsset(asset); loadProjects(); setShowModal(true); }}>
+                      <button className="btn" style={{ padding: '6px 10px' }} title={t(mayEdit ? 'common.edit' : 'common.view')} aria-label={t(mayEdit ? 'common.edit' : 'common.view')} onClick={() => { setEditingAsset(asset); setShowModal(true); }}>
                         {mayEdit ? <Edit size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                       </button>
                       {mayDelete && <button className="btn btn-danger" style={{ padding: '6px 10px' }} title={t('common.delete')} aria-label={t('common.delete')} onClick={() => handleDelete(asset.id)}>
@@ -228,7 +223,6 @@ function Assets() {
         asset={editingAsset}
         locale={locale}
         t={t}
-        projects={projects}
         onClose={() => setShowModal(false)}
         onSave={loadAssets}
       />}
@@ -237,8 +231,10 @@ function Assets() {
   );
 }
 
-function AssetModal({ readOnly, asset, locale, t, projects, onClose, onSave }) {
+function AssetModal({ readOnly, asset, locale, t, onClose, onSave }) {
   const isEdit = !!asset;
+  const mayChooseProject = mayLoad(authService.getCurrentUser(), 'projects');
+  const { rows: projects, error: projectsError, reload } = useSideList('/projects?status=active&limit=1000', !readOnly && mayChooseProject);
   const [form, setForm] = useState({
     name_en: asset?.name_en || '',
     name_ar: asset?.name_ar || '',
@@ -253,6 +249,7 @@ function AssetModal({ readOnly, asset, locale, t, projects, onClose, onSave }) {
     daily_rate: asset?.daily_rate || '',
     operator_required: asset?.operator_required || false,
     current_project_id: asset?.current_project_id || '',
+    status: asset?.status || 'active',
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -268,8 +265,11 @@ function AssetModal({ readOnly, asset, locale, t, projects, onClose, onSave }) {
       const method = isEdit ? 'PUT' : 'POST';
       // Both routes refuse null amounts and an empty date: a blank amount is left out.
       const amount = (value) => (value === '' ? undefined : Number(value));
+      // A new asset starts active; a state the update route does not know is left as it is.
+      const { status, ...fields } = form;
       const payload = {
-        ...form,
+        ...fields,
+        ...(isEdit && STATUSES[status] ? { status } : {}),
         purchase_date: form.purchase_date || null,
         purchase_cost: amount(form.purchase_cost),
         hourly_rate: amount(form.hourly_rate),
@@ -278,8 +278,8 @@ function AssetModal({ readOnly, asset, locale, t, projects, onClose, onSave }) {
       };
       const res = await fetchApi(url, { method, body: JSON.stringify(payload) });
       if (res.success) { onSave(); onClose(); }
-      else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+      else { setError(res.error || t('common.states.error')); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -374,9 +374,19 @@ function AssetModal({ readOnly, asset, locale, t, projects, onClose, onSave }) {
                 </div>
               </div>
 
-              <div className="form-group">
+              {isEdit && (
+                <div className="form-group">
+                  <label className="form-label" htmlFor="asset-status">{t('common.status')}</label>
+                  <select id="asset-status" className="form-select" value={form.status} onChange={e => handleChange('status', e.target.value)}>
+                    {!STATUSES[form.status] && <option value={form.status} disabled>{translateStatus(t, form.status)}</option>}
+                    {Object.keys(STATUSES).map(s => <option key={s} value={s}>{t(`assets.system.${STATUS_KEYS[s]}`)}</option>)}
+                  </select>
+                </div>
+              )}
+
+              {(mayChooseProject || isEdit) && <div className="form-group">
                 <label className="form-label" htmlFor="asset-current-project-id">{t('assets.system.location')}</label>
-                <select id="asset-current-project-id" className="form-select" value={form.current_project_id} onChange={e => handleChange('current_project_id', e.target.value)}>
+                <select id="asset-current-project-id" className="form-select" value={form.current_project_id} disabled={!mayChooseProject} onChange={e => handleChange('current_project_id', e.target.value)}>
                   <option value="">{t('assets.system.inYardUnassigned')}</option>
                   {form.current_project_id && !projects.some(p => String(p.id) === String(form.current_project_id)) && (
                     <option value={form.current_project_id} disabled>
@@ -387,7 +397,8 @@ function AssetModal({ readOnly, asset, locale, t, projects, onClose, onSave }) {
                     <option key={p.id} value={p.id}>{localizedName(p, locale)} ({p.code})</option>
                   ))}
                 </select>
-              </div>
+                {projectsError && <ErrorState message={errorMessage(projectsError, t)} onRetry={reload} />}
+              </div>}
 
               <div className="form-group">
                 <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
