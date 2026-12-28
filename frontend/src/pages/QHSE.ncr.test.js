@@ -24,7 +24,6 @@ describe('NCR closure rules on the quality screen', () => {
       }
       return json(200, { success: true, data: String(url).includes('/qhse/ncrs') ? [{ id: 5, ncr_number: 'NCR-1', description: 'Low cover', severity: 'minor', status: 'resolved' }] : [] });
     });
-    jest.spyOn(window, 'alert').mockImplementation(() => {});
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
     await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/qhse?tab=ncrs']}><Routes><Route path="/projects/:id/qhse" element={<QHSE />} /></Routes></MemoryRouter>); });
     await flush();

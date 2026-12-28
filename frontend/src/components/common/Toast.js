@@ -6,11 +6,10 @@ const ToastContext = createContext(null);
 let nextToastId = 0;
 let announce = null;
 
-// A refused save, said in the page instead of a browser alert. It stays until it is dismissed. Without the provider
-// (a single page in a test) the browser's own alert is the fallback, so the message is never lost.
+// A refused save, said in the page instead of a browser alert. It stays until it is dismissed. ToastProvider wraps the
+// whole app, so without one (a single page in a test) there is nothing to show it in.
 export function notifyError(message) {
-  if (announce) announce(message, 'error', 0);
-  else window.alert(message);
+  announce?.(message, 'error', 0);
 }
 
 // The one provider around the whole app, so the shared dialog behaviour is mounted here once.
