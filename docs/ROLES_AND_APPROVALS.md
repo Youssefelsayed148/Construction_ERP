@@ -43,6 +43,8 @@ To print the current permissions: `npm --prefix backend run report:access -- --m
 | Testing Laboratory (`testing_lab`) | Supplier portal | - |
 | Viewer (`viewer`) | Projects | - |
 
+The two accountants cannot open projects. In the invoice form (`accountant_ar`) and the new-expense form (`accountant_ap`) they choose from a list of project codes and names only (`GET /api/invoices/projects` and `/api/expenses/projects`, under `invoices:create` and `expenses:create`, no new grant). The receivables accountant chooses the client by hand.
+
 ## Old roles (14), to be retired
 
 The old internal roles still open almost everything, **including payroll and all finance**. Give every person a current role before going live.

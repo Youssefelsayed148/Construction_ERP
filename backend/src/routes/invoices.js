@@ -4,6 +4,7 @@ const { createInvoiceRecord, writeAuditEvent, computeLifecycleStatus, lifecycleS
 const { reasonFrom } = require('../utils/reason');
 const glPosting = require('../services/glPosting');
 const journal = require('../utils/journal');
+const { projectPicker } = require('../services/projectPicker');
 const router = express.Router();
 const Joi = require('joi');
 const { query, transaction } = require('../config/database');
@@ -57,6 +58,8 @@ router.get('/', authenticate, authorize(), async (req, res) => {
     res.json({ success: true, data: invoices });
   } catch (error) { return typedFail(res, error, 'INVOICES', req); }
 });
+
+router.get('/projects', authenticate, authorize(), projectPicker('invoices.GET /projects'));
 
 router.get('/:id', authenticate, authorize(), async (req, res) => {
   try {

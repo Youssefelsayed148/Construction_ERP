@@ -42,8 +42,9 @@ function Invoices() {
   const { t, locale } = useLocale();
   const user = authService.getCurrentUser();
   const mayCreate = mayLoad(user, 'invoices', 'create');
-  // An invoice needs a project and a client; without those lists the form could never be saved.
-  const mayChoose = mayLoad(user, 'projects') && mayLoad(user, 'clients');
+  // An invoice needs a client; without that list the form could never be saved. The projects come from the invoice
+  // form's own list when the role cannot open projects, so the create grant covers them.
+  const mayChoose = mayLoad(user, 'clients');
   const mayEdit = mayLoad(user, 'invoices', 'edit');
   const mayDelete = mayLoad(user, 'invoices', 'void');
   const [invoices, setInvoices] = useState([]);
@@ -332,7 +333,9 @@ function InvoiceModal({ invoice, locale, t, onClose, onSave }) {
   const isEdit = !!invoice;
   const user = authService.getCurrentUser();
   // The project of an existing invoice is fixed, so only a new one needs the projects.
-  const { rows: projects, error: projectsError, reload: reloadProjects } = useSideList('/projects?limit=1000', !isEdit && mayLoad(user, 'projects'));
+  // Without projects:view (accounts receivable) the list has code and name only, so the client is chosen by hand.
+  const projectList = mayLoad(user, 'projects') ? '/projects?limit=1000' : '/invoices/projects?limit=1000';
+  const { rows: projects, error: projectsError, reload: reloadProjects } = useSideList(projectList, !isEdit);
   const { rows: clients, error: clientsError, reload: reloadClients } = useSideList('/clients?limit=1000', mayLoad(user, 'clients'));
   const [form, setForm] = useState({
     project_id: invoice?.project_id || '',
