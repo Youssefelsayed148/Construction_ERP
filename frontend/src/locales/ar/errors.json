@@ -7,6 +7,8 @@
   "approval_step_changed": "انتقل الطلب إلى خطوة أخرى. حدّث الصفحة وحاول مرة أخرى.",
   "approval_step_not_pending": "لا توجد خطوة في هذا الطلب بانتظار قرار.",
   "workflow_not_found": "لم يتم العثور على مسار الموافقة.",
+  "scheduled_report_not_found": "التقرير المجدول غير موجود.",
+  "scheduled_report_no_output": "لم يتم إنشاء هذا التقرير بعد.",
   "labor_payment_posted": "لا يمكن حذف دفعات العمالة التي تم احتساب تكلفتها أو ترحيلها.",
   "projectIdMismatch": "معرّفات المشروع المقدمة غير متطابقة.",
   "invalidProjectId": "أدخل معرّف مشروع صحيحًا.",

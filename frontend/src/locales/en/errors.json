@@ -7,6 +7,8 @@
   "approval_step_changed": "The request has moved to another step. Refresh and try again.",
   "approval_step_not_pending": "No step of this request is waiting for a decision.",
   "workflow_not_found": "The approval workflow was not found.",
+  "scheduled_report_not_found": "Scheduled report not found.",
+  "scheduled_report_no_output": "This report has not been generated yet.",
   "labor_payment_posted": "Costed or posted labor payments cannot be deleted.",
   "projectIdMismatch": "The supplied project identifiers do not match.",
   "invalidProjectId": "Enter a valid project identifier.",

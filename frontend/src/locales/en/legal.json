@@ -9,6 +9,8 @@
     "addDocument": "Add Document",
     "searchDocuments": "Search documents...",
     "noDocumentsFoundAddYourFirstDocument": "No documents found. Add your first document.",
+    "project": "Project",
+    "selectProject": "Select project",
     "title": "Title",
     "submittedBy": "Submitted By",
     "date": "Date",

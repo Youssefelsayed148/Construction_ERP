@@ -19,6 +19,7 @@ const { renderDocument } = require('../utils/procurementPdf');
 const sweepLeader = require('../services/sweepLeader');
 const policy = require('../services/policy');
 const { routeFail } = require('../utils/typedRoute');
+const { isExternalPortalRole } = require('../services/portalFamily');
 
 const PORTAL_ROLES = ['consultant', 'client', 'subcontractor', 'supplier'];
 
@@ -103,19 +104,11 @@ router.get('/data/:reportKey', authenticate, authorize(), async (req, res, next)
     const list = listQueryFor(req, spec, selectedColumns, scope);
     if (!list) return res.status(403).json({ success: false, error: 'Report requires a project-scoped assignment', error_code: 'report_scope_denied' });
     const { where, params, page, pageSize, sort, direction } = list;
-    let rows = [];
-    try {
-      const result = await queryPaginated(req, res, (sql, values) => queryCancellable(req, res, sql, values), {
-        sql: `SELECT ${selectedColumns.map(([key]) => key).join(', ')} FROM ${spec.table}${where}`,
-        params, orderBy: [{ column: sort, direction }],
-      });
-      rows = result.rows;
-    } catch (e) {
-      if (e.error_code) throw e;
-      // a fresh system may not have a module's table yet — empty report
-      res.setHeader('X-Total-Count', '0');
-      rows = [];
-    }
+    // A query error is an error, never an empty report.
+    let rows = (await queryPaginated(req, res, (sql, values) => queryCancellable(req, res, sql, values), {
+      sql: `SELECT ${selectedColumns.map(([key]) => key).join(', ')} FROM ${spec.from || spec.table}${where}`,
+      params, orderBy: [{ column: sort, direction }],
+    })).rows;
     // Scoped portal roles only see their participants' rows.
     if (PORTAL_ROLES.includes(req.user.role) && rows.length) {
       try {
@@ -145,10 +138,7 @@ router.get('/export/:reportKey', authenticate, authorize(), async (req, res, nex
     const list = listQueryFor(req, spec, columns, scope);
     if (!list) return res.status(403).json({ success: false, error: 'Report requires a project-scoped assignment', error_code: 'report_scope_denied' });
     const { where, params, order } = list;
-    let rows = [];
-    try {
-      rows = (await queryCancellable(req, res, `SELECT ${columns.map(([key]) => key).join(', ')} FROM ${spec.table}${where}${order}`, params)).rows;
-    } catch (e) { if (e.error_code) throw e; rows = []; }
+    let rows = (await queryCancellable(req, res, `SELECT ${columns.map(([key]) => key).join(', ')} FROM ${spec.from || spec.table}${where}${order}`, params)).rows;
     if (PORTAL_ROLES.includes(req.user.role) && rows.length) {
       try {
         const ids = (await query(
@@ -168,7 +158,7 @@ router.get('/export/:reportKey', authenticate, authorize(), async (req, res, nex
       return sendPdf(res, pdf, `${req.params.reportKey}-report.pdf`);
     }
     return sendCsv(res, toCsv(rows, columns), `${req.params.reportKey}-report.csv`);
-  } catch (error) { if (error.error_code) return next(error); res.status(500).json({ success: false, error: error.message }); }
+  } catch (error) { if (error.error_code) return next(error); routeFail(res, error, 'reports.GET /export/:reportKey', req); }
 });
 
 // ---------------------------------------------------------------------------
@@ -230,10 +220,36 @@ router.get('/scheduled', authenticate, authorize(), async (req, res) => {
     if (project_id) { conditions.push(`s.project_id = $${idx++}`); params.push(project_id); }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const r = await queryPaginated(req, res, query, { sql: `SELECT s.*, u.name as created_by_name,
-              (SELECT COUNT(*) FROM scheduled_report_runs run WHERE run.scheduled_report_id = s.id)::int AS run_count
+              (SELECT COUNT(*) FROM scheduled_report_runs run WHERE run.scheduled_report_id = s.id)::int AS run_count,
+              EXISTS (SELECT 1 FROM scheduled_report_runs run WHERE run.scheduled_report_id = s.id AND run.output IS NOT NULL) AS has_output
        FROM scheduled_reports s LEFT JOIN users u ON s.created_by = u.id ${where} ORDER BY s.created_at DESC`, params: params, orderBy: [{"column":"created_at","direction":"DESC"}] });
     res.json({ success: true, data: r.rows });
   } catch (error) { routeFail(res, error, 'reports.GET /scheduled', req); }
+});
+
+// The latest stored output of a scheduled report, rendered with the columns THIS viewer may see.
+router.get('/scheduled/:id/latest', authenticate, authorize(), async (req, res) => {
+  try {
+    const job = (await query('SELECT * FROM scheduled_reports WHERE id = $1', [req.params.id])).rows[0];
+    const spec = job && REPORTS[job.report_key];
+    if (!spec) return res.status(404).json({ success: false, error: 'Scheduled report not found', error_code: 'scheduled_report_not_found', error_params: {} });
+    const decision = await policy.evaluate({ user: req.user, module: spec.module, action: 'view', projectId: job.project_id });
+    if (!decision.allowed || (job.project_id == null && !decision.company_wide)) {
+      return res.status(403).json({ success: false, error: 'Report access denied', error_code: 'report_scope_denied', error_params: {} });
+    }
+    const run = (await query(
+      'SELECT output FROM scheduled_report_runs WHERE scheduled_report_id = $1 AND output IS NOT NULL ORDER BY id DESC LIMIT 1', [job.id]
+    )).rows[0];
+    if (!run) return res.status(404).json({ success: false, error: 'This report has not been generated yet', error_code: 'scheduled_report_no_output', error_params: {} });
+    const columns = visibleColumns(spec.columns, req.user);
+    const { rows } = run.output;
+    if (job.format === 'pdf') {
+      const projectName = job.project_id ? await projectNameFor(query, job.project_id) : null;
+      const pdf = await require('../utils/reporting').toPdf({ reportKey: job.report_key, label: spec.label, columns, rows, user: req.user, projectName });
+      return sendPdf(res, pdf, `${job.report_key}-report.pdf`);
+    }
+    return sendCsv(res, toCsv(rows, columns), `${job.report_key}-report.csv`);
+  } catch (error) { routeFail(res, error, 'reports.GET /scheduled/:id/latest', req); }
 });
 
 router.post('/scheduled', authenticate, authorize(), async (req, res) => {
@@ -309,15 +325,13 @@ router.get('/project-report/:projectId/pdf', authenticate, authorize(), async (r
 });
 
 async function autoProjectReport(q, projectId, user) {
-  const safe = async (sql, params) => {
-    try { return (await q(sql, params)).rows; } catch (e) { if (e.error_code) throw e; return []; }
-  };
+  const rowsOf = async (sql, params) => (await q(sql, params)).rows;
   const count = (rows) => rows.length;
   const sum = (rows, key) => rows.reduce((s, r) => s + (parseFloat(r[key]) || 0), 0);
   const sections = [];
 
   // 1 Executive summary
-  const project = (await safe('SELECT * FROM projects WHERE id = $1', [projectId]))[0] || {};
+  const project = (await rowsOf('SELECT * FROM projects WHERE id = $1', [projectId]))[0] || {};
   sections.push({
     key: 'executive_summary', title: 'Executive Summary',
     lines: [
@@ -328,7 +342,7 @@ async function autoProjectReport(q, projectId, user) {
   });
 
   // 2 Progress
-  const acts = await safe('SELECT * FROM schedule_activities WHERE project_id = $1', [projectId]);
+  const acts = await rowsOf('SELECT * FROM schedule_activities WHERE project_id = $1', [projectId]);
   sections.push({
     key: 'progress', title: 'Progress',
     lines: [
@@ -340,52 +354,52 @@ async function autoProjectReport(q, projectId, user) {
   // 3 Schedule + 4 Milestones
   const delayed = acts.filter((a) => a.planned_finish && new Date(a.planned_finish) < new Date() && (parseFloat(a.percent_complete) || 0) < 100);
   sections.push({ key: 'schedule', title: 'Schedule', lines: [`Delayed activities: ${count(delayed)}`, `Critical open: ${acts.filter((a) => a.critical === true && (parseFloat(a.percent_complete) || 0) < 100).length}`] });
-  const milestones = await safe('SELECT * FROM project_milestones WHERE project_id = $1', [projectId]);
+  const milestones = await rowsOf('SELECT * FROM project_milestones WHERE project_id = $1', [projectId]);
   sections.push({
     key: 'milestones', title: 'Milestones',
     lines: [`Total: ${count(milestones)}, achieved: ${milestones.filter((m) => m.status === 'achieved').length}, late: ${milestones.filter((m) => m.status !== 'achieved' && m.target_date && new Date(m.target_date) < new Date()).length}`],
   });
 
   // 5 Manpower + 6 Equipment
-  const attendance = await safe(`SELECT * FROM attendance WHERE project_id = $1 AND date = CURRENT_DATE`, [projectId]);
+  const attendance = await rowsOf(`SELECT * FROM attendance WHERE project_id = $1 AND date = CURRENT_DATE`, [projectId]);
   sections.push({ key: 'manpower', title: 'Manpower (today)', lines: [`Present/late: ${attendance.filter((a) => ['present', 'late'].includes(a.status)).length}`] });
-  const equipment = await safe(`SELECT * FROM equipment_assignments WHERE project_id = $1 AND assigned_to IS NULL`, [projectId]);
+  const equipment = await rowsOf(`SELECT * FROM equipment_assignments WHERE project_id = $1 AND assigned_to IS NULL`, [projectId]);
   sections.push({ key: 'equipment', title: 'Equipment on site', lines: [`Active assignments: ${count(equipment)}`] });
 
   // 7 Quantities (Phase 8)
-  const measurements = await safe(`SELECT * FROM quantity_measurements WHERE project_id = $1 AND approval_state = 'approved'`, [projectId]);
+  const measurements = await rowsOf(`SELECT * FROM quantity_measurements WHERE project_id = $1 AND approval_state = 'approved'`, [projectId]);
   sections.push({ key: 'quantities', title: 'Approved quantities', lines: [`Measurements: ${count(measurements)}, total qty: ${Math.round(sum(measurements, 'quantity') * 1000) / 1000}`] });
 
   // 8 Procurement + 9 Materials
-  const prs = await safe('SELECT * FROM purchase_requests WHERE project_id = $1', [projectId]);
-  const pos = await safe('SELECT * FROM purchase_orders WHERE project_id = $1', [projectId]);
+  const prs = await rowsOf('SELECT * FROM purchase_requests WHERE project_id = $1', [projectId]);
+  const pos = await rowsOf('SELECT * FROM purchase_orders WHERE project_id = $1', [projectId]);
   sections.push({ key: 'procurement', title: 'Procurement', lines: [`PRs: ${count(prs)} (open ${prs.filter((r) => !['approved', 'rejected'].includes(r.status)).length})`, `POs: ${count(pos)} (issued ${pos.filter((r) => r.status === 'issued').length})`] });
-  const mirs = await safe('SELECT * FROM material_inspection_requests WHERE project_id = $1', [projectId]);
+  const mirs = await rowsOf('SELECT * FROM material_inspection_requests WHERE project_id = $1', [projectId]);
   sections.push({ key: 'materials', title: 'Material inspections', lines: [`MIRs: ${count(mirs)}, pending: ${mirs.filter((m) => m.status === 'pending').length}`] });
 
   // 10 Quality + 11 Safety
-  const wirs = await safe('SELECT * FROM wirs WHERE project_id = $1', [projectId]);
-  const qtests = await safe('SELECT * FROM quality_tests WHERE project_id = $1', [projectId]);
-  const ncrs = await safe('SELECT * FROM ncrs WHERE project_id = $1', [projectId]);
+  const wirs = await rowsOf('SELECT * FROM wirs WHERE project_id = $1', [projectId]);
+  const qtests = await rowsOf('SELECT * FROM quality_tests WHERE project_id = $1', [projectId]);
+  const ncrs = await rowsOf('SELECT * FROM ncrs WHERE project_id = $1', [projectId]);
   sections.push({ key: 'quality', title: 'Quality', lines: [`WIRs: ${count(wirs)} (open ${wirs.filter((w) => !['approved', 'approved_with_comments', 'rejected'].includes(w.status)).length})`, `Tests: ${count(qtests)}, failed: ${qtests.filter((t) => t.result === 'fail').length}`, `NCRs open: ${ncrs.filter((n) => n.status !== 'closed').length}`] });
-  const incidents = await safe('SELECT * FROM incidents WHERE project_id = $1', [projectId]);
-  const permits = await safe('SELECT * FROM permits WHERE project_id = $1', [projectId]);
+  const incidents = await rowsOf('SELECT * FROM incidents WHERE project_id = $1', [projectId]);
+  const permits = await rowsOf('SELECT * FROM permits WHERE project_id = $1', [projectId]);
   sections.push({ key: 'safety', title: 'Safety', lines: [`Open incidents: ${incidents.filter((i) => i.status !== 'closed').length}`, `LTIs: ${incidents.filter((i) => i.is_lti === true).length}`, `Active permits: ${permits.filter((p) => p.status === 'active').length}`] });
 
   // 12 RFIs + 13 Submittals + 14 Consultant observations
-  const rfis = await safe('SELECT * FROM project_rfis WHERE project_id = $1', [projectId]);
-  const submittals = await safe('SELECT * FROM project_submittals WHERE project_id = $1', [projectId]);
-  const observations = await safe('SELECT * FROM observations WHERE project_id = $1', [projectId]);
+  const rfis = await rowsOf('SELECT * FROM project_rfis WHERE project_id = $1', [projectId]);
+  const submittals = await rowsOf('SELECT * FROM project_submittals WHERE project_id = $1', [projectId]);
+  const observations = await rowsOf('SELECT * FROM observations WHERE project_id = $1', [projectId]);
   sections.push({ key: 'rfis', title: 'RFIs', lines: [`Open: ${rfis.filter((r) => r.status === 'open').length} / ${count(rfis)}`] });
   sections.push({ key: 'submittals', title: 'Submittals', lines: [`Under review: ${submittals.filter((s) => ['submitted', 'under_review'].includes(s.status)).length} / ${count(submittals)}`] });
   sections.push({ key: 'consultant_observations', title: 'Consultant observations', lines: [`Open: ${observations.filter((o) => !['accepted', 'closed'].includes(o.status)).length} / ${count(observations)}`] });
 
   // 15 Variations + 16 Financial status
-  const variations = await safe('SELECT * FROM variations WHERE project_id = $1', [projectId]);
+  const variations = await rowsOf('SELECT * FROM variations WHERE project_id = $1', [projectId]);
   sections.push({ key: 'variations', title: 'Variations', lines: [`Count: ${count(variations)}, value: ${Math.round(sum(variations, 'amount') * 100) / 100}`] });
-  const invoicesRows = await safe('SELECT * FROM invoices WHERE project_id = $1', [projectId]);
-  const paymentsRows = await safe('SELECT * FROM payments WHERE project_id = $1 AND voided_at IS NULL', [projectId]);
-  const expensesRows = await safe('SELECT * FROM expenses WHERE project_id = $1', [projectId]);
+  const invoicesRows = await rowsOf('SELECT * FROM invoices WHERE project_id = $1', [projectId]);
+  const paymentsRows = await rowsOf('SELECT * FROM payments WHERE project_id = $1 AND voided_at IS NULL', [projectId]);
+  const expensesRows = await rowsOf('SELECT * FROM expenses WHERE project_id = $1', [projectId]);
   sections.push({
     key: 'financial_status', title: 'Financial status',
     lines: [
@@ -396,62 +410,99 @@ async function autoProjectReport(q, projectId, user) {
   });
 
   // 17 Photos + 18 Key risks + 19 Actions
-  const photos = await safe('SELECT * FROM photos WHERE project_id = $1', [projectId]);
+  const photos = await rowsOf('SELECT * FROM photos WHERE project_id = $1', [projectId]);
   sections.push({ key: 'photos', title: 'Photos', lines: [`Total photos: ${count(photos)}`] });
   const lateMilestones = milestones.filter((m) => m.status !== 'achieved' && m.target_date && new Date(m.target_date) < new Date());
   sections.push({
     key: 'key_risks', title: 'Key risks',
     lines: [`Delayed activities: ${count(delayed)}`, `Late milestones: ${count(lateMilestones)}`],
   });
-  const actionItems = await safe('SELECT * FROM action_items WHERE project_id = $1 AND status IN (\'open\',\'in_progress\')', [projectId]);
+  const actionItems = await rowsOf('SELECT * FROM action_items WHERE project_id = $1 AND status IN (\'open\',\'in_progress\')', [projectId]);
   sections.push({ key: 'actions', title: 'Open actions', lines: [`Count: ${count(actionItems)}`] });
 
   return sections;
 }
 
-// Scheduled report sweep — generates the report and notifies recipients
-// (the email channel rides the Phase 7 notification service; run history is
-// recorded either way, so the job is observable before SMTP is configured).
+// Scheduled report sweep — runs each due report, stores its rows with the run and tells the people who may
+// read it through the in-app feed only (never email). The stored rows are rendered per viewer at download, so
+// internal columns stay hidden from whoever may not see them.
 // ---------------------------------------------------------------------------
 
-function initScheduledReportScheduler(opts = {}) {
-  const { query: q } = require('../config/database');
-  const { notificationService } = { notificationService: require('../services/notificationService') };
-  const run = async () => {
-    try {
-      const jobs = (await q(`SELECT * FROM scheduled_reports WHERE is_active = true`)).rows;
-      for (const job of jobs) {
-        const due = job.frequency === 'weekly'
-          ? !job.last_run_at || (Date.now() - new Date(job.last_run_at).getTime() > 7 * 86400000)
-          : !job.last_run_at || (Date.now() - new Date(job.last_run_at).getTime() > 30 * 86400000);
-        if (!due) continue;
-        try {
-          const recipients = typeof job.recipients === 'string' ? JSON.parse(job.recipients) : (job.recipients || []);
-          const spec = REPORTS[job.report_key];
-          const label = spec ? spec.label : job.report_key;
-          await q(
-            `INSERT INTO scheduled_report_runs (scheduled_report_id, status, recipient_count) VALUES ($1,'notified',$2)`,
-            [job.id, recipients.length]
-          );
-          await q(`UPDATE scheduled_reports SET last_run_at = $1 WHERE id = $2`, [new Date(), job.id]);
-          try {
-            await require('../services/notificationService').notifyRoles(['owner', 'admin'], {
-              title: `Scheduled report generated: ${label} — ${job.name}`,
-              body: `${job.frequency} ${job.format} report ready for project #${job.project_id || 'all'}.`,
-              eventType: 'report.generated', entityType: 'scheduled_report', entityId: job.id,
-            });
-          } catch (e) { /* notification channel best-effort */ }
-        } catch (e) {
-          await q(`INSERT INTO scheduled_report_runs (scheduled_report_id, status, error) VALUES ($1,'failed',$2)`, [job.id, e.message]);
-        }
-      }
-    } catch (e) {
-      console.error('[REPORTS] scheduled sweep failed:', e.message);
+const PERIOD_DAYS = { weekly: 7, monthly: 30 };
+
+async function generateScheduledReport(jobId, now) {
+  return transaction(async (client) => {
+    const q = client.query.bind(client);
+    const job = (await q('SELECT * FROM scheduled_reports WHERE id = $1 AND is_active = true FOR UPDATE SKIP LOCKED', [jobId])).rows[0];
+    if (!job) return null;
+    if (job.last_run_at && now - new Date(job.last_run_at) <= (PERIOD_DAYS[job.frequency] || 30) * 86400000) return null;
+    const recipients = typeof job.recipients === 'string' ? JSON.parse(job.recipients) : (job.recipients || []);
+    const spec = REPORTS[job.report_key];
+    const unsupported = !spec ? 'Unknown report'
+      : (spec.table === 'employees' && job.project_id != null ? 'This report cannot be limited to a project' : null);
+    if (unsupported) {
+      // Permanent: record it once per period instead of every sweep.
+      await q(`INSERT INTO scheduled_report_runs (scheduled_report_id, status, error) VALUES ($1,'failed',$2)`, [job.id, unsupported]);
+      await q('UPDATE scheduled_reports SET last_run_at = $1 WHERE id = $2', [now, job.id]);
+      return null;
     }
-  };
-  run();
-  // Phase 3.4: one leader across backend instances (sweepLeader).
-  const { timer } = sweepLeader.leaderInterval('scheduled_reports', 60 * 60 * 1000, run);
+    const scopeColumn = spec.table === 'projects' ? 'id' : 'project_id';
+    const rows = (await q(
+      `SELECT ${spec.columns.map(([key]) => key).join(', ')} FROM ${spec.from || spec.table}${job.project_id != null ? ` WHERE ${scopeColumn} = $1` : ''} ORDER BY id DESC`,
+      job.project_id != null ? [job.project_id] : []
+    )).rows;
+    // Only the latest output is kept; older runs remain as history.
+    await q('UPDATE scheduled_report_runs SET output = NULL WHERE scheduled_report_id = $1 AND output IS NOT NULL', [job.id]);
+    const run = (await q(
+      `INSERT INTO scheduled_report_runs (scheduled_report_id, status, recipient_count, output) VALUES ($1,'generated',$2,$3::jsonb) RETURNING id`,
+      [job.id, recipients.length, JSON.stringify({ rows })]
+    )).rows[0];
+    await q('UPDATE scheduled_reports SET last_run_at = $1 WHERE id = $2', [now, job.id]);
+    await logActivity({ userId: job.created_by, userName: 'system', userRole: 'system', action: 'create', module: 'reports', description: `Generated scheduled report "${job.name}" (${rows.length} rows)`, entityId: job.id, entityType: 'scheduled_report' }, { query: q });
+    return { job, spec, recipients, runId: run.id, rowCount: rows.length };
+  });
 }
 
-module.exports = Object.assign(router, { initScheduledReportScheduler });
+async function notifyScheduledReport({ job, spec, recipients, runId, rowCount }) {
+  const ids = [...recipients, job.created_by].map(Number).filter(Number.isSafeInteger);
+  const users = (await query(
+    `SELECT id, name, email, role FROM users WHERE is_active = true AND (id = ANY($1::int[]) OR role IN ('owner', 'admin'))`, [ids]
+  )).rows;
+  let notified = 0;
+  for (const user of users) {
+    if (isExternalPortalRole(user.role)) continue;
+    // Only people the download would accept are told about it.
+    const decision = await policy.evaluate({ user, module: spec.module, action: 'view', projectId: job.project_id });
+    if (!decision.allowed || (job.project_id == null && !decision.company_wide)) continue;
+    if (!(await policy.evaluate({ user, module: 'reports', action: 'export', projectId: job.project_id })).allowed) continue;
+    const result = await require('../services/notificationService').notify({
+      userId: user.id, user,
+      title: `Scheduled report generated: ${spec.label} — ${job.name}`,
+      body: `${rowCount} rows for project #${job.project_id || 'all'}. Download it from Reports.`,
+      eventType: 'report.generated', entityType: 'scheduled_report', entityId: job.id,
+    }, { channels: ['in_app'] });
+    if (result.ok) notified += 1;
+  }
+  if (notified) await query(`UPDATE scheduled_report_runs SET status = 'notified' WHERE id = $1`, [runId]);
+}
+
+async function runScheduledReportSweep({ now = new Date() } = {}) {
+  const jobs = (await query('SELECT id FROM scheduled_reports WHERE is_active = true ORDER BY id')).rows;
+  for (const { id } of jobs) {
+    try {
+      const made = await generateScheduledReport(id, now);
+      if (made) await notifyScheduledReport(made);
+    } catch (e) {
+      console.error(`[REPORTS] scheduled report ${id} failed:`, e.message);
+      await query(`INSERT INTO scheduled_report_runs (scheduled_report_id, status, error) VALUES ($1,'failed',$2)`, [id, e.message]);
+    }
+  }
+}
+
+function initScheduledReportScheduler() {
+  // Phase 3.4: one leader across backend instances (sweepLeader), the start-up pass included.
+  const { execute } = sweepLeader.leaderInterval('scheduled_reports', 60 * 60 * 1000, () => runScheduledReportSweep());
+  execute().catch((e) => console.error('[REPORTS] scheduled sweep failed:', e.message));
+}
+
+module.exports = Object.assign(router, { initScheduledReportScheduler, runScheduledReportSweep });

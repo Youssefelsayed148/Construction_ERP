@@ -12,8 +12,26 @@ const inventoryEngine = require('../services/inventoryEngine');
 const { reasonFrom } = require('../utils/reason');
 const { svcError } = require('../utils/serviceErrors');
 const { routeFail } = require('../utils/typedRoute');
+const { PORTAL_FAMILY_BY_ROLE } = require('../services/portalFamily');
 
 const WO_STATUSES = ['planned', 'in_progress', 'completed', 'cancelled'];
+
+// Who a work order on this project may be assigned to: id, name and role only. Judged as work-orders 'edit'
+// (ACTION_OVERRIDES), so it does not open the user directory. Portal users are never assignable.
+router.get('/project/:projectId/assignable-people', authenticate, authorize(), async (req, res) => {
+  try {
+    const data = await queryPaginated(req, res, query, {
+      sql: `SELECT u.id, u.name, u.role FROM users u
+             WHERE u.is_active = TRUE AND NOT (u.role = ANY($2))
+               AND EXISTS (SELECT 1 FROM user_project_roles upr
+                            WHERE upr.user_id = u.id AND (upr.project_id IS NULL OR upr.project_id = $1)
+                              AND (upr.expires_at IS NULL OR upr.expires_at >= CURRENT_DATE))`,
+      params: [req.params.projectId, Object.keys(PORTAL_FAMILY_BY_ROLE)],
+      orderBy: [{ column: 'name' }, { column: 'id' }],
+    });
+    res.json({ success: true, data: data.rows });
+  } catch (e) { routeFail(res, e, 'workorders.GET /project/:projectId/assignable-people', req); }
+});
 
 router.get('/project/:projectId', authenticate, authorize(), async (req, res) => {
   try {

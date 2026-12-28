@@ -173,7 +173,7 @@ export default function Reports() {
 
           <div className="card" style={{ padding: 12 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button className="btn" onClick={() => download(`${API_URL}/reports/export/${reportKey}${id ? `?project_id=${id}` : ''}&format=csv`, `${reportKey}-report.csv`)}><Save size={14} /> CSV</button>
+              <button className="btn" onClick={() => download(`${API_URL}/reports/export/${reportKey}?format=csv${id ? `&project_id=${id}` : ''}`, `${reportKey}-report.csv`)}><Save size={14} /> CSV</button>
               <button className="btn" onClick={() => download(`${API_URL}/reports/export/${reportKey}?format=pdf${id ? `&project_id=${id}` : ''}`, `${reportKey}-report.pdf`)}><Package size={14} /> PDF</button>
               <button className="btn" onClick={saveView}>{t('reports.system.saveView')}</button>
               <button className="btn" onClick={scheduleReport}>{t('reports.system.schedule')}</button>
@@ -190,6 +190,12 @@ export default function Reports() {
                 {scheduled.map(s => (
                   <div key={s.id} style={{ fontSize: 13, padding: '3px 0' }}>
                     {s.name} — {translateEnum(t, 'frequency', s.frequency)} ({s.format}{t('reports.system.runs')} {s.run_count}
+                    {s.has_output && (
+                      <button className="btn btn-sm" style={{ marginInlineStart: 8 }}
+                        onClick={() => download(`${API_URL}/reports/scheduled/${s.id}/latest`, `${s.report_key}-report.${s.format}`)}>
+                        <Save size={12} /> {t('reports.system.downloadLatest')}
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

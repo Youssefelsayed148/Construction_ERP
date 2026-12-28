@@ -85,14 +85,16 @@ function WorkOrders() {
 
   const loadRefData = useCallback(async () => {
     try {
-      const [phRes, boqRes, usrRes] = await Promise.all([
+      // The people lookup needs work-order edit permission; a refusal must not empty the other dropdowns.
+      fetchApi(`${API_URL}/work-orders/project/${projectId}/assignable-people?limit=200`)
+        .then(res => { if (res.success) setUsers(res.data || []); })
+        .catch((e) => console.error(e));
+      const [phRes, boqRes] = await Promise.all([
         fetchApi(`${API_URL}/projects/${projectId}`),
-        fetchApi(`${API_URL}/boq/sections/${projectId}`),
-        fetchApi(`${API_URL}/users?limit=200`)
+        fetchApi(`${API_URL}/boq/sections/${projectId}`)
       ]);
       if (phRes.success) setPhases(phRes.data?.phases || phRes.phases || []);
       if (boqRes.success) setBoqSections(boqRes.data || []);
-      if (usrRes.success) setUsers(usrRes.data || []);
     } catch (e) { console.error(e); }
   }, [projectId]);
 
@@ -1144,6 +1146,10 @@ function WorkOrderModal({ wo, projectId, phases, boqSections, users, locale, t, 
                     {users.map(u => (
                       <option key={u.id} value={u.id}>{userLabel(u)}</option>
                     ))}
+                    {/* keep a current assignee who is no longer on the project visible */}
+                    {wo?.assigned_to && !users.some(u => u.id === wo.assigned_to) && (
+                      <option value={wo.assigned_to}>{wo.assigned_to_name || wo.assigned_to}</option>
+                    )}
                   </select>
                 </div>
               </div>

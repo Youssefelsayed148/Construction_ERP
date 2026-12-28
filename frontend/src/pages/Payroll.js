@@ -57,7 +57,7 @@ function Payroll() {
       setExpandedLoading(prev => ({ ...prev, [periodId]: true }));
       try {
         const res = await fetchApi(`${API_URL}/payroll/${periodId}`);
-        if (res.success) setExpandedData(prev => ({ ...prev, [periodId]: res.data?.employees || res.data || [] }));
+        if (res.success) setExpandedData(prev => ({ ...prev, [periodId]: res.data?.details || [] }));
       } catch (e) { console.error(e); }
       finally { setExpandedLoading(prev => ({ ...prev, [periodId]: false })); }
     }
@@ -162,8 +162,8 @@ function Payroll() {
                       </span>
                     </td>
                     <td>
-                      <span className={`badge ${period.posted ? 'badge-success' : 'badge-info'}`}>
-                        {period.posted
+                      <span className={`badge ${period.posted_to_finance ? 'badge-success' : 'badge-info'}`}>
+                        {period.posted_to_finance
                           ? <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><CheckCircle size={12} />{t('payroll.system.yes')}</span>
                           : (t('payroll.system.no'))}
                       </span>

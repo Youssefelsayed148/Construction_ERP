@@ -2,6 +2,7 @@
   "title": "Reports",
   "empty": "No reports available.",
   "system": {
+    "downloadLatest": "Latest",
     "openFromInsideAProjectFirst": "Open from inside a project first",
     "catalogExportsSavedViewsSchedules": "Catalog, exports, saved views & schedules",
     "noRecords": "No records.",
@@ -153,16 +154,16 @@
       "title": "Purchase requisitions",
       "columns": {
         "id": "ID",
-        "pr_number": "PR",
+        "request_number": "PR",
         "status": "Status",
-        "total_amount": "Value"
+        "amount": "Value"
       }
     },
     "purchase_orders": {
       "title": "Purchase orders",
       "columns": {
         "id": "ID",
-        "po_number": "PO",
+        "order_number": "PO",
         "status": "Status",
         "total_amount": "Value"
       }
@@ -180,7 +181,7 @@
       "title": "Subcontracts",
       "columns": {
         "id": "ID",
-        "sub_contract_number": "Contract",
+        "contract_number": "Contract",
         "status": "Status",
         "contract_value": "Value"
       }
@@ -220,7 +221,7 @@
       "columns": {
         "id": "ID",
         "name": "Name",
-        "position": "Position",
+        "designation": "Position",
         "status": "Status"
       }
     },

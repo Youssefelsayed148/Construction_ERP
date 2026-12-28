@@ -9,7 +9,7 @@ import DocumentUpload from '../components/DocumentUpload';
 import LoadMore from '../components/common/LoadMore';
 import { ArrowLeft, Plus, CalendarDays, ClipboardList, Users, Sun, CheckCircle, X, Trash2, RefreshCw, WifiOff } from 'lucide-react';
 import { openProtectedFile, ProtectedImage } from '../components/ProtectedMedia';
-import { currentQueueOwnerId, notifySiteReportQueueChanged, siteReportQueueStore, syncQueuedSiteReports } from '../services/siteReportQueue';
+import { currentQueueOwnerId, isRetryableSyncError, notifySiteReportQueueChanged, siteReportQueueStore, syncQueuedSiteReports } from '../services/siteReportQueue';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const API_URL = `${API_BASE_URL}/api`;
@@ -20,7 +20,7 @@ const headers = () => {
 };
 
 const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => {
+  if (!r.ok) return r.json().catch(() => ({})).then(e => {
     const error = new Error(e.error || 'Request failed');
     error.status = r.status;
     error.code = e.error_code || e.code;
@@ -163,9 +163,11 @@ function DailyReportsTab({ projectId, locale, t }) {
 
   useEffect(() => {
     if (!navigator.onLine) return undefined;
+    // Backed-off items, and items left "syncing" by a reload or a closed tab (released after two minutes).
     const retryAt = queuedReports
-      .filter((item) => item.status === 'queued' && item.nextAttemptAt > Date.now())
-      .reduce((earliest, item) => Math.min(earliest, item.nextAttemptAt), Infinity);
+      .map((item) => (item.status === 'syncing' ? item.updatedAt + 121000 : item.status === 'queued' && item.nextAttemptAt))
+      .filter(Boolean)
+      .reduce((earliest, at) => Math.min(earliest, at), Infinity);
     if (!Number.isFinite(retryAt)) return undefined;
     const timer = window.setTimeout(syncQueue, Math.max(0, retryAt - Date.now()));
     return () => window.clearTimeout(timer);
@@ -197,7 +199,7 @@ function DailyReportsTab({ projectId, locale, t }) {
               <span className={`badge ${item.status === 'conflict' || item.status === 'failed' ? 'badge-danger' : 'badge-info'}`}>
                 {t(`site.offline.status.${item.status}`)}
               </span>
-              {item.errorCode && <span className="site-report-queue-error">{t('site.offline.syncError')}</span>}
+              {item.errorCode && (item.status === 'conflict' || item.status === 'failed') && <span className="site-report-queue-error">{t('site.offline.syncError')}</span>}
             </div>
             <div className="site-report-queue-actions">
               {item.status !== 'syncing' && <button type="button" className="btn btn-sm" onClick={() => retryQueuedReport(item)}>
@@ -309,12 +311,12 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
     if (photoInput.current) photoInput.current.value = '';
   };
 
-  const saveForSync = async (payload, uploadedPhotos = [], remainingFiles = photos) => {
+  const saveForSync = async (payload, uploadedPhotos = [], remainingFiles = photos, nextAttemptAt = null) => {
     const ownerId = currentQueueOwnerId();
     if (!ownerId) throw new Error(t('site.offline.userUnavailable'));
     await siteReportQueueStore.add({
       id: newId(), ownerId, projectId: String(projectId), status: 'queued', idempotencyKey: idempotencyKey.current,
-      payload, photos: uploadedPhotos, files: remainingFiles, attempts: 0, errorCode: null, nextAttemptAt: null,
+      payload, photos: uploadedPhotos, files: remainingFiles, attempts: 0, errorCode: null, nextAttemptAt,
       createdAt: Date.now(), updatedAt: Date.now(),
     });
     notifySiteReportQueueChanged();
@@ -328,13 +330,14 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
     setError('');
     let uploadedPhotos = [];
     let filesToSync = photos;
+    let payload = null;
     try {
       const measurementRows = measurements.filter((row) => row.project_location_id || row.boq_item_id || row.quantity !== '');
       if (measurementRows.some((row) => !row.project_location_id || !row.boq_item_id || row.quantity === '' || !Number.isFinite(Number(row.quantity)) || Number(row.quantity) < 0)) {
         setError(t('site.offline.invalidMeasurement'));
         return;
       }
-      const payload = {
+      payload = {
         ...form,
         workers_count: Number(form.workers_count) || 0,
         measurements: measurementRows.map((row) => {
@@ -360,13 +363,9 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
     } catch (submitError) {
-      if (submitError instanceof TypeError || !navigator.onLine) {
-        try { await saveForSync({
-          ...form,
-          workers_count: Number(form.workers_count) || 0,
-          measurements: measurements.filter((row) => row.project_location_id && row.boq_item_id && row.quantity !== '')
-            .map((row) => ({ project_location_id: Number(row.project_location_id), boq_item_id: Number(row.boq_item_id), quantity: Number(row.quantity), unit: catalog.items.find((candidate) => Number(candidate.id) === Number(row.boq_item_id))?.unit || null })),
-        }, uploadedPhotos, filesToSync); }
+      // Anything that leaves the report unconfirmed keeps it on this device with the same Idempotency-Key.
+      if (payload && isRetryableSyncError(submitError)) {
+        try { await saveForSync(payload, uploadedPhotos, filesToSync, Date.now() + 5000); }
         catch (queueError) { setError(queueError.message || t('site.offline.storageError')); }
       } else setError(submitError.message || t('site.offline.syncError'));
     }

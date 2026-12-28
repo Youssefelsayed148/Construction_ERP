@@ -281,7 +281,9 @@ const ACTION_OVERRIDES = Object.freeze([
   ['qhse', 'POST', /^\/wirs\/:id\/submit$/, 'submit'],
   ['subcontractors', 'PUT', /^\/certificates\/:id$/, 'approve'],
   ['work-orders', 'PUT', /^\/:woId\/completions\/:compId\/verify$/, 'approve'],
+  ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
   ['reports', 'GET', /^\/export\//, 'export'],
+  ['reports', 'GET', /^\/scheduled\/:id\/latest$/, 'export'],
 ]);
 
 function routePathOf(req) {
@@ -394,6 +396,7 @@ const RECORD_SCOPE_RULES = Object.freeze({
     [/^\/near-misses\/:id(?:\/|$)/, 'near_misses'],
   ],
   legal: [[/^\/:id(?:\/|$)/, 'legal_documents']],
+  reports: [[/^\/scheduled\/:id\/latest$/, 'scheduled_reports']],
   maintenance: [[/^\/:id(?:\/|$)/, 'maintenance_reminders']],
   warehouses: [
     [/^\/:id(?:\/|$)/, 'warehouses'],
