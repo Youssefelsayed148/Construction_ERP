@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import ProcurementWorkspace from './ProcurementWorkspace';
 
 const mockShowToast = jest.fn();
@@ -31,7 +32,7 @@ describe('ProcurementWorkspace', () => {
   afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.clearAllMocks(); });
 
   test('loads stage navigation and renders procurement sections', async () => {
-    await act(async () => { root.render(<ProcurementWorkspace projectId="42" />); });
+    await act(async () => { root.render(<MemoryRouter><ProcurementWorkspace projectId="42" /></MemoryRouter>); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.textContent).toContain('procurement.workspace.title');
     expect(container.textContent).toContain('procurement.workspace.createPr');
@@ -48,7 +49,7 @@ describe('ProcurementWorkspace', () => {
 
   const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   const openPaymentForm = async () => {
-    await act(async () => { root.render(<ProcurementWorkspace projectId="42" />); });
+    await act(async () => { root.render(<MemoryRouter><ProcurementWorkspace projectId="42" /></MemoryRouter>); });
     await flush();
     await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent.includes('procurement.workspace.sections.invoices')).click(); });
     return container.querySelector('#payment-amount').closest('form');
@@ -101,7 +102,7 @@ describe('ProcurementWorkspace', () => {
           { id: 8, invoice_number: 'APP-8', status: 'approved', match_status: 'matched', total_amount: 20 },
         ] }) } : mock(url, options);
     });
-    await act(async () => { root.render(<ProcurementWorkspace projectId="42" />); });
+    await act(async () => { root.render(<MemoryRouter><ProcurementWorkspace projectId="42" /></MemoryRouter>); });
     await flush();
     const button = (text, scope = container) => [...scope.querySelectorAll('button')].find((b) => b.textContent.includes(text));
     await act(async () => { button('procurement.workspace.sections.invoices').click(); });

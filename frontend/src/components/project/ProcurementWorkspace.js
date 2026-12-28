@@ -3,6 +3,7 @@ import { apiFetch } from '../../services/apiClient';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ClipboardList, FileText, RefreshCw, Send, ShoppingCart, Truck } from 'lucide-react';
 import { useLocale } from '../../hooks/useLocale';
+import { useUrlTab } from '../../hooks/useUrlTab';
 import { useToast } from '../common/Toast';
 import FormField from '../common/FormField';
 import ReasonDialog from '../common/ReasonDialog';
@@ -39,16 +40,17 @@ function SelectField({ id, name, label, value, onChange, options, required = tru
     </select></div>;
 }
 
-function EntityTable({ rows, title, columns, empty }) {
+// `linked`: the rows can be the target of a link (?item=).
+function EntityTable({ rows, title, columns, empty, linked }) {
   if (!rows?.length) return <EmptyState message={empty} />;
   return <div className="table-container" role="region" aria-label={title} tabIndex="0"><table className="table"><thead><tr>{columns.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
-    <tbody>{rows.map((row) => <tr key={row.id}>{columns.map(([key]) => <td key={key}>{key === 'reference' ? refOf(row) : (row[key] ?? '—')}</td>)}</tr>)}</tbody></table></div>;
+    <tbody>{rows.map((row) => <tr key={row.id} data-item-id={linked ? row.id : undefined}>{columns.map(([key]) => <td key={key}>{key === 'reference' ? refOf(row) : (row[key] ?? '—')}</td>)}</tr>)}</tbody></table></div>;
 }
 
 function ProcurementWorkspace({ projectId }) {
   const { t } = useLocale();
   const { showToast } = useToast();
-  const [active, setActive] = useState('requests');
+  const [active, setActive] = useUrlTab(sections, 'requests', 'section');
   const [data, setData] = useState({});
   const [options, setOptions] = useState({ suppliers: [], warehouses: [], materials: [], invoices: [] });
   const [loading, setLoading] = useState(true);
@@ -164,7 +166,7 @@ function ProcurementWorkspace({ projectId }) {
         options={['low', 'normal', 'high', 'urgent'].map((value) => ({ value, label: t(`procurement.values.${value}`) }))} />
       <button className="btn btn-primary" disabled={busy}>{t('procurement.actions.createPr')}</button>
     </form></section>
-    <section className="card"><h2>{t('procurement.workspace.purchaseRequests')}</h2><EntityTable rows={data.purchase_requests} title={t('procurement.workspace.purchaseRequests')} empty={t('procurement.messages.noPrs')}
+    <section className="card"><h2>{t('procurement.workspace.purchaseRequests')}</h2><EntityTable linked rows={data.purchase_requests} title={t('procurement.workspace.purchaseRequests')} empty={t('procurement.messages.noPrs')}
       columns={[["reference", t('procurement.fields.reference')], ['title', t('procurement.fields.title')], ['status', t('common.status')], ['amount', t('common.amount')]]} />
       <div className="procurement-action-row">{(data.purchase_requests || []).map((row) => <div className="procurement-action procurement-request-actions" key={row.id}>
         <b>{refOf(row)} · {row.title}</b>
@@ -200,7 +202,7 @@ function ProcurementWorkspace({ projectId }) {
       <div className="procurement-check-list">{options.suppliers.map((supplier) => <label key={supplier.id}><input type="checkbox" name="supplier_ids" value={supplier.id} /> {supplier.name_en || supplier.name_ar || supplier.code}</label>)}</div>
       <button className="btn" disabled={busy}>{t('procurement.actions.invite')}</button>
     </form></section>
-    <section className="card"><h2>{t('procurement.workspace.rfqList')}</h2><EntityTable rows={data.rfqs} title={t('procurement.workspace.rfqList')} empty={t('procurement.messages.noRfqs')}
+    <section className="card"><h2>{t('procurement.workspace.rfqList')}</h2><EntityTable linked rows={data.rfqs} title={t('procurement.workspace.rfqList')} empty={t('procurement.messages.noRfqs')}
       columns={[["reference", t('procurement.fields.reference')], ['title', t('procurement.fields.title')], ['status', t('common.status')], ['quotation_count', t('procurement.fields.quotations')]]} />
       <SelectField id="quote-rfq" label={t('procurement.fields.rfq')} value={selectedRfq} onChange={(e) => setSelectedRfq(e.target.value)} options={rfqOptions} emptyLabel={t('common.none')} />
       {rfqDetail && <><h3>{t('procurement.workspace.submitQuote')}</h3><form onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget);
@@ -239,7 +241,7 @@ function ProcurementWorkspace({ projectId }) {
         <SelectField id="award-basis" name="basis" label={t('procurement.fields.basis')} value="comparison" options={['comparison', 'technical', 'commercial', 'direct_award'].map((value) => ({ value, label: t(`procurement.values.${value}`) }))} emptyLabel={t('common.none')} />
         <FormField id="award-justification" name="justification" as="textarea" label={t('procurement.fields.justification')} required maxLength={2000} />
         <button className="btn btn-primary" disabled={busy}>{t('procurement.actions.submitRecommendation')}</button></form> : <EmptyState message={t('procurement.messages.noQuotes')} />}
-      <EntityTable rows={data.award_recommendations || []} title={t('procurement.workspace.awardRecommendation')} empty={t('procurement.messages.noAwards')}
+      <EntityTable linked rows={data.award_recommendations || []} title={t('procurement.workspace.awardRecommendation')} empty={t('procurement.messages.noAwards')}
         columns={[["recommendation_number", t('procurement.fields.reference')], ['supplier_id', t('common.suppliers')], ['total_price', t('common.total')], ['status', t('common.status')]]} />
       {(data.award_recommendations || []).filter((row) => row.status === 'submitted').map((row) => <div className="procurement-action" key={row.id}><b>{row.recommendation_number}</b>
         <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => postAction(`/procurement/award-recommendations/${row.id}/decide`, { decision: 'approve' })}><Check size={14} />{t('procurement.actions.approve')}</button>
@@ -258,7 +260,7 @@ function ProcurementWorkspace({ projectId }) {
       <SelectField id="po-pr" name="pr_id" label={t('procurement.fields.purchaseRequest')} required={false} value="" options={prOptions} emptyLabel={t('common.none')} />
       <FormField id="po-tax" name="tax_amount" label={t('procurement.fields.taxAmount')} type="number" min="0" step="0.01" defaultValue="0" />
       <button className="btn btn-primary" disabled={busy || !rfqDetail?.quotations?.length}>{t('procurement.actions.createPo')}</button></form>
-      <h3>{t('procurement.workspace.purchaseOrders')}</h3><EntityTable rows={data.purchase_orders} title={t('procurement.workspace.purchaseOrders')} empty={t('procurement.messages.noPos')}
+      <h3>{t('procurement.workspace.purchaseOrders')}</h3><EntityTable linked rows={data.purchase_orders} title={t('procurement.workspace.purchaseOrders')} empty={t('procurement.messages.noPos')}
         columns={[["reference", t('procurement.fields.reference')], ['supplier_id', t('common.suppliers')], ['status', t('common.status')], ['total_amount', t('common.total')]]} />
     </section>
     <section className="card"><h2>{t('procurement.workspace.orderActions')}</h2>
@@ -302,7 +304,7 @@ function ProcurementWorkspace({ projectId }) {
           <button className="btn btn-sm" disabled={busy} onClick={() => postAction(`/procurement/mir/${row.id}/supplier-collection`, {})}>{t('procurement.actions.markSupplierCollected')}</button></>}
         {row.supplier_collection_status === 'collected' && <span className="badge">{t('procurement.messages.supplierCollected')}</span>}
         {row.status === 'accepted' && <button className="btn btn-sm" disabled={busy} onClick={() => postAction(`/procurement/mir/${row.id}/grn`)}>{t('procurement.actions.createGrn')}</button>}</div>)}
-      <EntityTable rows={data.goods_receipt_notes} title={t('procurement.workspace.goodsReceipts')} empty={t('procurement.messages.noGrns')}
+      <EntityTable linked rows={data.goods_receipt_notes} title={t('procurement.workspace.goodsReceipts')} empty={t('procurement.messages.noGrns')}
         columns={[["reference", t('procurement.fields.reference')], ['purchase_order_id', t('procurement.fields.purchaseOrder')], ['status', t('common.status')], ['created_at', t('common.createdAt')]]} />
       <h3>{t('procurement.workspace.supplierReturn')}</h3><form onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const grn = selectedLine(data.goods_receipt_notes, form.get('grn_id'));
         if (!grn) { setFormError(t('procurement.messages.selectGrn')); return; }
@@ -333,7 +335,7 @@ function ProcurementWorkspace({ projectId }) {
       <p className="form-hint">{t('procurement.messages.threeWayMatch')}</p><button className="btn btn-primary" disabled={busy}>{t('procurement.actions.recordInvoice')}</button></form>
     </section>
     <section className="card"><h2>{t('procurement.workspace.apReview')}</h2><p>{t('procurement.messages.apReviewHelp')}</p>
-      <EntityTable rows={options.invoices} title={t('procurement.workspace.apReview')} empty={t('procurement.messages.noInvoices')}
+      <EntityTable linked rows={options.invoices} title={t('procurement.workspace.apReview')} empty={t('procurement.messages.noInvoices')}
         columns={[["id", t('procurement.fields.invoiceId')], ['invoice_number', t('procurement.fields.invoiceNumber')], ['match_status', t('procurement.fields.matchStatus')], ['total_amount', t('common.total')], ['status', t('common.status')]]} />
       <div className="procurement-action-row">{options.invoices.filter((invoice) => invoice.status === 'received').map((invoice) => { const decidePath = `/procurement/invoices/${invoice.id}/workflow/decide`; return <div className="procurement-action" key={invoice.id}>
         <b>{invoice.invoice_number} · {t(`procurement.values.match_${invoice.match_status || 'pending'}`)}</b>

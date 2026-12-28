@@ -136,7 +136,7 @@ export function RegisterTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(d => (
-                <tr key={d.id}>
+                <tr key={d.id} data-item-id={d.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{d.doc_number}{!d.is_current && <span className="badge badge-danger" style={{ marginLeft: 6 }}><AlertTriangle size={10} />  {t('documentControl.system.superseded')}</span>}</td>
                   <td style={{ fontWeight: 500 }}>{d.title}</td>
                   <td>{t(`documentControl.register.types.${d.doc_type || d.document_type}`)}</td>
@@ -254,7 +254,7 @@ export function TransmittalsTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(tr => (
-                <tr key={tr.id}>
+                <tr key={tr.id} data-item-id={tr.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{tr.transmittal_number}</td>
                   <td>{tr.direction === 'incoming' ? (t('documentControl.transmittalForm.incoming')) : (t('documentControl.transmittalForm.outgoing'))}</td>
                   <td>{tr.recipient_organization_name || '-'}</td>
@@ -388,7 +388,7 @@ export function CorrespondenceTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(c => (
-                <tr key={c.id}>
+                <tr key={c.id} data-item-id={c.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{c.corr_number}</td>
                   <td>{translateEnum(t, 'correspondenceType', c.corr_type)}</td>
                   <td>{c.subject}</td>

@@ -175,7 +175,7 @@ export function ItpTab({ projectId, locale, t }) {
             <tbody>
               {itps.map(i => (
                 <React.Fragment key={i.id}>
-                  <tr>
+                  <tr data-item-id={i.id}>
                     <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{i.itp_number}</td>
                     <td style={{ fontWeight: 500 }}>{i.title}</td>
                     <td>{i.discipline || '-'}</td>
@@ -318,7 +318,7 @@ export function WirTab({ projectId, locale, t }) {
             </thead>
             <tbody>
               {wirs.map(w => (
-                <tr key={w.id}>
+                <tr key={w.id} data-item-id={w.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{w.wir_number}</td>
                   <td>{w.work_package || '-'}</td>
                   <td>{w.location_name || '-'}</td>
@@ -436,7 +436,7 @@ export function PunchTab({ projectId, locale, t }) {
             </thead>
             <tbody>
               {items.map(p => (
-                <tr key={p.id}>
+                <tr key={p.id} data-item-id={p.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{p.punch_number}</td>
                   <td>{p.description}</td>
                   <td>{p.location_name || '-'}</td>
@@ -545,7 +545,7 @@ export function CapaTab({ projectId, locale, t }) {
             </thead>
             <tbody>
               {items.map(a => (
-                <tr key={a.id}>
+                <tr key={a.id} data-item-id={a.id}>
                   <td>{a.id}</td>
                   <td>{a.description}</td>
                   <td style={{ fontSize: '13px' }}>{translateEnum(t, 'entityType', a.source_type)} #{a.source_id}</td>
@@ -635,7 +635,7 @@ export function MockUpsTab({ projectId, locale, t }) {
             <thead><tr><th>{t('qhse.certificates.name')}</th><th>{t('qhse.system.discipline')}</th><th>{t('qhse.system.location2')}</th><th>{t('qhse.certificates.status')}</th><th>{t('common.actions')}</th></tr></thead>
             <tbody>
               {items.map(m => (
-                <tr key={m.id}>
+                <tr key={m.id} data-item-id={m.id}>
                   <td style={{ fontWeight: 500 }}>{m.title}</td>
                   <td>{m.discipline || '-'}</td>
                   <td>{m.location_name || '-'}</td>
@@ -733,7 +733,7 @@ export function CalibrationTab({ projectId, locale, t }) {
             <thead><tr><th>{t('qhse.system.instrument')}</th><th>{t('qhse.system.serial')}</th><th>{t('qhse.system.calibrated')}</th><th>{t('qhse.system.nextDue')}</th><th>{t('qhse.system.result')}</th><th>{t('qhse.system.certificate')}</th></tr></thead>
             <tbody>
               {items.map(c => (
-                <tr key={c.id}>
+                <tr key={c.id} data-item-id={c.id}>
                   <td style={{ fontWeight: 500 }}>{c.instrument_name}</td>
                   <td>{c.serial_no || '-'}</td>
                   <td>{fmtDate(c.calibration_date)}</td>
