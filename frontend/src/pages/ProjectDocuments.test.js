@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ProjectDocuments from './ProjectDocuments';
+import { signInAs } from '../testUtils/session';
 
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ locale: 'en', t: require('../testUtils/systemText').systemText }) }));
 jest.mock('./DocControlExtended', () => ({ RegisterTab: () => null, TransmittalsTab: () => null, CorrespondenceTab: () => null, DocSearchTab: () => null }));
@@ -14,6 +15,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 describe('ProjectDocuments RFI impacts', () => {
   let container; let root; let previousFetch;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch;
     global.fetch = jest.fn(async (url, options = {}) => {
       if (options.method === 'POST') return { ok: true, json: async () => ({ success: true, data: { id: 41 } }) };

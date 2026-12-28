@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import SiteManagement from './SiteManagement';
 import { siteReportQueueStore, syncQueuedSiteReports } from '../services/siteReportQueue';
+import { signInAs } from '../testUtils/session';
 
 jest.mock('../hooks/useLocale', () => ({
   useLocale: () => ({ locale: 'en', setLocale: jest.fn(), t: require('../testUtils/systemText').systemText }),
@@ -21,7 +22,7 @@ describe('daily site report that the server does not confirm', () => {
   let container; let root; let fail;
   beforeEach(() => {
     localStorage.setItem('token', 'test');
-    localStorage.setItem('user', JSON.stringify({ id: 7 }));
+    localStorage.setItem('user', JSON.stringify({ ...signInAs(), id: 7 }));
     siteReportQueueStore.add.mockResolvedValue();
     siteReportQueueStore.list.mockResolvedValue([]);
     syncQueuedSiteReports.mockResolvedValue({ synced: 0 });

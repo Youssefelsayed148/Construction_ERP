@@ -1,5 +1,9 @@
 import { formatDate as sharedDate } from '../utils/formatters';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { errorMessage } from '../utils/errorMessage';
+import { ErrorState, LoadingState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
+import { ApiError, apiFetch } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 // Phase 22 — planning & scheduling workspace: activities + Gantt-style bars,
 // CPM critical path, lookaheads (2/4/6 weeks), delayed activities, SV%/SPI,
 // S-curve, alerts, baselines and CSV import/export.
@@ -10,27 +14,11 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { FORMAT_LOCALE } from '../i18n/config';
-import { authService } from '../services/api';
-import { hasProjectPermission } from '../utils/projectNav';
 import LoadMore from '../components/common/LoadMore';
 import useProjectSection from '../components/project/useProjectSection';
 import { Plus, CalendarRange, AlertTriangle, TrendingDown, Download, Flag, Zap, History, Users, DollarSign } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => {
-    const error = new Error(e.error || e.error_code || 'Request failed');
-    error.error_code = e.error_code || e.error;
-    throw error;
-  });
-  return apiResponseJson(r);
-});
 
 const fmtDate = sharedDate;
 const localDateInputValue = () => {
@@ -92,11 +80,12 @@ function leftPct(a, min, span) {
 }
 
 export function ActivitiesTab({ projectId, locale, t }) {
-  const canEditBudget = hasProjectPermission(authService.getCurrentUser(), 'schedule', 'edit', projectId);
+  const can = projectCan(projectId);
   const [rows, setRows] = useState([]);
   const rowsLength = useRef(0);
   rowsLength.current = rows.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -106,11 +95,13 @@ export function ActivitiesTab({ projectId, locale, t }) {
   const [progressDate, setProgressDate] = useState('');
   const [progressNotes, setProgressNotes] = useState('');
   const [progressHistory, setProgressHistory] = useState([]);
+  const [progressFailed, setProgressFailed] = useState(false);
   const [assignmentActivity, setAssignmentActivity] = useState(null);
   const [resources, setResources] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [assignmentForm, setAssignmentForm] = useState({ resource: '', assigned_from: '', assigned_to: '', allocation_percent: 100, notes: '' });
   const [assignmentError, setAssignmentError] = useState('');
+  const [assignmentsFailed, setAssignmentsFailed] = useState(false);
   const [budgetActivity, setBudgetActivity] = useState(null);
   const [budgetCost, setBudgetCost] = useState('');
   const [budgetError, setBudgetError] = useState('');
@@ -118,6 +109,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const r = await fetchApi(`${API_URL}/schedule/activities?${params}`);
@@ -125,7 +117,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
         setRows(current => append ? [...current, ...(r.data || [])] : (r.data || []));
         setTotalCount(r.totalCount ?? null);
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setRows([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -142,7 +134,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
       setShowModal(false);
       setForm({ name: '', work_package_id: null, planned_start: '', planned_finish: '', original_duration: 0, is_milestone: false });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { alert(errorMessage(err, t)); }
   };
 
   const openBudget = (activity) => {
@@ -160,27 +152,27 @@ export function ActivitiesTab({ projectId, locale, t }) {
       });
       setBudgetActivity(null);
       await load();
-    } catch (error) { setBudgetError(t(`errors.${error.error_code}`, { defaultValue: t('schedule.budgetSaveFailed') })); }
+    } catch (error) { setBudgetError(t(`errors.${error.code}`, { defaultValue: t('schedule.budgetSaveFailed') })); }
     finally { setSavingBudget(false); }
   };
 
   const openProgress = async (activity) => {
     setProgressActivity(activity); setProgressValue(String(activity.percent_complete || 0)); setProgressNotes('');
-    setProgressDate(localDateInputValue());
+    setProgressDate(localDateInputValue()); setProgressHistory([]); setProgressFailed(false);
     try {
       const result = await fetchApi(API_URL + '/schedule/activities/' + activity.id + '/progress-history');
       setProgressHistory(result.data || []);
-    } catch (err) { setProgressHistory([]); alert(err.message); }
+    } catch (err) { setProgressFailed(true); }
   };
   const submitProgress = async (event) => {
     event.preventDefault();
     try {
       await fetchApi(API_URL + '/schedule/activities/' + progressActivity.id + '/progress', { method: 'POST', body: JSON.stringify({ percent_complete: Number(progressValue), data_date: progressDate, notes: progressNotes || null }) });
       setProgressActivity(null); load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { alert(errorMessage(err, t)); }
   };
   const openAssignments = async (activity) => {
-    setAssignmentActivity(activity); setAssignmentError('');
+    setAssignmentActivity(activity); setAssignmentError(''); setAssignmentsFailed(false); setAssignments([]); setResources([]);
     try {
       const results = await Promise.all([
         fetchApi(API_URL + '/schedule/resources?project_id=' + projectId),
@@ -188,7 +180,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
       ]);
       setResources(results[0].data || []); setAssignments(results[1].data || []);
       setAssignmentForm({ resource: '', assigned_from: '', assigned_to: '', allocation_percent: 100, notes: '' });
-    } catch (err) { setAssignmentError(err.message); }
+    } catch (err) { setAssignmentsFailed(true); }
   };
   const submitAssignment = async (event) => {
     event.preventDefault(); setAssignmentError('');
@@ -205,8 +197,8 @@ export function ActivitiesTab({ projectId, locale, t }) {
       setAssignments(result.data || []);
       setAssignmentForm({ resource: '', assigned_from: '', assigned_to: '', allocation_percent: 100, notes: '' });
     } catch (err) {
-      const key = err.message === 'schedule_assignment_date_overlap' ? 'schedule.resourceOverlap' : err.message === 'schedule_assignment_resource_project_mismatch' ? 'schedule.resourceProjectMismatch' : err.message === 'invalid_schedule_assignment' ? 'schedule.invalidAssignment' : '';
-      setAssignmentError(key ? t(key) : err.message);
+      const key = { schedule_assignment_date_overlap: 'schedule.resourceOverlap', schedule_assignment_resource_project_mismatch: 'schedule.resourceProjectMismatch', invalid_schedule_assignment: 'schedule.invalidAssignment' }[err.code];
+      setAssignmentError(key ? t(key) : errorMessage(err, t));
     }
   };
   const updateAssignmentStatus = async (assignment, status) => {
@@ -214,7 +206,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
       await fetchApi(API_URL + '/schedule/assignments/' + assignment.id + '/status', { method: 'PUT', body: JSON.stringify({ status }) });
       const result = await fetchApi(API_URL + '/schedule/activities/' + assignmentActivity.id + '/assignments');
       setAssignments(result.data || []);
-    } catch (err) { setAssignmentError(err.message); }
+    } catch (err) { setAssignmentError(errorMessage(err, t)); }
   };
   const assignmentStatusLabel = (status) => ({
     planned: t('schedule.assignmentStatuses.planned'), active: t('schedule.assignmentStatuses.active'),
@@ -225,12 +217,13 @@ export function ActivitiesTab({ projectId, locale, t }) {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16, gap: 8, flexWrap: 'wrap' }}>
         <button className="btn" onClick={async () => {
-          const res = await apiFetch(`${API_URL}/schedule/activities/export?project_id=${projectId}`, { headers: headers() });
+          const res = await apiFetch(`${API_URL}/schedule/activities/export?project_id=${projectId}`);
+          if (!res.ok) { alert(errorMessage(new ApiError({ status: res.status }), t)); return; }
           const blob = await res.blob();
           const a = document.createElement('a');
           a.href = URL.createObjectURL(blob); a.download = `schedule-${projectId}.csv`; a.click(); URL.revokeObjectURL(a.href);
         }}><Download size={16} /> CSV</button>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('schedule.system.newActivity')}</button>
+        {can('POST /schedule/activities') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('schedule.system.newActivity')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: 16, display: 'grid', gap: 10, maxWidth: 560 }}>
@@ -255,22 +248,24 @@ export function ActivitiesTab({ projectId, locale, t }) {
       )}
       {progressActivity && (
         <div className="card" role="dialog" aria-label={t('schedule.progressHistory')} style={{ marginTop: 16, display: 'grid', gap: 10 }}>
-          <h3>{progressActivity.activity_code} ? {t('schedule.progressHistory')}</h3>
-          <form onSubmit={submitProgress} style={{ display: 'grid', gap: 8, maxWidth: 560 }}>
+          <h3>{progressActivity.activity_code} — {t('schedule.progressHistory')}</h3>
+          {can('POST /schedule/activities/:id/progress') && <form onSubmit={submitProgress} style={{ display: 'grid', gap: 8, maxWidth: 560 }}>
             <label>{t('schedule.percentComplete')}<input className="input" type="number" min="0" max="100" step="0.01" required value={progressValue} onChange={(event) => setProgressValue(event.target.value)} /></label>
             <label>{t('schedule.dataDate')}<input className="input" type="date" required value={progressDate} onChange={(event) => setProgressDate(event.target.value)} /></label>
             <label>{t('schedule.progressNotes')}<textarea className="input" value={progressNotes} onChange={(event) => setProgressNotes(event.target.value)} /></label>
             <div><button className="btn btn-primary" type="submit">{t('schedule.recordProgress')}</button> <button className="btn" type="button" onClick={() => setProgressActivity(null)}>{t('common.cancel')}</button></div>
-          </form>
+          </form>}
           <h4>{t('schedule.history')}</h4>
-          {progressHistory.length ? <ul>{progressHistory.map((item) => <li key={item.id}>{item.data_date} ? {item.previous_percent_complete}% ? {item.percent_complete}% ? {item.created_by_name || '-'}{item.notes ? ' ? ' + item.notes : ''}</li>)}</ul> : <p>{t('schedule.noProgressHistory')}</p>}
+          {progressFailed ? <ErrorState onRetry={() => openProgress(progressActivity)} /> : progressHistory.length ? <ul>{progressHistory.map((item) => <li key={item.id}>{fmtDate(item.data_date)} · {item.previous_percent_complete}% – {item.percent_complete}% · {item.created_by_name || '-'}{item.notes ? ' · ' + item.notes : ''}</li>)}</ul> : <p>{t('schedule.noProgressHistory')}</p>}
+          {!can('POST /schedule/activities/:id/progress') && <div><button className="btn" type="button" onClick={() => setProgressActivity(null)}>{t('common.close')}</button></div>}
         </div>
       )}
       {assignmentActivity && (
         <div className="card" role="dialog" aria-label={t('schedule.resourceAssignments')} style={{ marginTop: 16, display: 'grid', gap: 10 }}>
-          <h3>{assignmentActivity.activity_code} ? {t('schedule.resourceAssignments')}</h3>
+          <h3>{assignmentActivity.activity_code} — {t('schedule.resourceAssignments')}</h3>
           {assignmentError && <p role="alert" className="alert alert-danger">{assignmentError}</p>}
-          <form onSubmit={submitAssignment} className="responsive-grid responsive-grid--auto-170" style={{ gap: 8 }}>
+          {assignmentsFailed && <ErrorState onRetry={() => openAssignments(assignmentActivity)} />}
+          {can('POST /schedule/activities/:id/assignments') && !assignmentsFailed && <form onSubmit={submitAssignment} className="responsive-grid responsive-grid--auto-170" style={{ gap: 8 }}>
             <label>{t('schedule.resource')}<select className="input" required value={assignmentForm.resource} onChange={(event) => setAssignmentForm({ ...assignmentForm, resource: event.target.value })}>
               <option value="">{t('schedule.selectResource')}</option>{resources.map((resource) => <option key={resource.resource_type + ':' + resource.resource_id} value={resource.resource_type + ':' + resource.resource_id}>{resource.name} ({t(resource.resource_type === 'employee' ? 'schedule.employee' : 'schedule.equipment')})</option>)}
             </select></label>
@@ -279,10 +274,10 @@ export function ActivitiesTab({ projectId, locale, t }) {
             <label>{t('schedule.allocationPercent')}<input className="input" type="number" min="0.01" max="100" step="0.01" required value={assignmentForm.allocation_percent} onChange={(event) => setAssignmentForm({ ...assignmentForm, allocation_percent: event.target.value })} /></label>
             <label>{t('schedule.assignmentNotes')}<input className="input" value={assignmentForm.notes} onChange={(event) => setAssignmentForm({ ...assignmentForm, notes: event.target.value })} /></label>
             <div style={{ alignSelf: 'end' }}><button className="btn btn-primary" disabled={!resources.length} type="submit">{t('schedule.addAssignment')}</button></div>
-          </form>
+          </form>}
           {assignments.length ? <div className="table-container"><table className="table"><thead><tr><th>{t('schedule.resource')}</th><th>{t('schedule.assignedFrom')}</th><th>{t('schedule.assignedTo')}</th><th>{t('schedule.allocationPercent')}</th><th>{t('schedule.assignmentStatus')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-            {assignments.map((item) => <tr key={item.id}><td>{item.employee_name || item.asset_name}</td><td>{fmtDate(item.assigned_from)}</td><td>{fmtDate(item.assigned_to)}</td><td>{item.allocation_percent}%</td><td>{assignmentStatusLabel(item.status)}</td><td>{['planned', 'active'].includes(item.status) && <><button className="btn" onClick={() => updateAssignmentStatus(item, item.status === 'planned' ? 'active' : 'completed')}>{t(item.status === 'planned' ? 'schedule.startAssignment' : 'schedule.completeAssignment')}</button> <button className="btn" onClick={() => updateAssignmentStatus(item, 'cancelled')}>{t('schedule.cancelAssignment')}</button></>}</td></tr>)}
-          </tbody></table></div> : <p>{resources.length ? t('schedule.noAssignments') : t('schedule.noResources')}</p>}
+            {assignments.map((item) => <tr key={item.id}><td>{item.employee_name || item.asset_name}</td><td>{fmtDate(item.assigned_from)}</td><td>{fmtDate(item.assigned_to)}</td><td>{item.allocation_percent}%</td><td>{assignmentStatusLabel(item.status)}</td><td>{can('PUT /schedule/assignments/:id/status') && ['planned', 'active'].includes(item.status) && <><button className="btn" onClick={() => updateAssignmentStatus(item, item.status === 'planned' ? 'active' : 'completed')}>{t(item.status === 'planned' ? 'schedule.startAssignment' : 'schedule.completeAssignment')}</button> <button className="btn" onClick={() => updateAssignmentStatus(item, 'cancelled')}>{t('schedule.cancelAssignment')}</button></>}</td></tr>)}
+          </tbody></table></div> : !assignmentsFailed && <p>{resources.length ? t('schedule.noAssignments') : t('schedule.noResources')}</p>}
           <button className="btn" style={{ justifySelf: 'start' }} onClick={() => setAssignmentActivity(null)}>{t('common.cancel')}</button>
         </div>
       )}
@@ -297,9 +292,10 @@ export function ActivitiesTab({ projectId, locale, t }) {
           </form>
         </div>
       )}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={CalendarRange} text={t('schedule.system.noScheduleActivitiesYetTheGanttIsEmpty')} />
       ) : <GanttList t={t} activities={rows} />}
       {!loading && rows.length > 0 && (
@@ -321,7 +317,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
                   <td>{a.percent_complete || 0}%</td>
                   <td>{a.cpm?.critical ? <span className="badge badge-danger">{t('schedule.system.critical')}</span> : '-'}</td>
                   <td>{a.budgeted_cost ?? '—'}</td>
-                  <td style={{ display: 'flex', gap: 6 }}><button className="btn" style={{ padding: '4px 10px' }} onClick={() => openProgress(a)}><History size={14} />{t('schedule.updateProgress')}</button> {canEditBudget && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => openBudget(a)}><DollarSign size={14} />{t('schedule.activityBudget')}</button>} <button className="btn" style={{ padding: '4px 10px' }} onClick={() => openAssignments(a)}><Users size={14} />{t('schedule.assignResources')}</button></td>
+                  <td style={{ display: 'flex', gap: 6 }}><button className="btn" style={{ padding: '4px 10px' }} onClick={() => openProgress(a)}><History size={14} />{t(can('POST /schedule/activities/:id/progress') ? 'schedule.updateProgress' : 'schedule.progressHistory')}</button> {can('PUT /schedule/activities/:id/budgeted-cost') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => openBudget(a)}><DollarSign size={14} />{t('schedule.activityBudget')}</button>} <button className="btn" style={{ padding: '4px 10px' }} onClick={() => openAssignments(a)}><Users size={14} />{t(can('POST /schedule/activities/:id/assignments') ? 'schedule.assignResources' : 'schedule.resourceAssignments')}</button></td>
                 </tr>
               ))}
             </tbody>
@@ -340,30 +336,37 @@ function ViewsTab({ projectId, locale, t }) {
   const [kpis, setKpis] = useState(null);
   const [scurve, setScurve] = useState([]);
   const [alerts, setAlerts] = useState([]);
-  const [resourceLoad, setResourceLoad] = useState({ loading: true, error: false, rows: [] });
+  const [resourceLoad, setResourceLoad] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const [c, l, d, k, sc, al, rl] = await Promise.all([
-          fetchApi(`${API_URL}/schedule/schedule/cpm?project_id=${projectId}`),
-          fetchApi(`${API_URL}/schedule/schedule/lookahead?project_id=${projectId}&weeks=2`),
-          fetchApi(`${API_URL}/schedule/schedule/delayed?project_id=${projectId}`),
-          fetchApi(`${API_URL}/schedule/schedule/kpis?project_id=${projectId}`),
-          fetchApi(`${API_URL}/schedule/schedule/s-curve?project_id=${projectId}`),
-          fetchApi(`${API_URL}/schedule/schedule/alerts?project_id=${projectId}`),
-          fetchApi(`${API_URL}/schedule/resource-load?project_id=${projectId}`),
-        ]);
-        if (c.success) setCpm(c.data);
-        if (l.success) setLookahead({ rows: l.data || [], weeks: l.window_weeks || 2 });
-        if (d.success) setDelayed(d.data || []);
-        if (k.success) setKpis(k.data);
-        if (sc.success) setScurve(sc.data || []);
-        if (al.success) setAlerts(al.data || []);
-        if (rl.success) setResourceLoad({ loading: false, error: false, rows: rl.data || [] });
-      } catch (e) { console.error(e); setResourceLoad({ loading: false, error: true, rows: [] }); }
-    })();
+  const load = useCallback(async () => {
+    setLoading(true); setLoadFailed(false);
+    try {
+      const [c, l, d, k, sc, al, rl] = await Promise.all([
+        fetchApi(`${API_URL}/schedule/schedule/cpm?project_id=${projectId}`),
+        fetchApi(`${API_URL}/schedule/schedule/lookahead?project_id=${projectId}&weeks=2`),
+        fetchApi(`${API_URL}/schedule/schedule/delayed?project_id=${projectId}`),
+        fetchApi(`${API_URL}/schedule/schedule/kpis?project_id=${projectId}`),
+        fetchApi(`${API_URL}/schedule/schedule/s-curve?project_id=${projectId}`),
+        fetchApi(`${API_URL}/schedule/schedule/alerts?project_id=${projectId}`),
+        fetchApi(`${API_URL}/schedule/resource-load?project_id=${projectId}`),
+      ]);
+      if (c.success) setCpm(c.data);
+      if (l.success) setLookahead({ rows: l.data || [], weeks: l.window_weeks || 2 });
+      if (d.success) setDelayed(d.data || []);
+      if (k.success) setKpis(k.data);
+      if (sc.success) setScurve(sc.data || []);
+      if (al.success) setAlerts(al.data || []);
+      if (rl.success) setResourceLoad(rl.data || []);
+    } catch (e) { setLoadFailed(true); }
+    finally { setLoading(false); }
   }, [projectId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (loading) return <LoadingState />;
+  if (loadFailed) return <ErrorState onRetry={load} />;
 
   return (
     <div style={{ display: 'grid', gap: 20 }}>
@@ -380,11 +383,9 @@ function ViewsTab({ projectId, locale, t }) {
       )}
       <section className="card" aria-labelledby="schedule-resource-load-title">
         <h3 id="schedule-resource-load-title">{t('schedule.resourceLoad')}</h3>
-        {resourceLoad.loading ? <div style={{ display: 'flex', justifyContent: 'center', padding: 20 }}><span className="spinner" /></div>
-          : resourceLoad.error ? <p role="alert">{t('schedule.resourceLoadFailed')}</p>
-            : resourceLoad.rows.length === 0 ? <p>{t('schedule.noResourceLoad')}</p>
-              : <div className="table-container"><table className="table"><thead><tr><th>{t('schedule.loadDate')}</th><th>{t('schedule.resource')}</th><th>{t('schedule.dailyAllocation')}</th><th>{t('schedule.activities')}</th></tr></thead><tbody>
-                {resourceLoad.rows.map((row) => <tr key={`${row.load_date}:${row.resource_type}:${row.employee_id || row.asset_register_id}`}><td>{fmtDate(row.load_date)}</td><td>{row.resource_name || '—'}</td><td>{row.allocation_percent}%</td><td>{(row.activities || []).map((activity) => activity.activity_code || activity.name).join(', ')}</td></tr>)}
+        {resourceLoad.length === 0 ? <p>{t('schedule.noResourceLoad')}</p>
+          : <div className="table-container"><table className="table"><thead><tr><th>{t('schedule.loadDate')}</th><th>{t('schedule.resource')}</th><th>{t('schedule.dailyAllocation')}</th><th>{t('schedule.activities')}</th></tr></thead><tbody>
+                {resourceLoad.map((row) => <tr key={`${row.load_date}:${row.resource_type}:${row.employee_id || row.asset_register_id}`}><td>{fmtDate(row.load_date)}</td><td>{row.resource_name || '—'}</td><td>{row.allocation_percent}%</td><td>{(row.activities || []).map((activity) => activity.activity_code || activity.name).join(', ')}</td></tr>)}
               </tbody></table></div>}
       </section>
       {alerts.length > 0 && (
@@ -440,16 +441,18 @@ function ViewsTab({ projectId, locale, t }) {
 }
 
 function BaselinesTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [name, setName] = useState('');
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadFailed(false);
     try {
       const r = await fetchApi(`${API_URL}/schedule/baselines?project_id=${projectId}`);
       if (r.success) setRows(r.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { setRows([]); setLoadFailed(true); }
     finally { setLoading(false); }
   }, [projectId]);
 
@@ -461,18 +464,19 @@ function BaselinesTab({ projectId, locale, t }) {
       await fetchApi(`${API_URL}/schedule/baselines`, { method: 'POST', body: JSON.stringify({ project_id: Number(projectId), name: name || 'Baseline' }) });
       setName('');
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { alert(errorMessage(err, t)); }
   };
 
   return (
     <div>
-      <form onSubmit={submit} className="card" style={{ display: 'flex', gap: 8, marginBottom: 16, maxWidth: 480 }}>
+      {can('POST /schedule/baselines') && <form onSubmit={submit} className="card" style={{ display: 'flex', gap: 8, marginBottom: 16, maxWidth: 480 }}>
         <input className="input" placeholder={t('schedule.system.baselineName')} value={name} onChange={e => setName(e.target.value)} required />
         <button className="btn btn-primary" type="submit">{t('schedule.system.capture')}</button>
-      </form>
+      </form>}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={Flag} text={t('schedule.system.noBaselinesCaptured')} />
       ) : (
         <div className="table-container">

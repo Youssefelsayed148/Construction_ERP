@@ -7,6 +7,7 @@ import AgentActivity from './AgentActivity';
 import ProjectDetail from './ProjectDetail';
 import QHSE from './QHSE';
 import Clients from './Clients';
+import { signInAs } from '../testUtils/session';
 
 // Create/edit bodies must match the route schemas, which refuse empty strings and nulls for unset fields.
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ t: (key) => key, locale: 'en' }) }));
@@ -15,6 +16,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 describe('form payloads', () => {
   let container; let root; let previousFetch; let rows;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch; rows = {};
     window.localStorage.setItem('token', 'test-token');
     global.fetch = jest.fn(async (url) => ({

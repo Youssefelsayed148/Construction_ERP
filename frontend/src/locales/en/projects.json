@@ -165,7 +165,7 @@
     "projectType": "Project Type",
     "selectClient": "Select Client",
     "selectPm": "Select PM",
-    "noDepartment": "No Department",
+    "clientFixed": "Your role cannot open the client list, so the client stays as it is.",
     "egp": "(EGP)",
     "expectedCompletion": "Expected Completion",
     "editPhase": "Edit Phase",

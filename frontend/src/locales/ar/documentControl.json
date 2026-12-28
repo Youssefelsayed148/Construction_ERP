@@ -121,6 +121,7 @@
     "documentsVersionsRfisSubmittals": "المستندات والإصدارات وطلبات المعلومات والاعتمادات",
     "search2": "بحث...",
     "allCategories": "كل الفئات",
+    "categoriesFailed": "تعذر تحميل فئات المستندات.",
     "uploadDocument": "رفع مستند",
     "noDocuments": "لا توجد مستندات.",
     "category": "الفئة",

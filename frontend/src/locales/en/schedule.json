@@ -44,7 +44,6 @@
     "actual_cost_required": "Project actual cost must be greater than zero to calculate CPI."
   },
   "resourceLoad": "Resource load",
-  "resourceLoadFailed": "Resource loading could not be retrieved.",
   "noResourceLoad": "No planned or active resource assignments in this date range.",
   "loadDate": "Date",
   "dailyAllocation": "Daily allocation",

@@ -1,5 +1,7 @@
 import { translateEnum } from '../i18n/enums';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
@@ -15,16 +17,6 @@ import { Camera, Sun, Users, Truck, HardHat, ClipboardList, AlertTriangle, Stick
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const API_URL = `${API_BASE_URL}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
 
 
 function Section({ icon: Icon, label, count, children }) {
@@ -46,9 +38,11 @@ function Section({ icon: Icon, label, count, children }) {
 function SiteWorkspace() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const can = projectCan(id);
   const { t: translate } = useLocale();
   const [data, setData] = useState(null);
   const [notes, setNotes] = useState([]);
+  const [notesFailed, setNotesFailed] = useState(false);
   const notesLength = useRef(0); notesLength.current = notes.length;
   const [notesTotalCount, setNotesTotalCount] = useState(null);
   const [loadingMoreNotes, setLoadingMoreNotes] = useState(false);
@@ -76,12 +70,13 @@ function SiteWorkspace() {
   };
 
   const load = useCallback(() => {
+    setNotesFailed(false);
     fetchApi(`${API_URL}/projects/${id}/workspace?date=${today}`)
       .then(r => { setData(r.data); setError(null); })
       .catch(e => setError(e));
     fetchApi(`${API_URL}/projects/${id}/sticky-notes?limit=200&offset=0`)
       .then(r => { setNotes(r.data || []); setNotesTotalCount(r.totalCount ?? null); })
-      .catch(() => {});
+      .catch(() => setNotesFailed(true));
   }, [id, today]);
 
   const loadMoreNotes = async () => {
@@ -110,15 +105,9 @@ function SiteWorkspace() {
     try {
       const form = new FormData();
       form.append('files', file);
-      const uploadedResponse = await apiFetch(`${API_BASE_URL}/api/documents/upload`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-        body: form,
-      });
-      const uploaded = await uploadedResponse.json();
-      if (!uploadedResponse.ok) throw new Error(uploaded.error || 'Photo upload failed');
+      const uploaded = await fetchApi(`${API_URL}/documents/upload`, { method: 'POST', body: form });
       const saved = uploaded.data?.[0];
-      if (!saved) throw new Error('The server did not return the uploaded photo');
+      if (!saved) throw new Error(translate('errors.unknown'));
       await fetchApi(`${API_URL}/projects/${id}/photos`, {
         method: 'POST',
         body: JSON.stringify({ caption, file_name: saved.original_name || file.name, file_url: saved.file_url }),
@@ -158,9 +147,8 @@ function SiteWorkspace() {
   // This summary needs the network; the daily reports beside it do not.
   if (error && !data) {
     return (
-      <div className="alert alert-danger" role="alert">
-        <p>{errorMessage(error, translate)}</p>
-        <button className="btn" onClick={load}>{translate('common.states.retry')}</button>{' '}
+      <div>
+        <ErrorState message={errorMessage(error, translate)} onRetry={load} />
         <Link className="btn" to={`/projects/${id}/site?tab=reports`}>{translate('site.system.dailyReports')}</Link>
       </div>
     );
@@ -170,12 +158,12 @@ function SiteWorkspace() {
   return (
     <div>
       {error && <div className="alert alert-danger" role="alert">{errorMessage(error, translate)}</div>}
-      <div className="project-page-actions">
+      {can('POST /documents/upload') && can('POST /projects/:projectId/photos') && <div className="project-page-actions">
         <input ref={photoInput} type="file" accept="image/*" capture="environment" onChange={selectPhoto} style={{ display: 'none' }} />
         <button className="btn btn-primary btn-sm" disabled={uploadingPhoto} onClick={() => photoInput.current?.click()}>
           <Camera size={14} style={{ marginInlineEnd: 4 }} /> {uploadingPhoto ? translate('site.system.uploading') : (translate('site.system.quickPhoto'))}
         </button>
-      </div>
+      </div>}
 
       <div className="responsive-grid responsive-grid--auto-280" style={{ gap: 16 }}>
         <Section icon={ClipboardList} label={t.activities} count={data.activities.count}>
@@ -239,7 +227,7 @@ function SiteWorkspace() {
         </Section>
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
+      {can('POST /projects/:projectId/site-reports/assemble') && <div className="card" style={{ marginTop: 16 }}>
         <div className="card-header">{translate('site.system.dailyReport')}</div>
         <div className="card-body">
           <textarea className="form-control" rows={2} placeholder={translate('site.system.narrative')} value={narrative} onChange={e => setNarrative(e.target.value)} />
@@ -249,24 +237,24 @@ function SiteWorkspace() {
             {translate('site.system.assembleReportFromRecords')}
           </button>
         </div>
-      </div>
+      </div>}
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="card-header">{translate('site.system.stickyNotes')}</div>
         <div className="card-body">
-          <div style={{ display: 'flex', gap: 8 }}>
+          {can('POST /projects/:projectId/sticky-notes') && <div style={{ display: 'flex', gap: 8 }}>
             <input className="form-control" placeholder={translate('site.system.quickNote')} value={newNote} onChange={e => setNewNote(e.target.value)} />
             <button className="btn btn-secondary btn-sm" onClick={() => addSticky('personal')}>{translate('site.system.personal')}</button>
             <button className="btn btn-secondary btn-sm" onClick={() => addSticky('project')}>{translate('site.system.project')}</button>
-          </div>
+          </div>}
           <div style={{ marginTop: 8 }}>
-            {notes.length === 0
+            {notesFailed ? <ErrorState onRetry={load} /> : notes.length === 0
               ? <em>{translate('site.system.noStickyNotes')}</em>
               : notes.map(n => (
                 <div key={n.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0' }}>
                   <span><StickyNote size={12} /> {n.text} <small>({translateEnum(translate, 'scope', n.scope)})</small></span>
                   {n.converted_action_item_id == null
-                    ? <button className="btn btn-info btn-sm" onClick={() => convertNote(n.id)}><Play size={10} /> {translate('site.system.convertToAction')}</button>
+                    ? can('POST /projects/:projectId/sticky-notes/:id/convert-to-action') && <button className="btn btn-info btn-sm" onClick={() => convertNote(n.id)}><Play size={10} /> {translate('site.system.convertToAction')}</button>
                     : <span className="badge badge-success">{translate('site.system.actionCreated')}</span>}
                 </div>
               ))}

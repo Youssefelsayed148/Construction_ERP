@@ -1,6 +1,10 @@
 import { formatDate as sharedDate } from '../utils/formatters';
+import { errorMessage } from '../utils/errorMessage';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
 import { translateEnum } from '../i18n/enums';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { ApiError, apiFetch } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 // Phase 21 — document control extended tabs: controlled registers,
 // transmittals, correspondence, cross-record search.
 // Rendered inside the ProjectDocuments page's tab strip; every tab renders an
@@ -12,20 +16,11 @@ import LoadMore from '../components/common/LoadMore';
 import { Plus, Send, FileText, Search, Download, AlertTriangle } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
+const showError = (error, t) => alert(errorMessage(error, t));
 
 const downloadPdf = async (url, filename) => {
-  const res = await apiFetch(url, { headers: headers() });
-  if (!res.ok) throw new Error('PDF failed');
+  const res = await apiFetch(url);
+  if (!res.ok) throw new ApiError({ status: res.status });
   const blob = await res.blob();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -44,9 +39,11 @@ const CORR_TYPE_LABEL = { letter: 'Letter', notice: 'Notice', instruction: 'Inst
 // ============ CONTROLLED REGISTERS ============
 
 export function RegisterTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [rows, setRows] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = rows.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [filter, setFilter] = useState({ doc_type: '', discipline: '', current: 'true' });
@@ -55,13 +52,14 @@ export function RegisterTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId });
       Object.entries(filter).forEach(([k, v]) => { if (v) params.append(k, v); });
       params.set('limit', '200'); params.set('offset', String(append ? rowsLength.current : 0));
       const r = await fetchApi(`${API_URL}/docs/registers?${params}`);
       if (r.success) { setRows(current => append ? [...current, ...(r.data || [])] : (r.data || [])); setTotalCount(r.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setRows([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId, filter]);
 
@@ -72,7 +70,7 @@ export function RegisterTab({ projectId, locale, t }) {
       const r = await fetchApi(`${API_URL}/docs/documents?project_id=${projectId}`);
       setDocs(r.data || []);
       setRegistering(true);
-    } catch (e) { alert(e.message); }
+    } catch (e) { showError(e, t); }
   };
 
   const registerDoc = async (doc) => {
@@ -80,7 +78,7 @@ export function RegisterTab({ projectId, locale, t }) {
       await fetchApi(`${API_URL}/docs/documents/${doc.id}/register`, { method: 'POST', body: '{}' });
       setRegistering(false);
       load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { showError(e, t); }
   };
 
   return (
@@ -99,7 +97,7 @@ export function RegisterTab({ projectId, locale, t }) {
           <option value="">{t('documentControl.system.allRevisions')}</option>
         </select>
         <div style={{ flex: 1 }} />
-        <button className="btn btn-primary" onClick={openRegister}><Plus size={16} />{t('documentControl.system.registerDocument')}</button>
+        {can('POST /docs/documents/:id/register') && <button className="btn btn-primary" onClick={openRegister}><Plus size={16} />{t('documentControl.system.registerDocument')}</button>}
       </div>
       {registering && (
         <div className="card" style={{ marginBottom: 16 }}>
@@ -117,9 +115,10 @@ export function RegisterTab({ projectId, locale, t }) {
           <button className="btn" style={{ marginTop: 8 }} onClick={() => setRegistering(false)}>{t('documentControl.system.close')}</button>
         </div>
       )}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <FileText size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('documentControl.system.theControlledRegisterIsEmpty')}</p>
@@ -160,7 +159,8 @@ export function RegisterTab({ projectId, locale, t }) {
 // ============ TRANSMITTALS ============
 
 export function TransmittalsTab({ projectId, locale, t }) {
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useTransmittals(projectId);
+  const can = projectCan(projectId);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useTransmittals(projectId);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ direction: 'outgoing', purpose: '', attention: '', response_due: '', recipient_organization_id: '', document_ids: [] });
   const [documents, setDocuments] = useState([]);
@@ -178,7 +178,7 @@ export function TransmittalsTab({ projectId, locale, t }) {
       setDocuments(documentResult.data || []);
       setRecipients(recipientResult.data || []);
     } catch (err) {
-      setModalError(t(`errors.${err.error_code || err.message}`, { defaultValue: t('documentControl.transmittalForm.loadError') }));
+      setModalError(err.code ? errorMessage(err, t) : t('documentControl.transmittalForm.loadError'));
     } finally { setModalLoading(false); }
   };
 
@@ -193,20 +193,20 @@ export function TransmittalsTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ direction: 'outgoing', purpose: '', attention: '', response_due: '', recipient_organization_id: '', document_ids: [] });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (row, status) => {
     try {
       await fetchApi(`${API_URL}/docs/transmittals/${row.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={openModal}><Plus size={16} />{t('documentControl.transmittalForm.new')}</button>
+        {can('POST /docs/transmittals') && <button className="btn btn-primary" onClick={openModal}><Plus size={16} />{t('documentControl.transmittalForm.new')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px', maxWidth: 520 }}>
@@ -230,16 +230,17 @@ export function TransmittalsTab({ projectId, locale, t }) {
             </select>
           </label>
           {modalLoading && <p role="status">{t('documentControl.transmittalForm.loading')}</p>}
-          {modalError && <p role="alert" className="alert alert-danger">{modalError}</p>}
+          {modalError && <ErrorState message={modalError} onRetry={openModal} />}
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit" disabled={modalLoading || Boolean(modalError)}>{t('common.save') || t('documentControl.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('common.cancel')}</button>
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <Send size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('documentControl.system.noTransmittals')}</p>
@@ -263,15 +264,10 @@ export function TransmittalsTab({ projectId, locale, t }) {
                   <td>{fmtDate(tr.response_due)}</td>
                   <td><span className={`badge ${TR_STATUS_BADGE[tr.status]}`}>{translateEnum(t, 'status', tr.status)}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {tr.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(tr, 'sent')}><Send size={12} /> {t('documentControl.system.send')}</button>}
-                    {tr.status === 'sent' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(tr, 'acknowledged')}>{t('documentControl.system.acknowledge')}</button>}
-                    {(tr.status === 'sent' || tr.status === 'acknowledged') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(tr, 'closed')}>{t('documentControl.system.close')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={async () => {
-                      const res = await apiFetch(`${API_URL}/docs/transmittals/${tr.id}/pdf`, { headers: headers() });
-                      const blob = await res.blob();
-                      const a = document.createElement('a');
-                      a.href = URL.createObjectURL(blob); a.download = `${tr.transmittal_number}.pdf`; a.click(); URL.revokeObjectURL(a.href);
-                    }}><Download size={14} /></button>
+                    {can('POST /docs/transmittals/:id/status') && tr.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(tr, 'sent')}><Send size={12} /> {t('documentControl.system.send')}</button>}
+                    {can('POST /docs/transmittals/:id/status') && tr.status === 'sent' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(tr, 'acknowledged')}>{t('documentControl.system.acknowledge')}</button>}
+                    {can('POST /docs/transmittals/:id/status') && (tr.status === 'sent' || tr.status === 'acknowledged') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(tr, 'closed')}>{t('documentControl.system.close')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/docs/transmittals/${tr.id}/pdf`, `${tr.transmittal_number}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -288,35 +284,39 @@ function useTransmittals(projectId) {
   const [rows, setRows] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = rows.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const reload = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const r = await fetchApi(`${API_URL}/docs/transmittals?project_id=${projectId}&limit=200&offset=${append ? rowsLength.current : 0}`);
       if (r.success) { setRows(current => append ? [...current, ...(r.data || [])] : (r.data || [])); setTotalCount(r.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setRows([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
   useEffect(() => { reload(); }, [reload]);
-  return { rows, loading, loadingMore, totalCount, reload, loadMore: () => reload({ append: true }) };
+  return { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore: () => reload({ append: true }) };
 }
 
 // ============ CORRESPONDENCE ============
 
 export function CorrespondenceTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [amendTarget, setAmendTarget] = useState(null);
   const [form, setForm] = useState({ corr_type: 'letter', subject: '', body: '', response_due: '' });
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadFailed(false);
     try {
       const r = await fetchApi(`${API_URL}/docs/correspondence?project_id=${projectId}`);
       if (r.success) setRows(r.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { setRows([]); setLoadFailed(true); }
     finally { setLoading(false); }
   }, [projectId]);
 
@@ -331,30 +331,28 @@ export function CorrespondenceTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ corr_type: 'letter', subject: '', body: '', response_due: '' });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (row, status) => {
     try {
       await fetchApi(`${API_URL}/docs/correspondence/${row.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const amend = (row) => setAmendTarget(row);
 
   const submitAmendment = async (body) => {
-    try {
-      await fetchApi(`${API_URL}/docs/correspondence/${amendTarget.id}/amend`, { method: 'POST', body: JSON.stringify({ body, note: 'Amended' }) });
-      setAmendTarget(null);
-      await load();
-    } catch (err) { throw err; }
+    await fetchApi(`${API_URL}/docs/correspondence/${amendTarget.id}/amend`, { method: 'POST', body: JSON.stringify({ body, note: 'Amended' }) });
+    setAmendTarget(null);
+    await load();
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('documentControl.system.newCorrespondence')}</button>
+        {can('POST /docs/correspondence') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('documentControl.system.newCorrespondence')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px', maxWidth: 560 }}>
@@ -372,9 +370,10 @@ export function CorrespondenceTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <FileText size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('documentControl.system.noCorrespondence')}</p>
@@ -396,11 +395,11 @@ export function CorrespondenceTab({ projectId, locale, t }) {
                   <td>{fmtDate(c.response_due)}</td>
                   <td><span className={`badge ${CORR_STATUS_BADGE[c.status]}`}>{translateEnum(t, 'status', c.status)}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {c.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(c, 'sent')}><Send size={12} /> {t('documentControl.system.send')}</button>}
-                    {c.status === 'sent' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(c, 'responded')}>{t('documentControl.system.responded')}</button>}
-                    {(c.status === 'sent' || c.status === 'responded') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(c, 'closed')}>{t('documentControl.system.close')}</button>}
-                    {c.status !== 'closed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => amend(c)}>{t('documentControl.system.amend')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/docs/correspondence/${c.id}/pdf`, `${c.corr_number}.pdf`)}><Download size={14} /></button>
+                    {can('POST /docs/correspondence/:id/status') && c.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(c, 'sent')}><Send size={12} /> {t('documentControl.system.send')}</button>}
+                    {can('POST /docs/correspondence/:id/status') && c.status === 'sent' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(c, 'responded')}>{t('documentControl.system.responded')}</button>}
+                    {can('POST /docs/correspondence/:id/status') && (c.status === 'sent' || c.status === 'responded') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(c, 'closed')}>{t('documentControl.system.close')}</button>}
+                    {can('POST /docs/correspondence/:id/amend') && c.status !== 'closed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => amend(c)}>{t('documentControl.system.amend')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/docs/correspondence/${c.id}/pdf`, `${c.corr_number}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -419,17 +418,18 @@ export function DocSearchTab({ projectId, locale, t }) {
   const [term, setTerm] = useState('');
   const [results, setResults] = useState([]);
   const [searched, setSearched] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const run = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     if (!term.trim()) return;
-    setLoading(true);
+    setLoading(true); setSearchFailed(false);
     try {
       const r = await fetchApi(`${API_URL}/docs/search?project_id=${projectId}&q=${encodeURIComponent(term)}`);
       setResults(r.data || []);
       setSearched(true);
-    } catch (err) { alert(err.message); }
+    } catch (err) { setSearchFailed(true); }
     finally { setLoading(false); }
   };
 
@@ -441,7 +441,7 @@ export function DocSearchTab({ projectId, locale, t }) {
       </form>
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : !searched ? (
+      ) : searchFailed ? <ErrorState onRetry={() => run()} /> : !searched ? (
         <p style={{ color: 'var(--color-text-secondary)', textAlign: 'center', padding: 40 }}>
           {t('documentControl.system.typeATermToSearchAcrossCurrentAndHistoricalRecords')}
         </p>

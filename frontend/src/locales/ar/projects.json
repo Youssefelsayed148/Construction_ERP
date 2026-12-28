@@ -169,7 +169,7 @@
     "projectType": "نوع المشروع",
     "selectClient": "اختر العميل",
     "selectPm": "اختر مدير المشروع",
-    "noDepartment": "بدون قسم",
+    "clientFixed": "دورك لا يتيح فتح قائمة العملاء، لذلك يبقى العميل كما هو.",
     "egp": "(ج.م.)",
     "expectedCompletion": "تاريخ الانتهاء المتوقع",
     "editPhase": "تعديل المرحلة",

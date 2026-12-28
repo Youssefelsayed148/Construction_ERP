@@ -1,6 +1,9 @@
 import { formatDate as sharedDate } from '../utils/formatters';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
 import { translateEnum } from '../i18n/enums';
-import { ApiError, apiFetch, apiResponseJson } from '../services/apiClient';
+import { ApiError, apiFetch } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 import { errorMessage } from '../utils/errorMessage';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 // Phase 20 — HSE workspace: dashboard, permits, incidents, near misses,
@@ -16,24 +19,11 @@ import LoadMore from '../components/common/LoadMore';
 import useProjectSection from '../components/project/useProjectSection';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => {
-    // A typed server error keeps its code, so the caller can localize it or react to it.
-    if (e.error_code) throw new ApiError({ status: r.status, code: e.error_code, message: e.error, params: e.error_params });
-    throw new Error(e.error || 'Request failed');
-  });
-  return apiResponseJson(r);
-});
+const showError = (error, t) => alert(errorMessage(error, t));
 
 const downloadPdf = async (url, filename) => {
-  const res = await apiFetch(url, { headers: headers() });
-  if (!res.ok) throw new Error('PDF failed');
+  const res = await apiFetch(url);
+  if (!res.ok) throw new ApiError({ status: res.status });
   const blob = await res.blob();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -63,9 +53,11 @@ function useProjectData(url) {
   rowsLength.current = rows.length;
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const [path, query = ''] = url.split('?');
       const params = new URLSearchParams(query);
@@ -76,11 +68,11 @@ function useProjectData(url) {
         setRows(current => append ? [...current, ...(r.data || [])] : (r.data || []));
         setTotalCount(r.totalCount ?? null);
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setRows([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [url]);
   useEffect(() => { load(); }, [load]);
-  return { rows, loading, loadingMore, totalCount, reload: load, loadMore: () => load({ append: true }) };
+  return { rows, loading, loadFailed, loadingMore, totalCount, reload: load, loadMore: () => load({ append: true }) };
 }
 
 function EmptyState({ icon: Icon, text }) {
@@ -96,11 +88,14 @@ function EmptyState({ icon: Icon, text }) {
 
 function HseDashboardTab({ projectId, locale, t }) {
   const [dash, setDash] = useState(null);
-  useEffect(() => {
-    const url = projectId ? `${API_URL}/hse/dashboard?project_id=${projectId}` : `${API_URL}/hse/dashboard`;
-    fetchApi(url).then(r => r.success && setDash(r.data)).catch(e => console.error(e));
+  const [loadFailed, setLoadFailed] = useState(false);
+  const load = useCallback(() => {
+    setLoadFailed(false);
+    fetchApi(`${API_URL}/hse/dashboard?project_id=${projectId}`).then(r => setDash(r.data)).catch(() => setLoadFailed(true));
   }, [projectId]);
+  useEffect(() => { load(); }, [load]);
 
+  if (loadFailed) return <ErrorState onRetry={load} />;
   if (!dash) return <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>;
   const cards = [
     { label: t('hse.system.daysWithoutLti'), value: dash.days_without_lti ?? '—', color: 'var(--color-success)' },
@@ -133,7 +128,8 @@ function HseDashboardTab({ projectId, locale, t }) {
 // ============ PERMITS ============
 
 function PermitsTab({ projectId, locale, t }) {
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/permits?project_id=${projectId}`);
+  const can = projectCan(projectId);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/permits?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ permit_type: 'work', title: '', description: '', valid_from: '', valid_to: '', conditions: '' });
   const [overrideTarget, setOverrideTarget] = useState(null);
@@ -150,7 +146,7 @@ function PermitsTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ permit_type: 'work', title: '', description: '', valid_from: '', valid_to: '', conditions: '' });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (permit, path, body = {}) => {
@@ -160,7 +156,7 @@ function PermitsTab({ projectId, locale, t }) {
     } catch (err) {
       // Own request, or both stages by one person: top management may continue with a written reason.
       if (err.code === 'override_reason_required') { setOverrideTarget({ permit, path, body }); return; }
-      alert(errorMessage(err, t));
+      showError(err, t);
     }
   };
 
@@ -176,7 +172,7 @@ function PermitsTab({ projectId, locale, t }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.newPermit')}</button>
+        {can('POST /hse/permits') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.newPermit')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -198,9 +194,10 @@ function PermitsTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={Flame} text={t('hse.system.noPermitsToWorkIssued')} />
       ) : (
         <div className="table-container">
@@ -218,27 +215,27 @@ function PermitsTab({ projectId, locale, t }) {
                   <td>{fmtDate(p.valid_to)}</td>
                   <td><span className={`badge ${PERMIT_STATUS_BADGE[p.status]}`}>{PERMIT_STATUS_LABELS[locale]?.[p.status] || p.status}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {p.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'submit')}>{t('hse.system.submit')}</button>}
-                    {(p.status === 'pending_approval' || p.status === 'approved') && (
+                    {can('POST /hse/permits/:id/submit') && p.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'submit')}>{t('hse.system.submit')}</button>}
+                    {can('POST /hse/permits/:id/decision') && (p.status === 'pending_approval' || p.status === 'approved') && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'decision', { decision: 'approve' })}>{t('hse.system.approve')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'decision', { decision: 'reject' })}>{t('hse.system.reject')}</button>{' '}
                       </>
                     )}
-                    {p.status === 'active' && (
+                    {can('POST /hse/permits/:id/status') && p.status === 'active' && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'suspended' })}>{t('hse.system.suspend')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'closed' })}>{t('hse.system.close')}</button>{' '}
                       </>
                     )}
-                    {p.status === 'suspended' && (
+                    {can('POST /hse/permits/:id/status') && p.status === 'suspended' && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'active' })}>{t('hse.system.resume')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'closed' })}>{t('hse.system.close')}</button>{' '}
                       </>
                     )}
-                    {p.status === 'rejected' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'pending_approval' })}>{t('hse.system.reopen')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/permits/${p.id}/pdf`, `${p.permit_number}.pdf`)}><Download size={14} /></button>
+                    {can('POST /hse/permits/:id/status') && p.status === 'rejected' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'pending_approval' })}>{t('hse.system.reopen')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/permits/${p.id}/pdf`, `${p.permit_number}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -257,7 +254,8 @@ function PermitsTab({ projectId, locale, t }) {
 const EMPTY_INCIDENT = { incident_date: '', incident_type: '', description: '', incident_category: 'injury', severity: 'minor', is_lti: false, lost_days: 0, injured_party: '', corrective_action: '' };
 
 function IncidentsTab({ projectId, locale, t }) {
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/incidents?project_id=${projectId}`);
+  const can = projectCan(projectId);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/incidents?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(EMPTY_INCIDENT);
 
@@ -271,20 +269,20 @@ function IncidentsTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm(EMPTY_INCIDENT);
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (row, status) => {
     try {
       await fetchApi(`${API_URL}/hse/incidents/${row.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportIncident')}</button>
+        {can('POST /hse/incidents') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportIncident')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -317,9 +315,10 @@ function IncidentsTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={ShieldAlert} text={t('hse.system.noIncidentsReported')} />
       ) : (
         <div className="table-container">
@@ -343,9 +342,9 @@ function IncidentsTab({ projectId, locale, t }) {
                   <td>{i.is_lti ? <span className="badge badge-danger">{t('hse.system.lti')}</span> : '-'}</td>
                   <td><span className="badge badge-info">{translateEnum(t, 'status', i.status)}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {i.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(i, 'investigating')}>{t('hse.system.investigate')}</button>}
-                    {(i.status === 'open' || i.status === 'investigating') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(i, 'closed')}>{t('hse.system.close')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/incidents/${i.id}/pdf`, `incident-${i.id}.pdf`)}><Download size={14} /></button>
+                    {can('POST /hse/incidents/:id/status') && i.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(i, 'investigating')}>{t('hse.system.investigate')}</button>}
+                    {can('POST /hse/incidents/:id/status') && (i.status === 'open' || i.status === 'investigating') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(i, 'closed')}>{t('hse.system.close')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/incidents/${i.id}/pdf`, `incident-${i.id}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -361,7 +360,8 @@ function IncidentsTab({ projectId, locale, t }) {
 // ============ NEAR MISSES ============
 
 function NearMissesTab({ projectId, locale, t }) {
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/near-misses?project_id=${projectId}`);
+  const can = projectCan(projectId);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/near-misses?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ description: '', category: '', severity: 'minor', immediate_action: '' });
 
@@ -374,13 +374,13 @@ function NearMissesTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ description: '', category: '', severity: 'minor', immediate_action: '' });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportNearMiss')}</button>
+        {can('POST /hse/near-misses') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportNearMiss')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -398,9 +398,10 @@ function NearMissesTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={AlertTriangle} text={t('hse.system.noNearMissesReported')} />
       ) : (
         <div className="table-container">
@@ -418,8 +419,8 @@ function NearMissesTab({ projectId, locale, t }) {
                   <td><span className={`badge ${SEVERITY_BADGE[n.severity]}`}>{translateEnum(t, 'severity', n.severity)}</span></td>
                   <td><span className="badge badge-info">{translateEnum(t, 'status', n.status)}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {n.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={async () => { try { await fetchApi(`${API_URL}/hse/near-misses/${n.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'closed' }) }); reload(); } catch (e) { alert(e.message); } }}>{t('hse.system.close')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/near-misses/${n.id}/pdf`, `${n.near_miss_number}.pdf`)}><Download size={14} /></button>
+                    {can('POST /hse/near-misses/:id/status') && n.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={async () => { try { await fetchApi(`${API_URL}/hse/near-misses/${n.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'closed' }) }); reload(); } catch (e) { showError(e, t); } }}>{t('hse.system.close')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/near-misses/${n.id}/pdf`, `${n.near_miss_number}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -435,8 +436,9 @@ function NearMissesTab({ projectId, locale, t }) {
 // ============ JSA / RISK ASSESSMENTS ============
 
 function JsaTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [kind, setKind] = useState('jsas');
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/${kind}?project_id=${projectId}`);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/${kind}?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ title: '', activity: '', likelihood: 'medium', severity: 'medium', controls: '' });
 
@@ -450,14 +452,14 @@ function JsaTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ title: '', activity: '', likelihood: 'medium', severity: 'medium', controls: '' });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (row, status) => {
     try {
-      await fetchApi(`${API_URL}/hse/${kind === 'jsas' ? `jsas/${row.id}/status` : `risk-assessments/${row.id}/status`}`, { method: 'POST', body: JSON.stringify({ status }) });
+      await fetchApi(`${API_URL}/hse/jsas/${row.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
@@ -467,7 +469,7 @@ function JsaTab({ projectId, locale, t }) {
           <button className={`btn ${kind === 'jsas' ? 'btn-primary' : ''}`} onClick={() => setKind('jsas')} style={{ padding: '6px 16px', fontSize: '13px' }}>{t('hse.system.jsa')}</button>
           <button className={`btn ${kind === 'risk-assessments' ? 'btn-primary' : ''}`} onClick={() => setKind('risk-assessments')} style={{ padding: '6px 16px', fontSize: '13px' }}>{t('hse.system.riskAssessments')}</button>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.new')}</button>
+        {can(kind === 'jsas' ? 'POST /hse/jsas' : 'POST /hse/risk-assessments') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.new')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -490,9 +492,10 @@ function JsaTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={Activity} text={t('hse.system.noRecordsYet')} />
       ) : kind === 'jsas' ? (
         <div className="table-container">
@@ -506,9 +509,9 @@ function JsaTab({ projectId, locale, t }) {
                   <td>{(j.hazards || []).length}</td>
                   <td><span className="badge badge-info">{translateEnum(t, 'status', j.status)}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {j.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(j, 'reviewed')}>{t('hse.system.review')}</button>}
-                    {j.status === 'reviewed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(j, 'approved')}>{t('hse.system.approve2')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/jsas/${j.id}/pdf`, `jsa-${j.id}.pdf`)}><Download size={14} /></button>
+                    {can('POST /hse/jsas/:id/status') && j.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(j, 'reviewed')}>{t('hse.system.review')}</button>}
+                    {can('POST /hse/jsas/:id/status') && j.status === 'reviewed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(j, 'approved')}>{t('hse.system.approve2')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/jsas/${j.id}/pdf`, `jsa-${j.id}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -541,18 +544,19 @@ function JsaTab({ projectId, locale, t }) {
 // ============ REGISTERS (inductions / toolbox / PPE / equipment / drills / inspections) ============
 
 function RegistersTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [kind, setKind] = useState('inspections');
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/${kind}?project_id=${projectId}`);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/${kind}?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ title: '', person_name: '', item: '', equipment_name: '', drill_type: 'fire', value: '' });
 
   const KINDS = [
-    { key: 'inspections', label: t('hse.system.inspections') },
-    { key: 'inductions', label: t('hse.system.inductions') },
-    { key: 'toolbox-talks', label: t('hse.system.toolboxTalks') },
-    { key: 'ppe-records', label: t('hse.system.personalProtectiveEquipment') },
-    { key: 'equipment-inspections', label: t('hse.system.equipment') },
-    { key: 'emergency-drills', label: t('hse.system.drills') },
+    { key: 'inspections', create: 'POST /hse/inspections', label: t('hse.system.inspections') },
+    { key: 'inductions', create: 'POST /hse/inductions', label: t('hse.system.inductions') },
+    { key: 'toolbox-talks', create: 'POST /hse/toolbox-talks', label: t('hse.system.toolboxTalks') },
+    { key: 'ppe-records', create: 'POST /hse/ppe-records', label: t('hse.system.personalProtectiveEquipment') },
+    { key: 'equipment-inspections', create: 'POST /hse/equipment-inspections', label: t('hse.system.equipment') },
+    { key: 'emergency-drills', create: 'POST /hse/emergency-drills', label: t('hse.system.drills') },
   ];
 
   const submit = async (e) => {
@@ -568,7 +572,7 @@ function RegistersTab({ projectId, locale, t }) {
       await fetchApi(`${API_URL}/hse/${kind}`, { method: 'POST', body: JSON.stringify(body) });
       setShowModal(false);
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
@@ -579,7 +583,7 @@ function RegistersTab({ projectId, locale, t }) {
             <button key={k.key} className={`btn ${kind === k.key ? 'btn-primary' : ''}`} onClick={() => setKind(k.key)} style={{ padding: '6px 14px', fontSize: '13px' }}>{k.label}</button>
           ))}
         </div>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.add')}</button>
+        {can(KINDS.find(k => k.key === kind).create) && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.add')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px', maxWidth: 480 }}>
@@ -610,9 +614,10 @@ function RegistersTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={Users} text={t('hse.system.noRecordsInThisRegister')} />
       ) : (
         <div className="table-container">

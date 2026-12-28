@@ -8,6 +8,7 @@ import ProcurementWorkspace from '../components/project/ProcurementWorkspace';
 import ProjectFinanceWorkbench from '../components/project/ProjectFinanceWorkbench';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
+import { ErrorState } from '../components/common/States';
 import { pageSections } from '../utils/projectNav';
 import useProjectSection from '../components/project/useProjectSection';
 import { authService } from '../services/api';
@@ -103,8 +104,8 @@ function ProjectOperations() {
         <button className="btn" onClick={load} disabled={loading}><RefreshCw size={16} /> {t('projects.operations.refresh')}</button>
       </div>}
 
-      {errors[active] && <div className="alert alert-danger" role="alert">{t('projects.operations.loadError')}</div>}
-      {loading ? <div className="card" style={{ padding: 40, textAlign: 'center' }}><span className="spinner" /><span className="sr-only">{t('common.loading')}</span></div> : (
+      {errors[active] && !loading && <ErrorState message={t('projects.operations.loadError')} onRetry={load} />}
+      {loading ? <div className="card" style={{ padding: 40, textAlign: 'center' }}><span className="spinner" /><span className="sr-only">{t('common.loading')}</span></div> : (!errors[active] || data[active]?.length > 0) && (
         <>
           {active === 'materials' && <Materials rows={data.materials || []} />}
           {active === 'inventory' && <Inventory rows={data.inventory || []} navigate={navigate} />}
@@ -124,7 +125,7 @@ function Materials({ rows }) {
   const { t } = useLocale();
   if (!rows.length) return <Empty />;
   return <div className="table-container"><table className="table"><thead><tr>{['material', 'location', 'boqItem', 'required', 'issued', 'remaining', 'needDate'].map((key) => <th key={key}>{t(`projects.operations.fields.${key}`)}</th>)}</tr></thead><tbody>
-    {rows.map((row) => <tr key={row.id} data-item-id={row.id}><td>{row.material_code} — {localizedName(row, undefined, 'material_name')}</td><td>{row.location_name || '\u2014'}</td><td>{row.boq_item_code || row.boq_item_description || '\u2014'}</td><td>{formatNumber(row.required_quantity ?? row.planned_quantity ?? 0)}</td><td>{formatNumber(row.issued_quantity ?? 0)}</td><td>{formatNumber(row.remaining_quantity ?? row.net_requirement ?? 0)}</td><td>{formatDate(row.required_date ?? row.source_activity_date)}</td></tr>)}
+    {rows.map((row) => <tr key={row.id} data-item-id={row.id}><td>{row.material_code} — {localizedName(row, undefined, 'material_name')}</td><td>{row.location_name || '\u2014'}</td><td>{row.boq_item_code || row.boq_item_description || '\u2014'}</td><td>{formatNumber(row.gross_requirement ?? 0)}</td><td>{formatNumber(row.already_consumed ?? 0)}</td><td>{formatNumber(row.net_requirement ?? 0)}</td><td>{formatDate(row.required_date ?? row.source_activity_date)}</td></tr>)}
   </tbody></table></div>;
 }
 

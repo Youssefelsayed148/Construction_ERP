@@ -1,25 +1,17 @@
 import { formatNumber, localizedName } from '../utils/formatters';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
 import { Plus, Edit, Trash2, ChevronDown, ChevronRight, FileText } from 'lucide-react';
 import { formatCurrency, formatPercent } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { const err = new Error(e.error || 'Request failed'); err.code = e.code; throw err; });
-  return apiResponseJson(r);
-});
 
 const TYPE_LABELS = {
   en: { material: 'Material', labor: 'Labor', equipment: 'Equipment', subcontract: 'Subcontract' },
@@ -48,6 +40,7 @@ function itemCompletion(i) {
 function BOQ() {
   const { id: projectId } = useParams();
   const { t, locale } = useLocale();
+  const can = projectCan(projectId);
   const [sections, setSections] = useState([]);
   const sectionsLength = useRef(0); sectionsLength.current = sections.length;
   const [items, setItems] = useState([]);
@@ -91,15 +84,16 @@ function BOQ() {
 
   const loadMasterItems = useCallback(async () => {
     setMasterItemsError(null);
+    if (!projectCan(projectId)('GET /items')) return;
     try {
       const res = await fetchApi(`${API_URL}/items?limit=500`);
       if (res.success) setMasterItems(res.data || []);
     } catch (e) {
       // The add/edit item dialog is already open (or about to open) by the time this
       // runs; leave it open on failure so the user can retry instead of losing the form.
-      setMasterItemsError(e);
+      if (e.status !== 403) setMasterItemsError(e);
     }
-  }, []);
+  }, [projectId]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -124,7 +118,7 @@ function BOQ() {
     try {
       await fetchApi(`${API_URL}/boq/${kind === 'item' ? 'items' : 'sections'}/${id}`, { method: 'DELETE' });
       loadData();
-    } catch (e) { setDeleteError(e.code === 'record_in_use' ? t('errors.recordInUse') : e.message); }
+    } catch (e) { setDeleteError(e.code === 'record_in_use' ? t('errors.recordInUse') : errorMessage(e, t)); }
   };
   const handleDeleteItem = (itemId) => setDeleteTarget({ kind: 'item', id: itemId });
   const handleDeleteSection = (sectionId) => setDeleteTarget({ kind: 'section', id: sectionId });
@@ -152,14 +146,14 @@ function BOQ() {
   return (
     <div className="page-container">
       <div className="project-page-actions">
-        <button className="btn btn-outline" onClick={() => { setEditingSection(null); setShowSectionModal(true); }}>
+        {can('POST /boq/sections') && <button className="btn btn-outline" onClick={() => { setEditingSection(null); setShowSectionModal(true); }}>
           <Plus size={16} />
           {t('boq.system.addSection')}
-        </button>
-        <button className="btn btn-primary" onClick={() => { setEditingItem(null); setShowItemModal(true); loadMasterItems(); }}>
+        </button>}
+        {can('POST /boq/items') && <button className="btn btn-primary" onClick={() => { setEditingItem(null); setShowItemModal(true); loadMasterItems(); }}>
           <Plus size={16} />
           {t('boq.system.addItem')}
-        </button>
+        </button>}
       </div>
 
       <div className="stats-grid">
@@ -182,7 +176,7 @@ function BOQ() {
       </div>
 
       {deleteError && <div className="alert alert-danger" role="alert">{deleteError}</div>}
-      {loadError && <div className="alert alert-danger" role="alert">{errorMessage(loadError, t)}</div>}
+      {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadData()} />}
 
       <div className="card" style={{ marginBottom: '20px' }}>
         <div className="card-header">
@@ -198,7 +192,7 @@ function BOQ() {
         </div>
       </div>
 
-      {sections.length === 0 ? (
+      {sections.length === 0 ? !loadError && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <FileText size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
@@ -210,6 +204,7 @@ function BOQ() {
           {getRootSections().map(section => (
             <BOQSectionTree
               key={section.id}
+              can={can}
               section={section}
               depth={0}
               items={items}
@@ -266,6 +261,8 @@ function BOQ() {
           projectId={projectId}
           masterItems={masterItems}
           masterItemsError={masterItemsError}
+          pickMaster={can('GET /items')}
+          onRetryMasterItems={loadMasterItems}
           itemSearch={itemSearch}
           setItemSearch={setItemSearch}
           locale={locale}
@@ -279,7 +276,7 @@ function BOQ() {
 }
 
 function BOQSectionTree({
-  section, depth, items, sections, expandedSections, onToggle, onEditSection, onDeleteSection,
+  can, section, depth, items, sections, expandedSections, onToggle, onEditSection, onDeleteSection,
   onEditItem, onDeleteItem, onAddItem, locale, t, getSectionItems, getChildSections,
   sectionName, itemDesc, typeLabel, unitLabel
 }) {
@@ -318,16 +315,16 @@ function BOQSectionTree({
           <span style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>
             {sectionItems.length} {t('boq.system.items2')}
           </span>
-          <button className="btn btn-primary" style={{ padding: '4px 12px', fontSize: '12px' }} onClick={() => onAddItem(section.id)}>
+          {can('POST /boq/items') && <button className="btn btn-primary" style={{ padding: '4px 12px', fontSize: '12px' }} onClick={() => onAddItem(section.id)}>
             <Plus size={12} />
             {t('boq.system.item')}
-          </button>
-          <button className="btn" style={{ padding: '4px 8px' }} onClick={() => onEditSection(section)}>
+          </button>}
+          {can('PUT /boq/sections/:id') && <button className="btn" style={{ padding: '4px 8px' }} onClick={() => onEditSection(section)}>
             <Edit size={12} />
-          </button>
-          <button className="btn btn-danger" style={{ padding: '4px 8px' }} onClick={() => onDeleteSection(section.id)}>
+          </button>}
+          {can('DELETE /boq/sections/:id') && <button className="btn btn-danger" style={{ padding: '4px 8px' }} onClick={() => onDeleteSection(section.id)}>
             <Trash2 size={12} />
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -374,12 +371,12 @@ function BOQSectionTree({
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '4px' }}>
-                          <button className="btn" style={{ padding: '4px 8px' }} onClick={() => onEditItem(it)}>
+                          {can('PUT /boq/items/:id') && <button className="btn" style={{ padding: '4px 8px' }} onClick={() => onEditItem(it)}>
                             <Edit size={11} />
-                          </button>
-                          <button className="btn btn-danger" style={{ padding: '4px 8px' }} onClick={() => onDeleteItem(it.id)}>
+                          </button>}
+                          {can('DELETE /boq/items/:id') && <button className="btn btn-danger" style={{ padding: '4px 8px' }} onClick={() => onDeleteItem(it.id)}>
                             <Trash2 size={11} />
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -392,6 +389,7 @@ function BOQSectionTree({
           {childSections.map(child => (
             <BOQSectionTree
               key={child.id}
+              can={can}
               section={child}
               depth={depth + 1}
               items={items}
@@ -451,7 +449,7 @@ function SectionModal({ section, sections, projectId, locale, t, onClose, onSave
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -511,7 +509,7 @@ function SectionModal({ section, sections, projectId, locale, t, onClose, onSave
   );
 }
 
-function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, masterItemsError, itemSearch, setItemSearch, locale, t, onClose, onSave }) {
+function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, masterItemsError, pickMaster, onRetryMasterItems, itemSearch, setItemSearch, locale, t, onClose, onSave }) {
   const isEdit = !!item && !!item.id;
   const [form, setForm] = useState({
     section_id: item?.section_id || defaultSectionId || '',
@@ -568,7 +566,7 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, m
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -634,7 +632,7 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, m
                 </div>
               </div>
 
-              <div className="form-group" style={{ position: 'relative' }}>
+              {pickMaster && <div className="form-group" style={{ position: 'relative' }}>
                 <label className="form-label">{t('boq.system.masterItemOptional')}</label>
                 {isEdit && selectedMasterItem ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -686,9 +684,9 @@ function ItemModal({ item, sections, defaultSectionId, projectId, masterItems, m
                     )}
                   </>
                 )}
-              </div>
+              </div>}
 
-              {masterItemsError && <div className="alert alert-danger" role="alert">{errorMessage(masterItemsError, t)}</div>}
+              {masterItemsError && <ErrorState message={errorMessage(masterItemsError, t)} onRetry={onRetryMasterItems} />}
               {error && <div className="alert alert-danger">{error}</div>}
             </div>
           </form>

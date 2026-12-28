@@ -1,25 +1,18 @@
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { FORMAT_LOCALE } from '../i18n/config';
 import LoadMore from '../components/common/LoadMore';
+import { EmptyState, ErrorState } from '../components/common/States';
+import { errorMessage } from '../utils/errorMessage';
+import { projectCan } from '../utils/projectActions';
 import {
   Building2, Layers, MapPin, AlertTriangle, FileText,
   Users, Camera, Wallet, RefreshCw,
 } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
 
 const TYPE_ICONS = {
   building: Building2,
@@ -42,7 +35,7 @@ export default function LocationDashboard() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [error, setError] = useState(null);
-  const [weightPolicy, setWeightPolicy] = useState('boq_value');
+  const seesProgress = projectCan(projectId)('GET /quantities/progress/location/:locationId');
 
   const L = {
     en: {
@@ -54,9 +47,6 @@ export default function LocationDashboard() {
       documents: 'Documents', qhse: 'Quality & HSE', cost: 'Cost & Budget',
       labour: 'Labour', ncr: 'NCRs', observations: 'Observations', spent: 'Spent',
       budget: 'Budget', totalPaid: 'Paid', manDays: 'Man-days',
-      weightPolicy: 'Weight policy', projectRollup: 'Project roll-up',
-      boq_value: 'BOQ value', planned_quantity: 'Planned quantity',
-      manual: 'Manual', schedule: 'Schedule',
     },
     ar: {
       title: 'المواقع والكميات', select: 'اختر موقعاً',
@@ -67,9 +57,6 @@ export default function LocationDashboard() {
       documents: 'المستندات', qhse: 'الجودة والسلامة', cost: 'التكلفة والميزانية',
       labour: 'العمالة', ncr: 'مخالفات', observations: 'ملاحظات', spent: 'المصروف',
       budget: 'الميزانية', totalPaid: 'مدفوع', manDays: 'أيام عمل',
-      weightPolicy: 'سياسة الوزن', projectRollup: 'إجمالي المشروع',
-      boq_value: 'قيمة BOQ', planned_quantity: 'الكمية المخططة',
-      manual: 'يدوي', schedule: 'الجدول',
     },
   }[locale === 'en' ? 'en' : 'ar'];
 
@@ -84,14 +71,16 @@ export default function LocationDashboard() {
       if (r.data && r.data.length > 0 && !selected) setSelected(r.data[0]);
       setError(null);
     } catch (e) {
-      setError(e.message);
+      setError(e);
     } finally {
       setLoading(false);
       setLoadingMore(false);
     }
   }, [projectId, selected]);
 
-  const loadProgress = useCallback(async (locationId, policy) => {
+  const loadProgress = useCallback(async (locationId) => {
+    if (!seesProgress) return;
+    setProgress(null); setDashboard(null);
     try {
       const [p, d] = await Promise.all([
         fetchApi(`${API_URL}/quantities/progress/location/${locationId}`),
@@ -101,14 +90,14 @@ export default function LocationDashboard() {
       setDashboard(d.data);
       setError(null);
     } catch (e) {
-      setError(e.message);
+      if (e.status !== 403) setError(e);
     }
-  }, []);
+  }, [seesProgress]);
 
   useEffect(() => { loadLocations(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (selected) loadProgress(selected.id, weightPolicy); }, [selected, weightPolicy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (selected) loadProgress(selected.id); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reload = async () => { setLoading(true); await loadLocations(); setLoading(false); };
+  const reload = () => { loadLocations(); if (selected) loadProgress(selected.id); };
 
   const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString(FORMAT_LOCALE[locale], { maximumFractionDigits: 2 }));
   const pct = (n) => (n == null ? '—' : `${Number(n).toFixed(1)}%`);
@@ -123,22 +112,17 @@ export default function LocationDashboard() {
   return (
     <div className="page-container">
       <div className="project-page-actions">
-        <span style={{ fontSize: 13 }}>{L.weightPolicy}:</span>
-        <select className="form-select" style={{ width: 'auto' }} value={weightPolicy} onChange={e => setWeightPolicy(e.target.value)}>
-          {['boq_value', 'planned_quantity', 'manual', 'schedule'].map(p => (
-            <option key={p} value={p}>{L[p] || p}</option>
-          ))}
-        </select>
-        <button className="btn btn-outline" onClick={reload}><RefreshCw size={14} /></button>
+        <button className="btn btn-outline" onClick={reload} aria-label={t('common.buttons.refresh')} title={t('common.buttons.refresh')}><RefreshCw size={14} aria-hidden="true" /></button>
       </div>
 
-      {error && <div style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
+      {error && <ErrorState message={errorMessage(error, t)} onRetry={reload} />}
 
       <div className="responsive-grid responsive-grid--sidebar" style={{ gap: 20 }}>
         {/* Location tree */}
         <div className="card" style={{ alignSelf: 'start' }}>
           <div className="card-header"><span className="card-title">{L.select}</span></div>
           <div style={{ padding: 8 }}>
+            {!loading && !error && locations.length === 0 && <EmptyState />}
             {locations.map((loc) => {
               const depth = loc.code === 'ROOT' ? 0 : (loc.location_type_name === 'building' ? 1 : 2);
               const Icon = TYPE_ICONS[loc.location_type_code] || MapPin;
@@ -161,7 +145,7 @@ export default function LocationDashboard() {
 
         {/* Progress + dashboard sections */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {!progress && !loading && <div className="card">{L.select}</div>}
+          {seesProgress && !selected && !loading && locations.length > 0 && <div className="card">{L.select}</div>}
 
           {progress && (
             <div className="card">

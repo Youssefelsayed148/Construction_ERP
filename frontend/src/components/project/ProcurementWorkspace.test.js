@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import ProcurementWorkspace from './ProcurementWorkspace';
+import { signInAs } from '../../testUtils/session';
 
 const mockShowToast = jest.fn();
 const mockTranslate = (key) => key;
@@ -12,6 +13,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 describe('ProcurementWorkspace', () => {
   let container; let root; let previousFetch;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch;
     global.fetch = jest.fn(async (url) => {
       let data = [];
@@ -29,7 +31,7 @@ describe('ProcurementWorkspace', () => {
     });
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   });
-  afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.clearAllMocks(); });
+  afterEach(() => { window.localStorage.clear(); act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.clearAllMocks(); });
 
   test('loads stage navigation and renders procurement sections', async () => {
     await act(async () => { root.render(<MemoryRouter><ProcurementWorkspace projectId="42" /></MemoryRouter>); });
