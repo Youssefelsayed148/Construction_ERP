@@ -8,6 +8,8 @@ import ProcurementWorkspace from '../components/project/ProcurementWorkspace';
 import ProjectFinanceWorkbench from '../components/project/ProjectFinanceWorkbench';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
+import { mayLoad } from '../utils/access';
+import { authService } from '../services/api';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 const tokenHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
@@ -23,10 +25,13 @@ async function get(path) {
   return data;
 }
 
+// key, icon, and the module whose view grant opens it (the same one the API checks).
 const TABS = [
-  ['materials', Boxes], ['inventory', Boxes], ['procurement', ShoppingCart],
-  ['commercial', ClipboardList], ['valuations', ClipboardList], ['retention', Percent], ['finance', DollarSign],
+  ['materials', Boxes, 'materials'], ['inventory', Boxes, 'warehouses'], ['procurement', ShoppingCart, 'procurement'],
+  ['commercial', ClipboardList, 'commercial'], ['valuations', ClipboardList, 'invoices'],
+  ['retention', Percent, 'finance-ledger'], ['finance', DollarSign, 'finance'],
 ];
+const tabsFor = (projectId) => TABS.filter(([, , module]) => mayLoad(authService.getCurrentUser(), module, 'view', projectId));
 
 const EMPTY = { materials: [], inventory: [], procurement: {}, commercial: null, valuations: [], retention: null, finance: null };
 
@@ -43,7 +48,7 @@ function Empty() {
 function ProjectOperations() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [active, setActive] = useState('materials');
+  const [active, setActive] = useState(() => tabsFor(id)[0]?.[0] || 'materials');
   const [data, setData] = useState(EMPTY);
   const listLengths = useRef({ materials: 0, inventory: 0, valuations: 0 });
   const [totalCounts, setTotalCounts] = useState({ materials: null, inventory: null, valuations: null });
@@ -54,17 +59,17 @@ function ProjectOperations() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const requests = {
-      materials: get(`/materials/requirements?project_id=${id}&limit=200&offset=0`),
-      inventory: get(`/warehouses?project_id=${id}&limit=200&offset=0`),
-      procurement: get(`/procurement/project/${id}`),
-      commercial: get(`/commercial/project/${id}/commercial`),
-      valuations: get(`/invoices?project_id=${id}&limit=200&offset=0`),
-      retention: get(`/finance-ledger/retention?project_id=${id}`),
-      finance: get(`/finance/project/${id}`),
+    const paths = {
+      materials: `/materials/requirements?project_id=${id}&limit=200&offset=0`,
+      inventory: `/warehouses?project_id=${id}&limit=200&offset=0`,
+      procurement: `/procurement/project/${id}`,
+      commercial: `/commercial/project/${id}/commercial`,
+      valuations: `/invoices?project_id=${id}&limit=200&offset=0`,
+      retention: `/finance-ledger/retention?project_id=${id}`,
+      finance: `/finance/project/${id}`,
     };
-    const entries = await Promise.all(Object.entries(requests).map(async ([key, promise]) => {
-      try { return [key, await promise, false]; } catch { return [key, null, true]; }
+    const entries = await Promise.all(tabsFor(id).map(async ([key]) => {
+      try { return [key, await get(paths[key]), false]; } catch { return [key, null, true]; }
     }));
     const next = { ...EMPTY }; const nextErrors = {};
     const counts = { materials: null, inventory: null, valuations: null };
@@ -108,7 +113,7 @@ function ProjectOperations() {
       </div>
 
       <div className="operations-tabs" role="tablist" aria-label={t('projects.operations.modules')}>
-        {TABS.map(([key, Icon]) => (
+        {tabsFor(id).map(([key, Icon]) => (
           <button key={key} role="tab" aria-selected={active === key}
             className={`btn ${active === key ? 'btn-primary' : ''}`} onClick={() => setActive(key)}>
             <Icon size={16} /> {t(`projects.operations.tabs.${key}`)}

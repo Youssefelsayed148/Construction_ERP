@@ -246,7 +246,7 @@ async function notifyRequesterOfProgress(client, instance, step, next, actor) {
   if (instance.requester_id == null || num(instance.requester_id) === num(actor.userId)) return;
   await notificationService.notify({
     userId: instance.requester_id,
-    title: `${step.name || step.step_key} approved: ${instance.template_key === 'legacy_module_approval' ? instance.entity_type : instance.template_key} #${instance.entity_id}`,
+    title: `${step.name || step.step_key} approved: ${require('./recordLabels').recordLabel(instance)}`,
     body: `${actor.userName || 'An approver'} approved it. Next: ${next.name || next.step_key}.`,
     eventType: 'approval.step_approved',
     entityType: instance.entity_type,

@@ -21,6 +21,15 @@ describe('Invoice edit payload', () => {
   afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; window.localStorage.clear(); });
   const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
+  test('without the finance grant the totals are neither asked for nor shown as zeros', async () => {
+    window.localStorage.setItem('user', JSON.stringify({ role: 'project_manager', policy_modules: ['invoices'], policy_permissions: [{ module: 'invoices', action: 'view', project_id: null }] }));
+    await act(async () => { root.render(<Invoices />); });
+    await flush();
+    expect(container.textContent).toContain('INV-9');
+    expect(container.textContent).not.toContain('finance.system.totalCollected');
+    expect(global.fetch.mock.calls.some(([url]) => String(url).includes('/finance/summary'))).toBe(false);
+  });
+
   test('does not send project_id, which the update route refuses', async () => {
     await act(async () => { root.render(<Invoices />); });
     await flush();

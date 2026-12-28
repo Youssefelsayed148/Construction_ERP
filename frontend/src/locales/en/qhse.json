@@ -23,8 +23,8 @@
     "created": "Certificate registered.",
     "updated": "Certificate updated.",
     "error": "Could not load or save certificates.",
-    "documentLink": "Document: {{title}}",
-    "mirLink": "MIR: {{number}}",
+    "documentLink": "Document: {title}",
+    "mirLink": "MIR: {number}",
     "types": {
       "material": "Material",
       "test": "Test",

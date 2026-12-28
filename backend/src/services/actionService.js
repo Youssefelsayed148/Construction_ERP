@@ -21,7 +21,7 @@
 const { query: defaultQuery } = require('../config/database');
 const notificationService = require('./notificationService');
 const { svcError } = require('../utils/serviceErrors');
-const { roleMatches, rolesServedBy } = require('./roles');
+const { isTopRole, roleMatches, rolesServedBy } = require('./roles');
 
 const OPEN_STATUSES = ['open', 'in_progress'];
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
@@ -169,7 +169,7 @@ async function createForWorkflowStep(instance, stepInstance, templateStep, opts 
     source_type: 'workflow_step',
     source_id: instance.entity_id,
     project_id: instance.project_id,
-    title: `${stepInstance.name || stepInstance.step_key} — ${instance.template_key} #${instance.entity_id}`,
+    title: `${stepInstance.name || stepInstance.step_key} — ${require('./recordLabels').recordLabel(instance)}`,
     description: null,
     assigned_user_id: stepInstance.assigned_user_id,
     assigned_role: stepInstance.assigned_role,
@@ -393,7 +393,8 @@ async function listForUser(userId, opts = {}) {
     'SELECT upr.project_id, r.key AS role_key FROM user_project_roles upr LEFT JOIN roles r ON r.id = upr.role_id WHERE upr.user_id = $1',
     [userId]
   );
-  const userRoles = [legacyRole, ...upr.rows.map((r) => r.role_key)].filter(Boolean);
+  // The owner step belongs to every company authority ("CEO or COO"), as approvalActors decides it.
+  const userRoles = [legacyRole, ...(isTopRole(legacyRole) ? ['owner', 'owner_ceo'] : []), ...upr.rows.map((r) => r.role_key)].filter(Boolean);
 
   const mine = await client.query(
     'SELECT * FROM action_items WHERE assigned_user_id = $1 OR delegated_to_user_id = $1 OR delegated_by_user_id = $1 ORDER BY due_date ASC NULLS LAST, id DESC',

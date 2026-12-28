@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import PortalDashboard from './PortalDashboard';
 
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({
-  t: (key, options) => Object.entries(options || {}).reduce((result, [name, value]) => result.replaceAll(`{{${name}}}`, value), key),
+  t: (key, options) => Object.entries(options || {}).reduce((result, [name, value]) => result.replaceAll(`{${name}}`, value), key),
   locale: 'en',
 }) }));
 jest.mock('../components/DocumentUpload', () => function MockDocumentUpload({ label, onUploaded }) {
@@ -61,7 +61,8 @@ describe('consultant portal observation form', () => {
     expect(container.textContent).not.toContain('2026-10-20');
     expect(container.textContent).toContain('ج.م.');
     expect(container.textContent).toContain('portals.dashboard.notes.noClientAccount');
-    expect(container.textContent).toContain('portals.dashboard.setup.assignClient');
+    expect(container.textContent.match(/portals\.dashboard\.setup\.assignClient/g)).toHaveLength(1);
+    expect(container.textContent.match(/portals\.dashboard\.notes\.noClientAccount/g)).toHaveLength(1);
     expect(container.textContent).not.toContain('Latest Drawings');
     expect(container.textContent).not.toContain('Pending Approval');
     expect(container.textContent).not.toContain('Yes');

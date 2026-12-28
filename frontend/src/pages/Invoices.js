@@ -6,6 +6,8 @@ import ReasonDialog from '../components/common/ReasonDialog';
 import LoadMore from '../components/common/LoadMore';
 import { Search, Plus, Edit, Trash2, FileText, Receipt, Eye, X, CreditCard } from 'lucide-react';
 import { formatCurrency, formatDate, localizedName } from '../utils/formatters';
+import { mayLoad } from '../utils/access';
+import { authService } from '../services/api';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -71,6 +73,7 @@ function Invoices() {
   }, []);
 
   const loadSummary = useCallback(async () => {
+    if (!mayLoad(authService.getCurrentUser(), 'finance')) return;
     try {
       const res = await fetchApi(`${API_URL}/finance/summary`);
       if (res.success) setSummary(res.data || {});
@@ -138,7 +141,8 @@ function Invoices() {
 
       <div className="level-line" />
 
-      <div className="stats-grid">
+      {/* Not loaded, or not allowed: no cards rather than zeros. */}
+      {summary && <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-value" style={{ color: 'var(--color-success)' }}>
             {formatCurrency(totalCollected)}
@@ -157,7 +161,7 @@ function Invoices() {
           </div>
           <div className="stat-label">{t('finance.system.overdueCount')}</div>
         </div>
-      </div>
+      </div>}
 
       <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
         <button

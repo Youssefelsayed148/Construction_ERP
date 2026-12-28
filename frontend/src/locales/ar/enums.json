@@ -177,7 +177,17 @@
     "permit": "تصريح",
     "asset": "أصل",
     "boqChange": "تغيير جدول الكميات",
-    "workflowStep": "خطوة سير العمل"
+    "workflowStep": "خطوة سير العمل",
+    "payroll": "مسير رواتب",
+    "expenses": "مصروف",
+    "supplierInvoice": "فاتورة مورد",
+    "rfqAwardRecommendation": "ترسية مورد",
+    "wir": "طلب فحص أعمال",
+    "mir": "طلب فحص مواد",
+    "punchItem": "بند ملاحظات تسليم",
+    "handoverProcess": "تسليم",
+    "warrantyClaim": "مطالبة ضمان",
+    "invoices": "فاتورة"
   },
   "workflowAction": {
     "submit": "إرسال",

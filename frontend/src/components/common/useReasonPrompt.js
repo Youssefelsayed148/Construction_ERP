@@ -26,8 +26,7 @@ export default function useReasonPrompt() {
   }, []);
 
   const withReason = useCallback(async (decide) => {
-    let extra = {};
-    for (;;) {
+    const attempt = async (extra) => {
       try { return await decide(extra); }
       catch (error) {
         const code = error.code || error.message;
@@ -35,9 +34,10 @@ export default function useReasonPrompt() {
         if (!fields || fields.some((field) => extra[field])) throw error;
         const reason = await new Promise((resolve) => { answer.current = resolve; setAsking(code); });
         if (!reason) throw error;
-        extra = { ...extra, ...Object.fromEntries(fields.map((field) => [field, reason])) };
+        return attempt({ ...extra, ...Object.fromEntries(fields.map((field) => [field, reason])) });
       }
-    }
+    };
+    return attempt({});
   }, []);
 
   const reasonDialog = (

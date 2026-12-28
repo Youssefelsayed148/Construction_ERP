@@ -177,7 +177,17 @@
     "permit": "Permit",
     "asset": "Asset",
     "boqChange": "BOQ change",
-    "workflowStep": "Workflow step"
+    "workflowStep": "Workflow step",
+    "payroll": "Payroll",
+    "expenses": "Expense",
+    "supplierInvoice": "Supplier invoice",
+    "rfqAwardRecommendation": "Supplier award",
+    "wir": "Work inspection",
+    "mir": "Material inspection",
+    "punchItem": "Punch item",
+    "handoverProcess": "Handover",
+    "warrantyClaim": "Warranty claim",
+    "invoices": "Invoice"
   },
   "workflowAction": {
     "submit": "Submit",

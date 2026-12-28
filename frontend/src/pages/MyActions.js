@@ -67,7 +67,7 @@ function MyActionsContent() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [bucket, setBucket] = useState('overdue');
+  const [chosenBucket, setBucket] = useState(null);
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [notifications, setNotifications] = useState([]);
   const notificationsLength = useRef(0); notificationsLength.current = notifications.length;
@@ -143,6 +143,9 @@ function MyActionsContent() {
   };
 
   const buckets = data?.buckets || {};
+  // Until a tab is chosen, open the first one that has work in it, so a waiting approval is never behind an empty tab.
+  const bucket = chosenBucket || ['overdue', 'due_today', 'due_soon', 'awaiting_me'].find((key) => buckets[key]?.length) || 'overdue';
+  const titleOf = (item) => (locale !== 'en' && item.entity_type ? `${translateEnum(t, 'entityType', item.entity_type)} #${item.source_id}` : item.title);
   const items = (buckets[bucket] || []).filter(
     (i) => priorityFilter === 'all' || i.priority === priorityFilter
   );
@@ -206,9 +209,9 @@ function MyActionsContent() {
               {items.map((item) => (
                 <tr key={item.id} style={{ borderTop: '1px solid var(--color-border, #e5e7eb)' }}>
                   <td style={{ padding: 12 }}>
-                    <div style={{ fontWeight: 600 }}>{item.title}</div>
+                    <div style={{ fontWeight: 600 }}>{titleOf(item)}</div>
                     <div style={{ fontSize: 12, opacity: 0.7, marginTop: 4 }}>
-                      {L.source}: {translateEnum(t, 'entityType', item.source_type)}
+                      {L.source}: {translateEnum(t, 'entityType', item.entity_type || item.source_type)}
                       {item.source_id != null ? ` #${item.source_id}` : ''}
                       {' · '}{L.status}: {translateEnum(t, 'status', item.status)}
                       {item.delegated_to_user_id != null && Number(item.delegated_to_user_id) !== Number(item.assigned_user_id) ? ` · ${L.delegated_to} #${item.delegated_to_user_id}` : ''}
@@ -246,7 +249,7 @@ function MyActionsContent() {
         </div>
       )}
 
-      <ReasonDialog open={Boolean(rejecting)} title={t('actions.myActions.reject')} message={rejecting?.title} confirmLabel={t('actions.myActions.reject')}
+      <ReasonDialog open={Boolean(rejecting)} title={t('actions.myActions.reject')} message={rejecting && titleOf(rejecting)} confirmLabel={t('actions.myActions.reject')}
         reasonRequired busy={deciding} onCancel={() => setRejecting(null)} onConfirm={(reason) => decide(rejecting, 'reject', reason)} />
       {reasonDialog}
 

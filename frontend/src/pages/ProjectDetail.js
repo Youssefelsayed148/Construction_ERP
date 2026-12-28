@@ -8,7 +8,7 @@ import { ArrowLeft, Edit, Plus, Users, Calendar, Flag, MapPin, X, Briefcase, Tre
 import { formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
 import { authService } from '../services/api';
 import { hasProjectPermission } from '../utils/projectNav';
-import { canSeeProjectMoney } from '../utils/access';
+import { canSeeProjectMoney, mayLoad } from '../utils/access';
 import ProjectCalendars from '../components/project/ProjectCalendars';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -138,6 +138,7 @@ function ProjectDetail() {
   useEffect(() => { loadProject(); }, [loadProject]);
   useEffect(() => {
     const loadFinance = async () => {
+      if (!mayLoad(authService.getCurrentUser(), 'finance', 'view', id)) return;
       try {
         const res = await fetchApi(`${API_URL}/finance/project/${id}`);
         if (res.success) setFinance(res.data);

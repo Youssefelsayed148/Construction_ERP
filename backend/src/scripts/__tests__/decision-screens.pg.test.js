@@ -28,7 +28,7 @@ describePg('decisions from the screens (real PostgreSQL, real app)', () => {
     const { app } = require('../../../server');
     await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
     base = `http://127.0.0.1:${server.address().port}`;
-    for (const role of ['owner', 'hr_manager', 'finance_manager', 'owner_ceo', 'quantity_surveyor', 'accountant_ap', 'procurement_manager', 'procurement_officer']) await makeUser(role);
+    for (const role of ['owner', 'hr_manager', 'finance_manager', 'owner_ceo', 'coo', 'quantity_surveyor', 'accountant_ap', 'procurement_manager', 'procurement_officer']) await makeUser(role);
     project = (await one("INSERT INTO projects (code, name, name_ar, name_en, status) VALUES ($1, $1, $1, $1, 'active') RETURNING id", [tag])).id;
     await db.query("INSERT INTO employees (name, salary, status) VALUES ($1, 1000, 'active')", [tag]);
   });
@@ -49,7 +49,8 @@ describePg('decisions from the screens (real PostgreSQL, real app)', () => {
     expect(code(await call('POST', `/api/actions/${task.id}/complete`, u.finance_manager))).toEqual([409, 'action_needs_decision']);
     expect((await call('PUT', `/api${path}/approve`, u.finance_manager, {})).status).toBe(200);
     expect((await one('SELECT status FROM payroll_periods WHERE id = $1', [id])).status).toBe('draft');
-    expect(await waiting('owner_ceo', path)).toBeTruthy();
+    expect((await waiting('owner_ceo', path)).title).toMatch(/— Payroll #\d+$/);
+    expect(await waiting('coo', path)).toBeTruthy(); // the final step reads "CEO or COO"
     expect((await call('PUT', `/api${path}/approve`, u.owner_ceo, {})).status).toBe(200);
     expect((await one('SELECT status FROM payroll_periods WHERE id = $1', [id])).status).toBe('approved');
     expect(code(await call('PUT', `/api/payroll/${id}`, u.hr_manager, { status: 'paid' }))).toEqual([403, 'payroll_finance_only']);

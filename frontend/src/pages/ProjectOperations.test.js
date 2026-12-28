@@ -50,6 +50,16 @@ describe('project operations localization', () => {
     document.documentElement.lang = previousLang;
   });
 
+  test('shows and loads only the tabs the role may open', async () => {
+    window.localStorage.setItem('user', JSON.stringify({ role: 'planning_engineer', policy_modules: ['materials', 'procurement'],
+      policy_permissions: [{ module: 'materials', action: 'view', project_id: 17 }, { module: 'procurement', action: 'view', project_id: null }, { module: 'finance', action: 'view', project_id: 99 }] }));
+    try {
+      await renderPage();
+      expect([...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent.trim())).toEqual(['projects.operations.tabs.materials', 'projects.operations.tabs.procurement']);
+      expect(global.fetch.mock.calls.map(([url]) => String(url)).filter((url) => /finance|warehouses|invoices|commercial/.test(url))).toEqual([]);
+    } finally { window.localStorage.clear(); }
+  });
+
   test('shows a localized load error without exposing raw server text', async () => {
     global.fetch = jest.fn(async (url) => {
       if (String(url).includes('/materials/requirements')) throw new Error('raw database detail');

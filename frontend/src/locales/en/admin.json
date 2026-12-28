@@ -9,7 +9,7 @@
     "passwordReset": "Temporary password set. Give it to the user privately: they must choose their own at the next sign-in."
   },
   "organizations": { "title": "Organizations" },
-  "users": { "title": "Users and roles", "resetTitle": "Reset the password of {{name}}", "resetHint": "At least 12 characters. It is not shown again, and it ends every open session of this user." },
+  "users": { "title": "Users and roles", "resetTitle": "Reset the password of {name}", "resetHint": "At least 12 characters. It is not shown again, and it ends every open session of this user." },
   "delegations": { "title": "Delegations" },
   "approvalLimits": { "title": "Approval limits" },
   "inventoryDocuments": { "title": "Inventory documents", "types": "Inventory document type" },

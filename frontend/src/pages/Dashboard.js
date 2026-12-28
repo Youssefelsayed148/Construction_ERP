@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { authService, dashboardApi } from '../services/api';
 import { formatNumber, formatCurrency, formatDate, formatPercent } from '../utils/formatters';
-import { can, canSeeProjectMoney } from '../utils/access';
+import { can, canSeeProjectMoney, mayLoad } from '../utils/access';
 import { translateRole } from '../i18n/enums';
 import {
   Briefcase, Users, Package, Wrench, AlertTriangle, CalendarDays, MessageSquareWarning,
@@ -32,7 +32,7 @@ function Dashboard() {
     Promise.all([
       dashboardApi.getStats().catch(() => null),
       authGet('/dashboard/alerts'),
-      authGet('/finance/summary'),
+      mayLoad(authService.getCurrentUser(), 'finance') ? authGet('/finance/summary') : null,
       authGet('/dashboard/overview'),
       authGet('/dashboard/role'),
     ])
@@ -300,7 +300,7 @@ function Dashboard() {
             </div>
           )}
 
-          {showMoney && <div className="card">
+          {showMoney && mayLoad(user, 'finance') && <div className="card">
             <div className="card-header">
               <h3 className="card-title">
                 <DollarSign size={18} style={{ color: 'var(--color-accent)', marginRight: '8px' }} />

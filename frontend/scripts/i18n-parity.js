@@ -67,6 +67,7 @@ function check(options = {}) {
       for (const [k, v] of Object.entries(flat)) {
         if (isPluralObject(v)) { if (!('other' in v)) problems.push(`${loc}/${ns}: plural ${k} has no "other" form`); } else if (typeof v !== 'string' || v.trim() === '') problems.push(`${loc}/${ns}: ${k} is empty or not a string`);
       }
+      for (const [k, v] of Object.entries(flat)) if (/\{\{/.test(JSON.stringify(v))) problems.push(`${loc}/${ns}: ${k} uses {{name}}; placeholders are {name}, the outer braces would be shown`);
       parsed[loc] = flat;
     }
     if (!parsed.en || !parsed.ar) continue;

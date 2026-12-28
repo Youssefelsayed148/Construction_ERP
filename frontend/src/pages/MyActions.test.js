@@ -48,6 +48,13 @@ describe('MyActions screen', () => {
     expect(rows[0].textContent).toContain('High');
   });
 
+  test('opens the first tab that has work, so a waiting approval is not behind an empty one', async () => {
+    mockByEndpoint({ success: true, buckets: { overdue: [], awaiting_me: [{ id: 5, title: 'Manager Review — Payroll #1', source_type: 'workflow_step', entity_type: 'payroll', source_id: 1, priority: 'medium', status: 'open' }] } });
+    render(); await flush();
+    expect(container.querySelector('tbody').textContent).toContain('Manager Review — Payroll #1');
+    expect(container.textContent).toContain('Payroll #1');
+  });
+
   test('an empty bucket shows the empty message and an empty notification inbox', async () => {
     mockByEndpoint({ success: true, buckets: {} });
     render(); await flush();

@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { Search, Plus, Briefcase, ArrowRight, MapPin, DollarSign, Calendar, TrendingUp, TrendingDown, Receipt, X } from 'lucide-react';
 import { formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
-import { can, canSeeProjectMoney } from '../utils/access';
+import { can, canSeeProjectMoney, mayLoad } from '../utils/access';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
 
@@ -90,6 +90,7 @@ function Projects() {
       if (projects.length === 0) return;
       const data = {};
       for (const p of projects) {
+        if (!mayLoad(authService.getCurrentUser(), 'finance', 'view', p.id)) continue;
         try {
           const res = await fetchApi(`${API_URL}/finance/project/${p.id}`);
           if (res.success) data[p.id] = res.data;
