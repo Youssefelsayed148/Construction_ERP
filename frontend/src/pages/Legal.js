@@ -1,4 +1,4 @@
-import { formatDate as sharedDate } from '../utils/formatters';
+import { formatDate as sharedDate, localizedName } from '../utils/formatters';
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocale } from '../hooks/useLocale';
@@ -253,19 +253,32 @@ function LegalModal({ document, locale, t, onClose, onSave }) {
     submitted_by: document?.submitted_by || '',
     status: document?.status || 'pending',
   });
+  const [projectId, setProjectId] = useState('');
+  const [projects, setProjects] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isEdit) return;
+    fetchApi(`${API_URL}/projects?limit=200`)
+      .then(res => { if (res.success) setProjects(res.data || []); })
+      .catch((e) => setError(e.message));
+  }, [isEdit]);
 
   const handleChange = (field, value) => setForm(f => ({ ...f, [field]: value }));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!isEdit && !projectId) { setError(t('common.validation.required')); return; }
     setSaving(true);
     setError('');
     try {
+      // The API sets the status of a new document itself, and a document's project is fixed at creation.
+      const { status, ...fields } = form;
+      const body = isEdit ? form : { ...fields, project_id: Number(projectId) };
       const url = isEdit ? `${API_URL}/legal/${document.id}` : `${API_URL}/legal`;
       const method = isEdit ? 'PUT' : 'POST';
-      const res = await fetchApi(url, { method, body: JSON.stringify(form) });
+      const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
     } catch (e) { setError(e.message); }
@@ -290,6 +303,16 @@ function LegalModal({ document, locale, t, onClose, onSave }) {
                 <label className="form-label">{t('legal.system.title')} *</label>
                 <input className="form-input" value={form.title} onChange={e => handleChange('title', e.target.value)} required />
               </div>
+
+              {!isEdit && (
+                <div className="form-group">
+                  <label className="form-label">{t('legal.system.project')} *</label>
+                  <select className="form-select" value={projectId} onChange={e => setProjectId(e.target.value)} required>
+                    <option value="">{t('legal.system.selectProject')}</option>
+                    {projects.map(p => <option key={p.id} value={p.id}>{p.code} — {localizedName(p, locale)}</option>)}
+                  </select>
+                </div>
+              )}
 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
