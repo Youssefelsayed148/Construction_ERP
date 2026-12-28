@@ -49,6 +49,20 @@ The Compose stack is three services (`docker-compose.yml`): `db` (Postgres 16, p
 `127.0.0.1:${DB_PORT:-55440}`), `migrate` (runs `npm run migrate` once and exits), and `backend` + `frontend`
 (frontend published on `127.0.0.1:8090`, proxying `/api` to the backend).
 
+### First owner account (new installation)
+
+A Compose installation starts with no users. After the stack is healthy, create the first owner once:
+
+```bash
+docker compose --env-file .env.docker exec backend npm run admin:create
+```
+
+It asks for name, e-mail and password (at least 12 characters, typed twice, not shown). There is no default
+password. For a run without a terminal, set `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the shell and pass
+them through with `exec -T -e ADMIN_NAME -e ADMIN_EMAIL -e ADMIN_PASSWORD`; never write them into an env file.
+The command refuses when an active owner already exists and never changes an existing account. The creation is
+recorded in `audit_events` (`first_owner_created`).
+
 ## 2. Environment variables (names only — no values)
 
 Grouped by concern; derived from `backend/src/config/`, `.env.example`, `docker-compose.yml`, and every
