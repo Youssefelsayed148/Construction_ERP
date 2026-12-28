@@ -10,6 +10,20 @@ const { auditedMutation } = require('../utils/auditedMutation');
 const { journalPayrollPosted } = require('../utils/journal');
 const costAccrual = require('../services/costAccrual');
 const { routeFail } = require('../utils/typedRoute');
+const { svcError } = require('../utils/serviceErrors');
+const { assertNotMaker } = require('../services/commercialErrors');
+
+// draft -> approved -> paid, then posted to finance (posted_to_finance). A rejected period goes back to draft.
+const NEXT_STATUS = { draft: ['approved', 'rejected'], rejected: ['draft'], approved: ['paid'], paid: [] };
+
+// Net pay is worked out from the period's own lines, never taken as given: basic + allowances - deductions.
+async function recalculatePeriod(q, periodId) {
+  await q('UPDATE payroll_details SET net_salary = COALESCE(basic_salary, 0) + COALESCE(allowances, 0) - COALESCE(deductions, 0) WHERE payroll_id = $1', [periodId]);
+  await q(
+    `UPDATE payroll_periods p SET total_basic_salary = d.basic, total_net_salary = d.net
+       FROM (SELECT SUM(COALESCE(basic_salary, 0)) AS basic, SUM(net_salary) AS net FROM payroll_details WHERE payroll_id = $1 HAVING COUNT(*) > 0) d
+      WHERE p.id = $1`, [periodId]);
+}
 
 router.get('/', authenticate, authorize(), async (req, res) => {
   try {
@@ -60,22 +74,14 @@ router.post('/', authenticate, authorize('owner', 'admin', 'finance_manager'), a
         [pname, value.month, value.year, employees.rows.length, req.user.id]
       );
       const pid = period.rows[0].id;
-      let totalBasic = 0, totalNet = 0;
-
       for (const emp of employees.rows) {
-        const net = parseFloat(emp.salary || 0);
-        totalBasic += net;
-        totalNet += net;
         await client.query(
-          `INSERT INTO payroll_details (payroll_id, employee_id, basic_salary, allowances, deductions, net_salary) VALUES ($1,$2,$3,0,0,$3)`,
-          [pid, emp.id, net]
+          `INSERT INTO payroll_details (payroll_id, employee_id, basic_salary, allowances, deductions) VALUES ($1,$2,$3,0,0)`,
+          [pid, emp.id, emp.salary || 0]
         );
       }
-
-      const updated = await client.query(
-        `UPDATE payroll_periods SET total_basic_salary = $1, total_net_salary = $2 WHERE id = $3 RETURNING *`,
-        [totalBasic, totalNet, pid]
-      );
+      await recalculatePeriod(client.query.bind(client), pid);
+      const updated = await client.query('SELECT * FROM payroll_periods WHERE id = $1', [pid]);
       await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'payroll', description: `Created payroll for ${value.month}/${value.year}`, entityId: pid, entityType: 'payroll_period' }, { query: client.query.bind(client) });
       return updated.rows[0];
     });
@@ -102,6 +108,22 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
       const locked = await q('SELECT * FROM payroll_periods WHERE id = $1 FOR UPDATE', [req.params.id]);
       if (!locked.rows[0]) return { skipAudit: true };
       const alreadyPosted = locked.rows[0].posted_to_finance === true;
+      const from = locked.rows[0].status || 'draft';
+      const to = value.status === undefined ? from : value.status;
+      if (to !== from && !(NEXT_STATUS[from] || []).includes(to)) {
+        throw svcError(409, 'payroll_transition_invalid', `A ${from} payroll period cannot become ${to}`, { from, to });
+      }
+      if (alreadyPosted && value.posted_to_finance === false) {
+        throw svcError(409, 'payroll_already_posted', 'A posted payroll period cannot be unposted', {});
+      }
+      if (value.posted_to_finance && !alreadyPosted && to !== 'paid') {
+        throw svcError(409, 'payroll_not_paid', 'Only a paid payroll period can be posted to finance', { status: to });
+      }
+      if (to === 'approved' && from !== 'approved') {
+        await assertNotMaker(q, locked.rows[0].created_by, req.user.id, 'payroll period');
+        // The approved figure is the one that is paid and posted; one posted before this rule existed keeps its amount.
+        if (!alreadyPosted) await recalculatePeriod(q, locked.rows[0].id);
+      }
       const updated = await q(`UPDATE payroll_periods SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${i} RETURNING *`, p);
       if (value.posted_to_finance && !alreadyPosted) {
         await journalPayrollPosted(q, updated.rows[0], req.user.id);
@@ -125,6 +147,10 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
 router.delete('/:id', authenticate, authorize('owner', 'admin'), async (req, res) => {
   try {
     const r = await auditedMutation(req, { action: 'delete', module: 'payroll', entityType: 'payroll_period' }, async (q) => {
+      const locked = (await q('SELECT status, posted_to_finance FROM payroll_periods WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+      if (locked && (locked.posted_to_finance || ['approved', 'paid'].includes(locked.status))) {
+        throw svcError(409, 'payroll_period_locked', `A ${locked.status} payroll period cannot be deleted`, { status: locked.status });
+      }
       const deleted = await q('DELETE FROM payroll_periods WHERE id = $1 RETURNING *', [req.params.id]);
       if (deleted.rows.length === 0) return { skipAudit: true };
       return { data: deleted.rows[0], entityId: deleted.rows[0].id, before: deleted.rows[0], description: `Deleted payroll period ${deleted.rows[0].period_name}` };
