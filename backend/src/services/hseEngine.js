@@ -20,13 +20,14 @@ const workflowEngine = require('./workflowEngine');
 const { fireEvent } = require('../utils/activity');
 const sweepLeader = require('./sweepLeader');
 const { svcError } = require('../utils/serviceErrors');
+const { isPrivileged, requireOverride } = require('../utils/dutySeparation');
 
 const SIGN_OFF_TYPES = ['hot_work', 'confined_space', 'lifting'];
 
+// Moves a user may make outside the approval decision. Approval, rejection and the first activation are not here: they
+// happen only in permitStageDecision.
 const PERMIT_TRANSITIONS = {
   draft: ['pending_approval'],
-  pending_approval: ['approved', 'rejected'],
-  approved: ['active', 'rejected'],
   active: ['suspended', 'closed'],
   suspended: ['active', 'closed'],
   rejected: ['pending_approval'],
@@ -39,11 +40,37 @@ const PERMIT_STEP_FOR_STATE = {
   rejected: 'pm_approval',
 };
 
-// Who may act at each stage — mirrors the 'permit' template resolvers.
+// Who may act at each stage — mirrors the 'permit' template resolvers ('engineer' is the legacy HSE reviewer).
 const PERMIT_STAGE_ROLES = {
-  hse_review: ['engineer'],
+  hse_review: ['hse_manager', 'engineer'],
   pm_approval: ['project_manager'],
 };
+
+// Site team roles that submit a permit and suspend / resume / close it.
+const PERMIT_SITE_ROLES = [
+  'engineer', 'site_supervisor', 'site_engineer', 'site_manager', 'construction_manager', 'hse_manager', 'project_manager',
+];
+
+// Decisions, transitions and the expiry check all read the row under this lock, so two concurrent moves cannot both pass.
+async function lockPermit(q, permitId) {
+  const permit = (await q('SELECT * FROM permits WHERE id = $1 FOR UPDATE', [permitId])).rows[0];
+  if (!permit) throw svcError(404, 'record_not_found', 'Permit not found');
+  return permit;
+}
+
+function assertWithinValidity(permit) {
+  if (permit.valid_to != null && new Date(permit.valid_to).getTime() < Date.now()) {
+    throw svcError(409, 'permit_expired', 'The permit is past its validity end and cannot be activated or resumed');
+  }
+}
+
+// The user who approved the HSE stage of the current approval cycle, from the append-only workflow log.
+async function hseApproverId(q, permit) {
+  const actions = (await q(
+    'SELECT step_key, decision, user_id FROM workflow_actions WHERE instance_id = $1 ORDER BY id', [permit.workflow_instance_id]
+  )).rows.filter((a) => a.step_key === 'hse_review' && a.decision === 'advance');
+  return actions.length ? num(actions[actions.length - 1].user_id) : null;
+}
 
 function num(v) {
   if (v == null) return null;
@@ -93,17 +120,24 @@ async function createPermit(q, input, user) {
   return permit;
 }
 
-// Requester submits → HSE review opens.
-async function submitPermit(q, permitId, user) {
-  const permit = (await q('SELECT * FROM permits WHERE id = $1', [permitId])).rows[0];
-  if (!permit) throw svcError(404, 'record_not_found', 'Permit not found');
-  if (permit.status !== 'draft') throw svcError(409, 'invalid_state', `Permit is already ${permit.status}`);
-  const allowed = user.role === 'owner' || user.role === 'admin' ||
-    ['engineer', 'site_supervisor'].includes(user.role);
+// Requester submits (or resubmits a rejected permit) → HSE review opens. A resubmission starts a new cycle: both stages
+// are cleared, so both must be decided again.
+async function submitPermit(q, permitId, user, { comment = null } = {}) {
+  const permit = await lockPermit(q, permitId);
+  if (!['draft', 'rejected'].includes(permit.status)) throw svcError(409, 'invalid_state', `Permit is already ${permit.status}`);
+  const allowed = isPrivileged(user) || PERMIT_SITE_ROLES.includes(user.role);
   if (!allowed) throw svcError(403, 'not_authorized_for_action', 'Not authorized to submit this permit');
 
   await q(`UPDATE permits SET status = 'pending_approval', updated_at = $1 WHERE id = $2`, [new Date(), permitId]);
-  await syncPermitStep(q, permit, 'draft', user, false, 'Submitted for HSE review');
+  await syncPermitStep(q, permit, 'draft', user,
+    comment || (permit.status === 'rejected' ? 'Resubmitted for HSE review' : 'Submitted for HSE review'));
+  if (permit.workflow_instance_id) {
+    await q(
+      `UPDATE workflow_step_instances SET status = 'waiting', assigned_user_id = NULL, opened_at = NULL, completed_at = NULL
+       WHERE instance_id = $1 AND step_key = $2`,
+      [permit.workflow_instance_id, 'pm_approval']
+    );
+  }
   await openPermitStep(q, permit.workflow_instance_id, 'hse_review');
   await fireEvent({
     eventType: 'permit.submitted', entityType: 'permit', entityId: num(permitId),
@@ -119,11 +153,12 @@ async function submitPermit(q, permitId, user) {
 }
 
 // HSE review + PM approval — domain decisions synced to the engine, exactly
-// the consultantEngine pattern. Rejected permits reopen for correction.
+// the consultantEngine pattern. Rejected permits reopen for correction. The requester cannot approve, and the same person
+// cannot decide both stages; owner / admin / owner_ceo / coo may override with a written comment. The returned row carries
+// `decision` so the caller can write the stage, comment and override into the audit event.
 async function permitStageDecision(q, permitId, user, decision, { comment = null } = {}) {
   if (!['approve', 'reject'].includes(decision)) throw svcError(400, 'invalid_input', `Invalid decision: ${decision}`);
-  const permit = (await q('SELECT * FROM permits WHERE id = $1', [permitId])).rows[0];
-  if (!permit) throw svcError(404, 'record_not_found', 'Permit not found');
+  const permit = await lockPermit(q, permitId);
   if (!['pending_approval', 'approved'].includes(permit.status)) {
     throw svcError(409, 'invalid_state', `Permit is ${permit.status} — no approval stage is open`);
   }
@@ -131,11 +166,23 @@ async function permitStageDecision(q, permitId, user, decision, { comment = null
 
   const stage = permit.status === 'pending_approval' ? 'hse_review' : 'pm_approval';
   const step = stage === 'hse_review' ? 'hse_review' : 'pm_approval';
-  const allowed = user.role === 'owner' || user.role === 'admin' || PERMIT_STAGE_ROLES[stage].includes(user.role);
-  if (!allowed) {
-    const err = new Error(`Not authorized to decide the ${stage} stage`);
-    err.statusCode = 403;
-    throw err;
+  if (!isPrivileged(user) && !PERMIT_STAGE_ROLES[stage].includes(user.role)) {
+    throw svcError(403, 'not_authorized_for_action', `Not authorized to decide the ${stage} stage`);
+  }
+  let override = null;
+  if (stage === 'pm_approval') {
+    const hseApprover = await hseApproverId(q, permit);
+    if (hseApprover != null && hseApprover === num(user.id)) {
+      override = requireOverride(user, comment, 'permit_same_approver', 'The same person cannot decide both permit stages');
+    }
+    if (decision === 'approve') {
+      // Permits approved before the status route was restricted can lack the HSE decision: reject and resubmit them.
+      if (hseApprover == null) throw svcError(409, 'invalid_state', 'The HSE review of this permit is not recorded — reject it and submit it again');
+      assertWithinValidity(permit);
+    }
+  }
+  if (decision === 'approve' && permit.requested_by != null && num(permit.requested_by) === num(user.id)) {
+    override = requireOverride(user, comment, 'permit_self_approval', 'You cannot approve a permit you requested');
   }
 
   const now = new Date();
@@ -162,28 +209,28 @@ async function permitStageDecision(q, permitId, user, decision, { comment = null
       payload: { project_id: permit.project_id, permit_number: permit.permit_number },
     }, { query: q });
   }
-  return (await q('SELECT * FROM permits WHERE id = $1', [permitId])).rows[0];
+  const updated = (await q('SELECT * FROM permits WHERE id = $1', [permitId])).rows[0];
+  return { ...updated, decision: { stage, decision, comment: comment || null, override } };
 }
 
-// Work starts / suspends / closes — only valid-window moves, terminal on close.
+// Suspend / resume / close, and (re)submission of a draft or rejected permit — terminal on close.
 async function transitionPermit(q, permitId, toState, user, { comment = null } = {}) {
-  const permit = (await q('SELECT * FROM permits WHERE id = $1', [permitId])).rows[0];
-  if (!permit) throw svcError(404, 'record_not_found', 'Permit not found');
+  const permit = await lockPermit(q, permitId);
   if (!PERMIT_TRANSITIONS[permit.status] || !PERMIT_TRANSITIONS[permit.status].includes(toState)) {
     throw svcError(409, 'invalid_state', `Cannot transition permit from '${permit.status}' to '${toState}'`);
   }
-  const allowed = user.role === 'owner' || user.role === 'admin' ||
-    ['project_manager', 'engineer', 'site_supervisor'].includes(user.role);
+  if (toState === 'pending_approval') return submitPermit(q, permitId, user, { comment });
+  const allowed = isPrivileged(user) || PERMIT_SITE_ROLES.includes(user.role);
   if (!allowed) throw svcError(403, 'not_authorized_for_action', 'Not authorized for this permit transition');
+  if (toState === 'active') assertWithinValidity(permit);
 
   const now = new Date();
-  const stampCol = { suspended: 'suspended_at', closed: 'closed_at', rejected: null, active: null }[toState] || null;
-  const actorCol = { suspended: null, closed: 'closed_by', rejected: null, active: null }[toState] || null;
+  // permits has no closed_by column; who closed it is in the audit event and the workflow log.
+  const stampCol = { suspended: 'suspended_at', closed: 'closed_at' }[toState] || null;
   const sets = [`status = $1`, `updated_at = $2`];
   const params = [toState, now];
   let i = 3;
   if (stampCol) { sets.push(`${stampCol} = $${i++}`); params.push(now); }
-  if (actorCol) { sets.push(`${actorCol} = $${i++}`); params.push(user.id); }
   params.push(permitId);
   await q(`UPDATE permits SET ${sets.join(', ')} WHERE id = $${i}`, params);
 
@@ -242,7 +289,7 @@ async function openPermitStep(q, instanceId, stepKey) {
 
   const now = new Date();
   await q(
-    `UPDATE workflow_step_instances SET status = 'pending', assigned_role = $1, opened_at = $2, completed_at = NULL
+    `UPDATE workflow_step_instances SET status = 'pending', assigned_role = $1, assigned_user_id = NULL, opened_at = $2, completed_at = NULL
      WHERE instance_id = $3 AND step_key = $4`,
     [workflowEngine.resolveAssignedRole(def, parseJson(instance.context)), now, instanceId, stepKey]
   );

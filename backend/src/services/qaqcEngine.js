@@ -31,6 +31,7 @@ const projectSetup = require('./projectSetupService');
 const workflowEngine = require('./workflowEngine');
 const { fireEvent } = require('../utils/activity');
 const { svcError } = require('../utils/serviceErrors');
+const { isPrivileged } = require('../utils/dutySeparation');
 
 const WIR_RESULT_STATES = ['approved', 'approved_with_comments', 'rejected', 'reinspect'];
 
@@ -47,13 +48,17 @@ const WIR_STEP_FOR_STATE = {
   reinspect: 'qa_qc',
 };
 
-// Which role may act at each transition — mirrors the 'wir' template steps.
+const SITE_SUPERVISION = ['site_supervisor', 'site_manager', 'construction_manager'];
+const CONSULTANTS = ['consultant', 'consultant_coordinator', 'consultant_reviewer'];
+
+// Which role may act at each transition — mirrors the 'wir' template steps. Each legacy key is listed with its canonical
+// roles (migration 0031): the legacy engineer raised WIRs as the site engineer and reviewed them as QA/QC.
 const WIR_ALLOWED_ROLES = {
-  submit: ['site_supervisor', 'engineer'],
-  qa_qc: ['engineer'],
+  submit: [...SITE_SUPERVISION, 'engineer', 'site_engineer'],
+  qa_qc: ['engineer', 'qa_qc_manager'],
   pm: ['project_manager'],
-  consultant: ['consultant'],
-  result: ['consultant'],
+  consultant: CONSULTANTS,
+  result: CONSULTANTS,
 };
 
 const PUNCH_STEP_FOR_STATE = {
@@ -65,9 +70,9 @@ const PUNCH_STEP_FOR_STATE = {
 };
 
 const PUNCH_ALLOWED_ROLES = {
-  assign: ['project_manager', 'site_supervisor'],
-  rectify: ['site_supervisor', 'subcontractor'],
-  verify: ['consultant'],
+  assign: ['project_manager', ...SITE_SUPERVISION],
+  rectify: [...SITE_SUPERVISION, 'site_engineer', 'subcontractor', 'subcontractor_manager', 'subcontractor_site_engineer'],
+  verify: [...CONSULTANTS, 'qa_qc_manager'],
   close: ['project_manager'],
 };
 
@@ -125,7 +130,7 @@ async function submitWir(q, wirId, user) {
   const wir = (await q('SELECT * FROM wirs WHERE id = $1', [wirId])).rows[0];
   if (!wir) throw svcError(404, 'record_not_found', 'WIR not found');
   if (wir.status !== 'draft') throw svcError(409, 'invalid_state', `WIR is already ${wir.status}`);
-  const allowed = user.role === 'owner' || user.role === 'admin' || WIR_ALLOWED_ROLES.submit.includes(user.role);
+  const allowed = isPrivileged(user) || WIR_ALLOWED_ROLES.submit.includes(user.role);
   if (!allowed) throw svcError(403, 'not_authorized_for_action', 'Not authorized to submit this WIR');
 
   await q(`UPDATE wirs SET status = 'submitted', submitted_by = $1, updated_at = $2 WHERE id = $3`,
@@ -161,12 +166,8 @@ async function wirStepDecision(q, wirId, stepKey, user, decision, comment) {
 
   const stage = wir.status === 'pm_review' ? 'pm' : 'qa_qc';
   const step = stage === 'pm' ? 'pm_optional' : 'qa_qc';
-  const allowed = user.role === 'owner' || user.role === 'admin' || WIR_ALLOWED_ROLES[stage].includes(user.role);
-  if (!allowed) {
-    const err = new Error(`Not authorized to decide the ${stage} stage`);
-    err.statusCode = 403;
-    throw err;
-  }
+  const allowed = isPrivileged(user) || WIR_ALLOWED_ROLES[stage].includes(user.role);
+  if (!allowed) throw svcError(403, 'not_authorized_for_action', `Not authorized to decide the ${stage} stage`);
 
   const now = new Date();
   if (decision === 'approve') {
@@ -203,12 +204,8 @@ async function decideWir(q, wirId, user, result, { comment = null } = {}) {
   if (wir.status !== 'consultant_review') {
     throw svcError(409, 'invalid_state', `Only the consultant stage takes the final result (WIR is ${wir.status})`);
   }
-  const allowed = user.role === 'owner' || user.role === 'admin' || WIR_ALLOWED_ROLES.result.includes(user.role);
-  if (!allowed) {
-    const err = new Error('Not authorized to record the WIR result');
-    err.statusCode = 403;
-    throw err;
-  }
+  const allowed = isPrivileged(user) || WIR_ALLOWED_ROLES.result.includes(user.role);
+  if (!allowed) throw svcError(403, 'not_authorized_for_action', 'Not authorized to record the WIR result');
 
   const now = new Date();
   const nextStatus = result === 'reinspect' ? 'submitted' : result;
@@ -370,7 +367,7 @@ async function transitionPunchItem(q, punchId, toState, user, { comment = null }
     assigned: PUNCH_ALLOWED_ROLES.assign, rectified: PUNCH_ALLOWED_ROLES.rectify,
     verified: PUNCH_ALLOWED_ROLES.verify, closed: PUNCH_ALLOWED_ROLES.close, open: PUNCH_ALLOWED_ROLES.assign,
   }[toState] || [];
-  const allowed = user.role === 'owner' || user.role === 'admin' || roles.includes(user.role);
+  const allowed = isPrivileged(user) || roles.includes(user.role);
   if (!allowed) throw svcError(403, 'not_authorized_for_action', `Not authorized to move a punch item to ${toState}`);
 
   const now = new Date();

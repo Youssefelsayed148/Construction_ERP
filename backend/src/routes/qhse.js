@@ -12,6 +12,8 @@ const { auditedMutation } = require('../utils/auditedMutation');
 const { dateOnly } = require('../utils/validation');
 const { normalizeDateFields } = require('../utils/dateOnly');
 const { routeFail } = require('../utils/typedRoute');
+const { svcError } = require('../utils/serviceErrors');
+const { requireOverride } = require('../utils/dutySeparation');
 
 // Mounted at /api/qhse — quality tests, NCRs, safety inspections & incidents.
 // All list endpoints filter by ?project_id.
@@ -106,6 +108,32 @@ const NCR_TRANSITIONS = {
   resolved: ['closed', 'in_progress'],
 };
 
+async function lockNcr(q, id) {
+  const ncr = (await q('SELECT * FROM ncrs WHERE id = $1 FOR UPDATE', [id])).rows[0];
+  if (!ncr) throw svcError(404, 'record_not_found', 'NCR not found');
+  return ncr;
+}
+
+// Whoever corrected the NCR (resolved it, was assigned its corrective action, or completed that action) does not verify
+// or close it. With no corrector on record the closer would become the resolver too, so that counts as the same person.
+// Returns the override to keep in the audit event, or null when the rule is not touched.
+async function ncrClosureOverride(q, ncr, user, reason) {
+  const actions = (await q(
+    `SELECT assigned_user_id, completed_by FROM corrective_actions
+     WHERE (LOWER(source_type) = 'ncr' AND source_id = $1) OR id = $2`, [ncr.id, ncr.corrective_action_id]
+  )).rows;
+  const correctors = [ncr.resolved_by, ...actions.flatMap((a) => [a.assigned_user_id, a.completed_by])].filter((id) => id != null).map(Number);
+  if (correctors.length && !correctors.includes(Number(user.id))) return null;
+  const rule = requireOverride(user, reason, 'ncr_self_verification', 'The person who corrected a non-conformance cannot verify or close it');
+  return { rule, reason: reason.trim() };
+}
+
+const ncrChange = (before, after, override, description) => ({
+  data: after, entityId: after.id, projectId: after.project_id, before, after: override ? { ...after, override } : after,
+  oldStatus: before.status, newStatus: after.status,
+  description: `${description}${override ? ` (override of ${override.rule}: ${override.reason})` : ''}`,
+});
+
 router.get('/ncrs', authenticate, authorize(), async (req, res) => {
   try {
     const { project_id, status, severity } = req.query;
@@ -154,19 +182,18 @@ router.post('/ncrs/:id/status', authenticate, authorize(), async (req, res) => {
     const schema = Joi.object({
       status: Joi.string().valid('in_progress', 'resolved', 'closed').required(),
       resolution_notes: Joi.string().allow('').optional(),
+      override_reason: Joi.string().allow('', null).optional(),
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
 
-    const existing = await query('SELECT * FROM ncrs WHERE id = $1', [req.params.id]);
-    if (existing.rows.length === 0) return res.status(404).json({ success: false, error: 'NCR not found' });
-
-    const current = existing.rows[0].status;
-    if (!NCR_TRANSITIONS[current] || !NCR_TRANSITIONS[current].includes(value.status)) {
-      return res.status(400).json({ success: false, error: `Cannot transition from '${current}' to '${value.status}'` });
-    }
-
-    const result = await auditedTransaction(async (q) => {
+    const out = await auditedMutation(req, { action: 'update', module: 'qhse', entityType: 'ncr' }, async (q) => {
+      const existing = await lockNcr(q, req.params.id);
+      const current = existing.status;
+      if (!NCR_TRANSITIONS[current] || !NCR_TRANSITIONS[current].includes(value.status)) {
+        throw svcError(400, 'invalid_state', `Cannot transition from '${current}' to '${value.status}'`);
+      }
+      const override = value.status === 'closed' ? await ncrClosureOverride(q, existing, req.user, value.override_reason) : null;
       const updated = value.status === 'resolved'
       ? await q(
           `UPDATE ncrs SET status = $1, resolution_notes = COALESCE($2, resolution_notes),
@@ -179,9 +206,9 @@ router.post('/ncrs/:id/status', authenticate, authorize(), async (req, res) => {
            WHERE id = $3 RETURNING *`,
           [value.status, value.resolution_notes, req.params.id]
         );
-      return updated;
-    }, () => ({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'update', module: 'qhse', description: `${existing.rows[0].ncr_number} → ${value.status}`, entityId: req.params.id, entityType: 'ncr' }));
-    res.json({ success: true, data: result.rows[0] });
+      return ncrChange(existing, updated.rows[0], override, `${existing.ncr_number} → ${value.status}`);
+    });
+    res.json({ success: true, data: out.data });
   } catch (error) { routeFail(res, error, 'qhse.POST /ncrs/:id/status', req); }
 });
 
@@ -1095,20 +1122,24 @@ router.post('/ncrs/:id/verify', authenticate, authorize(), async (req, res) => {
     const schema = Joi.object({
       verification_notes: Joi.string().required(),
       closure_authority: Joi.string().allow('', null).optional(),
+      override_reason: Joi.string().allow('', null).optional(),
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
-    const existing = (await query('SELECT status FROM ncrs WHERE id = $1', [req.params.id])).rows[0];
-    if (!existing) return res.status(404).json({ success: false, error: 'NCR not found' });
-    if (!['resolved', 'in_progress'].includes(existing.status)) {
-      return res.status(400).json({ success: false, error: `Cannot verify an NCR in '${existing.status}' state` });
-    }
-    const r = await auditedTransaction((q) => q(
-      `UPDATE ncrs SET status = 'closed', verification_notes = $1, closure_authority = COALESCE($2, closure_authority),
-         verified_by = $3, verified_at = NOW(), closed_at = NOW(), resolved_by = COALESCE(resolved_by, $3), updated_at = NOW()
-       WHERE id = $4 RETURNING *`,
-      [value.verification_notes, value.closure_authority || null, req.user.id, req.params.id]), (result) => result.rows[0] && ({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'update', module: 'qhse', description: `NCR #${req.params.id} verified & closed`, entityId: req.params.id, entityType: 'ncr' }));
-    res.json({ success: true, data: r.rows[0] });
+    const out = await auditedMutation(req, { action: 'update', module: 'qhse', entityType: 'ncr' }, async (q) => {
+      const existing = await lockNcr(q, req.params.id);
+      if (!['resolved', 'in_progress'].includes(existing.status)) {
+        throw svcError(400, 'invalid_state', `Cannot verify an NCR in '${existing.status}' state`);
+      }
+      const override = await ncrClosureOverride(q, existing, req.user, value.override_reason);
+      const r = await q(
+        `UPDATE ncrs SET status = 'closed', verification_notes = $1, closure_authority = COALESCE($2, closure_authority),
+           verified_by = $3, verified_at = NOW(), closed_at = NOW(), resolved_by = COALESCE(resolved_by, $3), updated_at = NOW()
+         WHERE id = $4 RETURNING *`,
+        [value.verification_notes, value.closure_authority || null, req.user.id, req.params.id]);
+      return ncrChange(existing, r.rows[0], override, `NCR #${req.params.id} verified & closed`);
+    });
+    res.json({ success: true, data: out.data });
   } catch (error) { routeFail(res, error, 'qhse.POST /ncrs/:id/verify', req); }
 });
 

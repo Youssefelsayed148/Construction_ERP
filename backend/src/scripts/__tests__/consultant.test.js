@@ -261,6 +261,20 @@ describe('observation workflow (exact states)', () => {
     ]);
   });
 
+  test('canonical roles act like their legacy keys, and a canonical consultant stays on its own projects', async () => {
+    const as = (id, role) => ({ id, name: role, role });
+    const COORDINATOR = as(CONSULTANT.id, 'consultant_coordinator'); // same person and organization as the legacy consultant
+    const obs = await engine.createObservation(q, { project_id: 1, title: 'Missing cover', user: COORDINATOR });
+    await engine.advanceObservation(q, obs.id, COORDINATOR, 'acknowledge');
+    await engine.advanceObservation(q, obs.id, PM, 'assign', { assigned_user_id: SUPERVISOR.id });
+    await expect(engine.advanceObservation(q, obs.id, as(40, 'storekeeper'), 'start_rectification')).rejects.toThrow(/cannot start_rectification/);
+    await engine.advanceObservation(q, obs.id, as(41, 'site_engineer'), 'start_rectification');
+    await engine.advanceObservation(q, obs.id, as(42, 'construction_manager'), 'submit_for_verification', { photos: [{ file_name: 'fixed.jpg' }] });
+    await expect(engine.advanceObservation(q, obs.id, as(99, 'consultant_reviewer'), 'accept')).rejects.toThrow(/not assigned/);
+    expect((await engine.advanceObservation(q, obs.id, as(CONSULTANT.id, 'consultant_reviewer'), 'accept')).status).toBe('accepted');
+    await expect(engine.createObservation(q, { project_id: 2, title: 'Not mine', user: COORDINATOR })).rejects.toThrow(/not assigned/);
+  });
+
   test('illegal transitions are refused', async () => {
     await expect(engine.advanceObservation(q, obsId, CONSULTANT, 'accept')).rejects.toThrow(/Cannot move/);
   });

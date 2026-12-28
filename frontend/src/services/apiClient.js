@@ -53,6 +53,8 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'project_not_found', 'project_template_not_found', 'phase_not_found', 'team_member_duplicate',
   'team_member_not_found', 'milestone_not_found', 'project_provisioning_rolled_back',
   'unknown_approval_module', 'approval_not_found', 'agent_request_not_found', 'agent_request_forbidden',
+  'permit_self_approval', 'permit_same_approver', 'permit_expired', 'override_reason_required',
+  'ncr_self_verification',
   'business_rule_violation', 'ledger_account_not_mapped', 'database_conflict',
   'database_reference_violation', 'database_check_violation', 'invalid_notification_preference',
   'supplier_invoice_duplicate', 'supplier_invoice_not_approvable', 'cancel_reason_required',

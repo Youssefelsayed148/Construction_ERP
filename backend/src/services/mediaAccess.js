@@ -1,7 +1,7 @@
 'use strict';
 
 const policy = require('./policy');
-const { canExternalViewDocument } = require('./documentVisibility');
+const { canExternalViewDocument, hasApprovedRevision } = require('./documentVisibility');
 const { portalFamily } = require('./portalFamily');
 // Canonical external roles from migration 0031 must retain portal restrictions;
 // their generic docs grants never make draft internal files publicly accessible.
@@ -19,7 +19,11 @@ async function canAccessMedia(q, user, fileName, preview = null, policyEvaluator
   const external = EXTERNAL_MEDIA_ROLES.has(user.role);
 
   if (!external) {
-    const documents = (await q('SELECT project_id FROM project_documents WHERE file_url = $1', [fileUrl])).rows;
+    // The pending revision and the revision history are readable with the same document permission as the document.
+    const documents = (await q(
+      `SELECT project_id FROM project_documents WHERE file_url = $1
+       UNION SELECT d.project_id FROM document_versions v JOIN project_documents d ON d.id = v.document_id WHERE v.file_url = $1`, [fileUrl]
+    )).rows;
     for (const doc of documents) {
       const access = preview
         ? await policy.evaluateForRole(user.role, { module: 'docs', action: 'view', projectId: doc.project_id, actorScopedProjects: preview.scoped_project_ids || [] }, { query: q })
@@ -66,8 +70,8 @@ async function canAccessMedia(q, user, fileName, preview = null, policyEvaluator
     )).rows;
     if (evidence.some((photo) => projectIds.includes(Number(photo.project_id)) && links.includes(Number(photo.organization_id)))) return true;
   }
-  const docs = (await q('SELECT project_id, status, portal_visibility, confidentiality FROM project_documents WHERE file_url = $1', [fileUrl])).rows;
-  if (docs.some((d) => projectIds.includes(Number(d.project_id)) && d.status === 'approved'
+  const docs = (await q('SELECT project_id, status, approved_version_id, portal_visibility, confidentiality FROM project_documents WHERE file_url = $1', [fileUrl])).rows;
+  if (docs.some((d) => projectIds.includes(Number(d.project_id)) && hasApprovedRevision(d)
     && allowedVisibility.includes(d.portal_visibility) && canExternalViewDocument(d, user.role))) return true;
   // Photo metadata has no approval or external-visibility state, so project membership alone is not sufficient.
   return false;

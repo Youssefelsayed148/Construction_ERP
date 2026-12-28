@@ -1,5 +1,5 @@
 import { formatDate as sharedDate } from '../utils/formatters';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { ApiError, apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
@@ -18,7 +18,11 @@ const headers = () => {
 };
 
 const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
+  if (!r.ok) return r.json().then(e => {
+    // A typed server error keeps its code, so the caller can localize it or react to it.
+    if (e.error_code) throw new ApiError({ status: r.status, code: e.error_code, message: e.error, params: e.error_params });
+    throw new Error(e.error || 'Request failed');
+  });
   return apiResponseJson(r);
 });
 
@@ -322,6 +326,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
   const [resolutionTarget, setResolutionTarget] = useState(null);
+  const [overrideTarget, setOverrideTarget] = useState(null);
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
@@ -350,7 +355,21 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
         body: JSON.stringify({ status: next }),
       });
       load(); onChanged();
-    } catch (e) { alert(e.message); }
+    } catch (e) {
+      // Closing an NCR they corrected themselves: top management may continue with a written reason.
+      if (e.code === 'override_reason_required') { setOverrideTarget(ncr); return; }
+      alert(errorMessage(e, t));
+    }
+  };
+
+  const closeWithOverride = async (override_reason) => {
+    try {
+      await fetchApi(`${API_URL}/qhse/ncrs/${overrideTarget.id}/status`, {
+        method: 'POST', body: JSON.stringify({ status: NCR_NEXT[overrideTarget.status], override_reason }),
+      });
+    } catch (e) { throw new Error(errorMessage(e, t)); }
+    setOverrideTarget(null);
+    load(); onChanged();
   };
 
   const resolveNcr = async (resolution_notes) => {
@@ -426,6 +445,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
 
       {showModal && <NcrModal projectId={projectId} locale={locale} t={t} onClose={() => setShowModal(false)} onSave={() => { load(); onChanged(); }} />}
       <TextEntryDialog open={Boolean(resolutionTarget)} title={t('common.dialogs.resolveNcrTitle')} label={t('common.dialogs.resolveNcrLabel')} onSubmit={resolveNcr} onCancel={() => setResolutionTarget(null)} />
+      <TextEntryDialog open={Boolean(overrideTarget)} title={t('common.dialogs.overrideReasonTitle')} label={t('errors.override_reason_required')} multiline onSubmit={closeWithOverride} onCancel={() => setOverrideTarget(null)} />
       <LoadMore loadedCount={ncrs.length} totalCount={totalCount} loading={loadingMore} t={t} onLoadMore={() => load({ append: true })} />
     </div>
   );

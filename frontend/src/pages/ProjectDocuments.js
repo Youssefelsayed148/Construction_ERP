@@ -153,6 +153,8 @@ function LibraryTab({ projectId, locale, t }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { loadCategories(); }, [loadCategories]);
 
+  const openFile = (url) => openProtectedFile(url).catch(error => window.alert(error.message));
+
   const act = async (docId, action) => {
     try {
       await fetchApi(`${API_URL}/docs/documents/${docId}/${action}`, { method: 'POST' });
@@ -206,7 +208,7 @@ function LibraryTab({ projectId, locale, t }) {
               {documents.map(doc => (
                 <tr key={doc.id}>
                   <td style={{ fontWeight: 500 }}>
-                    <a href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(doc.file_url).catch(error => window.alert(error.message)); }} style={{ color: 'var(--color-accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <a href="#open-file" onClick={e => { e.preventDefault(); openFile(doc.file_url); }} style={{ color: 'var(--color-accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                       <FileText size={14} />
                       {doc.title}
                     </a>
@@ -217,6 +219,15 @@ function LibraryTab({ projectId, locale, t }) {
                         <AlertTriangle size={12} />
                         {t('documentControl.system.supersededDoNotUseForConstruction')}
                         {doc.superseded_by_doc_id ? ` → #${doc.superseded_by_doc_id}` : ''}
+                      </div>
+                    )}
+                    {/* The title opens the approved file; a newer revision under approval is opened on purpose. */}
+                    {doc.pending_file_url && (
+                      <div style={{ fontSize: '12px', marginTop: 4, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                        <span className="badge badge-warning">{t('documentControl.system.approvedRevisionInForce', { version: doc.approved_version_no })}</span>
+                        <button className="btn" style={{ padding: '2px 8px', fontSize: '12px' }} onClick={() => openFile(doc.pending_file_url)}>
+                          {t('documentControl.system.openPendingRevision', { version: doc.pending_version_no })}
+                        </button>
                       </div>
                     )}
                     {doc.doc_number && (
@@ -232,7 +243,7 @@ function LibraryTab({ projectId, locale, t }) {
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{formatDate(doc.updated_at)}</td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {(doc.status === 'draft' || doc.status === 'review') && (
+                      {(doc.status === 'draft' || doc.status === 'review' || (doc.status === 'approved' && doc.pending_file_url)) && (
                         <>
                           <button className="btn btn-success" style={{ padding: '6px 10px' }} title={t('documentControl.system.approve')} onClick={() => act(doc.id, 'approve')}>
                             <CheckCircle size={14} />

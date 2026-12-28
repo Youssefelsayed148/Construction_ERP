@@ -35,6 +35,7 @@ jest.mock('../../services/doccontrolEngine', () => ({
   registerDocument: jest.fn(async () => ({ id: 7, project_id: 1, doc_number: 'D-1', doc_status: 'draft' })),
   supersedeDocument: jest.fn(async () => ({ id: 7, project_id: 1, doc_number: 'D-1', doc_status: 'superseded' })),
   supersedeForNewRevision: jest.fn(async () => ({})),
+  publishCurrentRevision: jest.fn(async () => {}),
 }));
 
 const express = require('express');

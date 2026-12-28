@@ -9,13 +9,16 @@ const nearMiss = ctx => ctx.api('POST', '/api/hse/near-misses', { project_id: ct
 const permitBody = ctx => ({ project_id: ctx.pid, title: `r02 permit ${ctx.n()}` });
 const permit = ctx => ctx.api('POST', '/api/hse/permits', permitBody(ctx));
 const submittedPermit = async ctx => { const row = await permit(ctx); await ctx.api('POST', `/api/hse/permits/${row.id}/submit`, {}); return row; };
+// One audit user does everything, so each approval carries the written override reason.
+const approvePermit = (ctx, id) => ctx.api('POST', `/api/hse/permits/${id}/decision`, { decision: 'approve', comment: 'r02 override' });
+const activePermit = async ctx => { const row = await submittedPermit(ctx); await approvePermit(ctx, row.id); await approvePermit(ctx, row.id); return row; };
 const riskBody = ctx => ({ project_id: ctx.pid, title: `r02 risk ${ctx.n()}` });
 
 module.exports = {
   ...group(['POST /api/hse/permits'], async ctx => ({ body: permitBody(ctx), status: 201 })),
   ...group(['POST /api/hse/permits/:id/submit'], async ctx => ({ params: { id: (await permit(ctx)).id } })),
-  ...group(['POST /api/hse/permits/:id/decision'], async ctx => ({ params: { id: (await submittedPermit(ctx)).id }, body: { decision: 'approve' } })),
-  ...group(['POST /api/hse/permits/:id/status'], async ctx => ({ params: { id: (await submittedPermit(ctx)).id }, body: { status: 'rejected' } })),
+  ...group(['POST /api/hse/permits/:id/decision'], async ctx => ({ params: { id: (await submittedPermit(ctx)).id }, body: { decision: 'approve', comment: 'r02 override' } })),
+  ...group(['POST /api/hse/permits/:id/status'], async ctx => ({ params: { id: (await activePermit(ctx)).id }, body: { status: 'suspended' } })),
   ...group(['POST /api/hse/risk-assessments'], async ctx => ({ body: riskBody(ctx), status: 201 })),
   ...group(['POST /api/hse/risk-assessments/:id/status'], async ctx => ({ params: { id: (await ctx.api('POST', '/api/hse/risk-assessments', riskBody(ctx))).id }, body: { status: 'reviewed' } })),
   ...group(['POST /api/hse/toolbox-talks'], async ctx => ({ body: { project_id: ctx.pid, title: `r02 toolbox ${ctx.n()}`, attendees: ['r02 attendee'] }, status: 201 })),

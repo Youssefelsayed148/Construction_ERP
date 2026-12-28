@@ -15,7 +15,7 @@
 
 'use strict';
 
-const { canExternalViewDocument } = require('./documentVisibility');
+const { canExternalViewDocument, hasApprovedRevision } = require('./documentVisibility');
 
 const { query: defaultQuery } = require('../config/database');
 const { portalFamily } = require('./portalFamily');
@@ -315,8 +315,8 @@ async function clientDashboard(q, user, { project_id = null, preview_project_id 
 
   // Owner-facing documents.
   const documents = forProjects(await safeAll(q,
-    "SELECT * FROM project_documents WHERE status = 'approved' AND portal_visibility IN ('client','all_external')", []))
-    .filter((document) => canExternalViewDocument(document, 'client'));
+    "SELECT * FROM project_documents WHERE portal_visibility IN ('client','all_external')", []))
+    .filter((document) => hasApprovedRevision(document) && canExternalViewDocument(document, 'client'));
   dashboard.owner_documents = {
     items: documents.slice(0, 10).map((d) => ({ id: d.id, title: d.title || d.file_name, file_url: d.file_url })),
     count: documents.length,

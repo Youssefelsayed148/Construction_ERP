@@ -90,6 +90,8 @@
     "close": "إغلاق",
     "theControlledRegisterIsEmpty": "السجل فارغ.",
     "superseded": "مستبدل",
+    "approvedRevisionInForce": "الإصدار المعتمد هو v{version}. يوجد إصدار أحدث بانتظار الاعتماد.",
+    "openPendingRevision": "فتح الإصدار المعلق v{version}",
     "noTransmittals": "لا توجد مذكرات إرسال.",
     "send": "إرسال",
     "acknowledge": "إقرار",

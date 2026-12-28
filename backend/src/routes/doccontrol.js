@@ -76,6 +76,13 @@ router.post('/categories', authenticate, authorize(), async (req, res) => {
 
 // ============ DOCUMENTS ============
 
+// file_url is always the revision in force. While a newer revision waits for approval, pending_* describe that one and
+// approved_* the revision in force; otherwise they are null.
+const REVISION_COLUMNS = `av.version_no AS approved_version_no, av.revision_code AS approved_revision_code,
+       pv.version_no AS pending_version_no, pv.file_url AS pending_file_url`;
+const REVISION_JOINS = `LEFT JOIN document_versions av ON av.id = d.approved_version_id
+       LEFT JOIN document_versions pv ON pv.document_id = d.id AND pv.is_current = true AND d.approved_version_id IS NOT NULL`;
+
 router.get('/documents', authenticate, authorize(), async (req, res) => {
   try {
     const { project_id, category_id, document_type, status, search } = req.query;
@@ -87,11 +94,12 @@ router.get('/documents', authenticate, authorize(), async (req, res) => {
     if (search) { conditions.push(`(d.title ILIKE $${idx} OR d.description ILIKE $${idx})`); params.push(`%${search}%`); idx++; }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const result = await queryPaginated(req, res, query, {
-      sql: `SELECT d.*, dc.name as category_name, u.name as uploaded_by_name, au.name as approved_by_name
+      sql: `SELECT d.*, dc.name as category_name, u.name as uploaded_by_name, au.name as approved_by_name, ${REVISION_COLUMNS}
        FROM project_documents d
        LEFT JOIN document_categories dc ON d.category_id = dc.id
        LEFT JOIN users u ON d.uploaded_by = u.id
        LEFT JOIN users au ON d.approved_by = au.id
+       ${REVISION_JOINS}
        ${where}`,
       params,
       orderBy: [{ column: 'd.updated_at', direction: 'DESC' }],
@@ -104,8 +112,9 @@ router.get('/documents/:id', authenticate, authorize(), async (req, res) => {
   try {
     const [doc, versions] = await Promise.all([
       query(
-        `SELECT d.*, dc.name as category_name, u.name as uploaded_by_name FROM project_documents d
+        `SELECT d.*, dc.name as category_name, u.name as uploaded_by_name, ${REVISION_COLUMNS} FROM project_documents d
          LEFT JOIN document_categories dc ON d.category_id = dc.id
+         ${REVISION_JOINS}
          LEFT JOIN users u ON d.uploaded_by = u.id WHERE d.id = $1`,
         [req.params.id]
       ),
@@ -190,9 +199,9 @@ router.post('/documents', authenticate, authorize(), async (req, res) => {
 });
 
 // Upload a new version — bumps version, archives previous file in document_versions.
-// Phase 21: the previous current version becomes superseded (immutable), the
-// document resets to draft pending re-approval, and the revision code bumps
-// (exactly one current revision; superseded files flagged for the UI warning).
+// The document resets to draft pending re-approval and the revision code bumps
+// (exactly one current revision). An approved revision stays in force, with its
+// file as the document's file, until the new one is approved.
 router.post('/documents/:id/versions', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
@@ -217,8 +226,9 @@ router.post('/documents/:id/versions', authenticate, authorize(), async (req, re
       const revisionCode = doc.revision_code
         ? `R${(parseInt(String(doc.revision_code).replace(/^R/i, ''), 10) || 0) + 1}`
         : 'R0';
-      await doccontrolEngine.supersedeForNewRevision(q, doc.id, revisionCode);
-      await q('UPDATE project_documents SET version = $1 WHERE id = $2', [newVersion, doc.id]);
+      const reset = await doccontrolEngine.supersedeForNewRevision(q, doc.id, revisionCode);
+      if (reset.approved_version_id != null) await q('UPDATE project_documents SET version = $1 WHERE id = $2', [newVersion, doc.id]);
+      else await q('UPDATE project_documents SET version = $1, file_url = $3, file_type = $4, file_size_bytes = $5 WHERE id = $2', [newVersion, doc.id, value.file_url, value.file_type, value.file_size_bytes]);
       const inserted = await q(
         `INSERT INTO document_versions (document_id, version_no, file_url, file_type, file_size_bytes, change_description, uploaded_by, revision_code, is_current, status)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,'current') RETURNING *`,
@@ -229,7 +239,7 @@ router.post('/documents/:id/versions', authenticate, authorize(), async (req, re
         data: { doc, newVersion, revisionCode, revision: inserted.rows[0], updated: updated.rows[0] },
         entityId: doc.id, projectId: doc.project_id, before: doc, after: updated.rows[0],
         oldStatus: doc.doc_status, newStatus: updated.rows[0].doc_status,
-        description: `Uploaded v${newVersion} (${revisionCode}) of "${doc.title}" — previous revision superseded`,
+        description: `Uploaded v${newVersion} (${revisionCode}) of "${doc.title}" — ${reset.approved_version_id != null ? 'approved revision stays in force until approval' : 'previous revision superseded'}`,
       };
     });
     if (!uploaded) return res.status(404).json({ success: false, error: 'Document not found' });
@@ -268,6 +278,8 @@ router.put('/documents/:id', authenticate, authorize(), async (req, res) => {
         if (k === 'tags') { sets.push(`tags = $${idx++}::jsonb`); params.push(JSON.stringify(v)); }
         else { sets.push(`${k} = $${idx++}`); params.push(v); }
       }
+      // Archiving withdraws the document, including an approved revision kept in force behind a pending one.
+      if (value.status === 'archived') sets.push('approved_version_id = NULL');
       params.push(req.params.id);
       const updated = await q(`UPDATE project_documents SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${idx} RETURNING *`, params);
       const row = updated.rows[0];
@@ -309,7 +321,8 @@ router.post('/documents/:id/:action(approve|reject)', authenticate, authorize(),
   try {
     const newStatus = req.params.action === 'approve' ? 'approved' : 'rejected';
     const result = await documentMutation(req, req.params.action, async (q) => {
-      const before = await rowSnapshot(q, 'project_documents', req.params.id);
+      const before = (await q('SELECT * FROM project_documents WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+      if (before && newStatus === 'approved') await doccontrolEngine.publishCurrentRevision(q, before.id);
       const r = await q(
         `UPDATE project_documents SET status = $1, approved_by = $2, approved_at = NOW(), updated_at = NOW() WHERE id = $3 RETURNING *`,
         [newStatus, req.user.id, req.params.id]
@@ -576,7 +589,7 @@ router.get('/documents/:id/revisions', authenticate, authorize(), async (req, re
        LEFT JOIN users u ON dv.uploaded_by = u.id WHERE dv.document_id = $1`,
       params: [req.params.id], orderBy: [{ column: 'version_no', direction: 'DESC' }],
     });
-    res.json({ success: true, data: { document: doc, revisions: page.rows, current_revision_id: currentRevisionId } });
+    res.json({ success: true, data: { document: doc, revisions: page.rows, current_revision_id: currentRevisionId, approved_revision_id: doc.approved_version_id ?? (doc.status === 'approved' ? currentRevisionId : null) } });
   } catch (error) { routeFail(res, error, 'doccontrol.GET /documents/:id/revisions', req); }
 });
 
