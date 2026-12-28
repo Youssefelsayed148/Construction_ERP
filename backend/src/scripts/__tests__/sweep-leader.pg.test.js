@@ -100,6 +100,22 @@ describePg('3.4 advisory-lock sweep leader (real PostgreSQL)', () => {
     expect(b.ran).toBe(true);
   });
 
+  test('a tick that cannot reach the database is logged and the next tick runs (no unhandled rejection)', async () => {
+    const connect = jest.spyOn(db.pool, 'connect').mockRejectedValueOnce(new Error('connection refused'));
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    let runs = 0;
+    const { timer } = sweepLeader.leaderInterval(`leader.tick.${tag}`, 30, async () => { runs += 1; });
+    try {
+      for (let i = 0; i < 100 && runs === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(errors.mock.calls.flat().join(' ')).toMatch(/leader\.tick.*connection refused/);
+      expect(runs).toBeGreaterThan(0);
+    } finally {
+      clearInterval(timer);
+      await new Promise((resolve) => setTimeout(resolve, 100)); // let a tick in progress finish
+      connect.mockRestore(); errors.mockRestore();
+    }
+  });
+
   test('the real permit-expiry sweep under two concurrent runners expires each permit exactly once', async () => {
     const { expireOverduePermits } = require('../../services/hseEngine');
     const projectId = (await one("INSERT INTO projects (name, name_en, code, status) VALUES ($1, $1, $2, 'active') RETURNING id", [`sw-${tag}`, `SW${tag}`.slice(0, 20)])).id;
