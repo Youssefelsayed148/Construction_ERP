@@ -356,7 +356,7 @@ async function dispatchEvent(evt, opts = {}) {
       const d = (await q(
         `INSERT INTO webhook_deliveries (webhook_id, event_type, event_log_id, entity_type, entity_id, payload)
          VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-        [hook.id, evt.eventType, evt.eventId || null, evt.entityType, evt.entityId, payload]
+        [hook.id, evt.eventType, evt.eventLogId ?? null, evt.entityType, evt.entityId, payload]
       )).rows[0];
       // Fire-and-forget; each attempt is fully recorded in the delivery row.
       attemptDelivery(d.id, { ...opts, query: q }).catch(() => {});

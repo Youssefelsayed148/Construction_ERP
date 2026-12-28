@@ -134,6 +134,16 @@ describePg('3.3 transactional outbox and dispatcher (real PostgreSQL, real app)'
     } finally { spy.mockRestore(); }
   });
 
+  test('an event reaches a subscribed webhook: the delivery row carries the integer event_log id', async () => {
+    const type = `test.hook.${tag}`;
+    // A loopback target is refused before any request leaves, so this never touches the network.
+    const hook = await one("INSERT INTO webhooks (url, secret, events) VALUES ('https://127.0.0.1/hook', 'unused', $1::jsonb) RETURNING id", [JSON.stringify([type])]);
+    const { id: logId } = await fireEvent2({ eventType: type, entityType: 'x', entityId: 5, payload: { p: 5 } });
+    expect(await outbox.dispatchOnce(null, { types: [type] })).toMatchObject({ claimed: 1, delivered: 1, failed: 0 });
+    const deliveries = (await db.query('SELECT event_log_id FROM webhook_deliveries WHERE webhook_id = $1', [hook.id])).rows;
+    expect(deliveries).toEqual([{ event_log_id: logId }]);
+  });
+
   test('a routed cost event delivers through the outbox and its replay does not double-count', async () => {
     const projectId = (await one("INSERT INTO projects (name, name_en, code, status) VALUES ($1, $1, $2, 'active') RETURNING id", [`ob-${tag}`, `OB${tag}`.slice(0, 20)])).id;
     const wo = (await one('INSERT INTO work_orders (project_id, title) VALUES ($1, $2) RETURNING id', [projectId, `ob-wo-${tag}`])).id;
