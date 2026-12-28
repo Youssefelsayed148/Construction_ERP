@@ -250,7 +250,7 @@ describePg('finance flows (real PostgreSQL, real app)', () => {
       await svc.issuePurchaseOrder(q, po.id, decider);
       let status = 'draft';
       for (let i = 0; i < 6 && status !== 'issued'; i += 1) {
-        status = (await svc.decideOnDocument(q, 'purchase_order', po.id, decider, 'approve')).status;
+        status = (await svc.decideOnDocument(q, 'purchase_order', po.id, decider, 'approve', 'owner decision')).status;
       }
       expect(status).toBe('issued');
       await require('../../services/commitmentLedger').syncPurchaseOrder(q, po.id);

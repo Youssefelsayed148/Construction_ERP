@@ -25,6 +25,7 @@
 'use strict';
 
 const workflowEngine = require('./workflowEngine');
+const { isTopRole } = require('./roles');
 const numbering = require('./numbering');
 const inventoryEngine = require('./inventoryEngine');
 const inventoryLots = require('./inventoryLots');
@@ -168,7 +169,7 @@ async function decideOnDocument(q, entityType, entityId, user, decision, comment
       await q('UPDATE purchase_requests SET budget_check = $1 WHERE id = $2', [JSON.stringify(check), entityId]);
       if (check.status === 'over_budget' && opts.overrideOverBudget) {
         // Owner/admin override with a written reason (closeout answer 2): recorded on the requisition, audited by the route.
-        if (!['owner', 'admin'].includes(user.role)) throw new OverrideError('Only an owner or admin can override an over-budget requisition', 403, 'pr_override_forbidden');
+        if (!isTopRole(user.role)) throw new OverrideError('Only an owner or admin can override an over-budget requisition', 403, 'pr_override_forbidden');
         const reason = String(opts.overrideReason || '').trim();
         if (reason.length < 10) throw new OverrideError('A written reason (at least 10 characters) is required to override the budget', 400, 'pr_override_reason_required');
         budgetOverride = { by: user.id, role: user.role, reason, at: new Date().toISOString(), check };
@@ -181,10 +182,10 @@ async function decideOnDocument(q, entityType, entityId, user, decision, comment
     }
   }
 
-  const result = await workflowEngine.recordDecision(doc.workflow_instance_id, null, user.id, decision, comment || null, {
+  const result = await workflowEngine.recordDecision(doc.workflow_instance_id, null, user.id, decision, comment || opts.overrideReason || null, {
     query: q, role: user.role, userName: user.name,
   });
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) throw workflowEngine.decisionError(result);
 
   // Operational refinement: the delivered state depends on real quantities.
   let status = await syncStatusFromWorkflow(q, entityType, entityId);

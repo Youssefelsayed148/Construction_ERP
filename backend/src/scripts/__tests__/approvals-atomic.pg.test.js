@@ -170,7 +170,7 @@ describePg('2.8 approvals (real PostgreSQL, real app)', () => {
     const id = r.body.request.id;
     await call(manager, 'PUT', `/api/approvals/${id}/approve`, {});
     const round = await Promise.all([
-      ...Array.from({ length: 3 }, () => call(owner, 'PUT', `/api/approvals/${id}/approve`, {})),
+      ...Array.from({ length: 3 }, () => call(owner, 'PUT', `/api/approvals/${id}/approve`, { notes: 'owner race' })),
       ...Array.from({ length: 3 }, () => call(owner, 'PUT', `/api/approvals/${id}/reject`, { notes: 'no' })),
     ]);
     expect(statuses(round).filter((s) => s === 200)).toHaveLength(1);

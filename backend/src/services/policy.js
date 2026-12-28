@@ -221,7 +221,9 @@ const ACTION_OVERRIDES = Object.freeze([
   ['suppliers', 'POST', /^\/:id\/restore$/, 'delete'],
   ['approvals', 'PUT', /^\/:id\/reject$/, 'reject'],
   ['commercial', 'POST', /^\/variations\/:id\/start$/, 'submit'],
-  ['commercial', 'POST', /^\/variations\/:id\/decide$/, 'approve'],
+  // decide_step: the workflow engine decides who may act at the current step (role, project, own request, amount). The
+  // permission only lets the chain's participants reach it, without giving them the wider 'approve' of the module.
+  ['commercial', 'POST', /^\/variations\/:id\/decide$/, 'decide_step'],
   // Phase 5.5: budget, forecast and commitment figures are INTERNAL cost (decision 8: the Quantity Surveyor does not
   // hold see_internal_cost); the lifecycle verbs are their own actions.
   ['commercial', 'GET', /^\/(?:project\/:projectId\/(?:budget-versions|forecast-versions|commitments)|budget-versions\/:id|forecast-versions\/:id|commitments\/:id)$/, 'see_internal_cost'],
@@ -236,7 +238,7 @@ const ACTION_OVERRIDES = Object.freeze([
   ['commercial', 'POST', /^\/payment-applications\/:id\/reject$/, 'reject'],
   ['commercial', 'POST', /^\/payment-applications\/:id\/withdraw$/, 'void'],
   ['commercial', 'POST', /^\/payment-certificates\/:id\/start$/, 'submit'],
-  ['commercial', 'POST', /^\/payment-certificates\/:id\/decide$/, 'approve'],
+  ['commercial', 'POST', /^\/payment-certificates\/:id\/decide$/, 'decide_step'],
   ['finance-ledger', 'POST', /^\/credit-notes\/:id\/issue$/, 'issue_financial_document'],
   ['finance-ledger', 'POST', /^\/credit-notes\/:id\/void$/, 'void'],
   ['finance-ledger', 'POST', /^\/payment-batches\/:id\/submit$/, 'submit'],
@@ -246,7 +248,7 @@ const ACTION_OVERRIDES = Object.freeze([
   ['finance-ledger', 'POST', /^\/retention\/releases$/, 'record_payment'],
   ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/void$/, 'void'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/start$/, 'submit'],
-  ['procurement', 'POST', /^\/invoices\/:id\/workflow\/decide$/, 'approve'],
+  ['procurement', 'POST', /^\/invoices\/:id\/workflow\/decide$/, 'decide_step'],
   ['docs', 'POST', /^\/documents\/:id\/submit$/, 'submit'],
   ['docs', 'POST', /^\/documents\/:id\/:action/, (req) => (req.params && req.params.action === 'reject' ? 'reject' : 'approve')],
   ['finance-ledger', 'POST', /^\/invoices\/:id\/transition$/, 'issue_financial_document'],
@@ -254,15 +256,15 @@ const ACTION_OVERRIDES = Object.freeze([
   ['handover', 'POST', /^\/process\/:id\/transition$/, 'approve'],
   ['handover', 'POST', /^\/package\/items\/:id\/verify$/, 'approve'],
   ['procurement', 'POST', /^\/pr\/:id\/submit$/, 'submit'],
-  ['procurement', 'POST', /^\/pr\/:id\/decide$/, 'approve'],
+  ['procurement', 'POST', /^\/pr\/:id\/decide$/, 'decide_step'],
   ['procurement', 'POST', /^\/rfq\/:id\/award$/, 'approve'],
   ['procurement', 'POST', /^\/po\/:id\/issue$/, 'issue_financial_document'],
-  ['procurement', 'POST', /^\/po\/:id\/decide$/, 'approve'],
+  ['procurement', 'POST', /^\/po\/:id\/decide$/, 'decide_step'],
   ['procurement', 'POST', /^\/mir\/:id\/decide$/, 'approve'],
   // Phase 5.4: the award recommendation is submitted, approved and withdrawn like any other document; cancelling
   // a requisition or an order is the cancel/void action; spend and vendor performance are supplier commercial data.
   ['procurement', 'POST', /^\/award-recommendations\/:id\/submit$/, 'submit'],
-  ['procurement', 'POST', /^\/award-recommendations\/:id\/decide$/, 'approve'],
+  ['procurement', 'POST', /^\/award-recommendations\/:id\/decide$/, 'decide_step'],
   ['procurement', 'POST', /^\/award-recommendations\/:id\/withdraw$/, 'void'],
   ['procurement', 'POST', /^\/(?:pr|po)\/:id\/cancel$/, 'void'],
   ['procurement', 'GET', /^\/analytics\//, 'see_supplier_value'],
@@ -641,10 +643,10 @@ async function evaluateRequest(req, opts = {}) {
 // amount-carrying approval record named in DELEGATION_AMOUNTS.
 const DELEGATION_AMOUNTS = Object.freeze({
   expenses: 'SELECT amount FROM expenses',
-  payroll: 'SELECT total_net_salary FROM payroll_periods',
-  project_budgets: 'SELECT budget_amount FROM project_budgets',
-  sub_contracts: 'SELECT contract_value FROM sub_contracts',
-  purchase_orders: 'SELECT total_amount FROM purchase_orders',
+  payroll: 'SELECT total_net_salary AS amount FROM payroll_periods',
+  project_budgets: 'SELECT budget_amount AS amount FROM project_budgets',
+  sub_contracts: 'SELECT contract_value AS amount FROM sub_contracts',
+  purchase_orders: 'SELECT total_amount AS amount FROM purchase_orders',
 });
 
 async function evaluateViaDelegation(req, module, action, opts = {}) {

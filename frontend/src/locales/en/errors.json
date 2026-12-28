@@ -1,4 +1,12 @@
 {
+  "approval_own_request": "You cannot approve or reject your own request.",
+  "approval_step_not_yours": "This step is waiting for another role.",
+  "approval_override_reason_required": "This step belongs to another role. Write a reason to decide it yourself.",
+  "approval_amount_exceeded": "The amount is above the limit for this approval step.",
+  "approval_already_processed": "This request has already been decided.",
+  "approval_step_changed": "The request has moved to another step. Refresh and try again.",
+  "approval_step_not_pending": "No step of this request is waiting for a decision.",
+  "workflow_not_found": "The approval workflow was not found.",
   "labor_payment_posted": "Costed or posted labor payments cannot be deleted.",
   "projectIdMismatch": "The supplied project identifiers do not match.",
   "invalidProjectId": "Enter a valid project identifier.",

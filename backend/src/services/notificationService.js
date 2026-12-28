@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { query: defaultQuery } = require('../config/database');
 const policy = require('./policy');
+const { roleMatches } = require('./roles');
 
 const CHANNELS = ['in_app', 'email', 'push', 'sms', 'whatsapp'];
 const MAX_ATTEMPTS = 5;
@@ -286,8 +287,17 @@ async function notify({ userId, title, body, eventType, entityType, entityId, ac
 async function notifyRoles(roles, message, opts = {}) {
   const client = clientFor(opts);
   const users = await client.query('SELECT id, name, email, role FROM users WHERE is_active = true');
-  const roleSet = new Set(Array.isArray(roles) ? roles : [roles]);
-  const targets = users.rows.filter((user) => roleSet.has(user.role) && user.id !== message.excludeUserId);
+  // Legacy and canonical keys are equivalent here (services/roles.js); with a projectId only people whose seats cover
+  // the project are told, so an alert never names a project its reader cannot open.
+  const wanted = Array.isArray(roles) ? roles : [roles];
+  let targets = users.rows.filter((user) => roleMatches(user.role, wanted) && user.id !== message.excludeUserId);
+  if (message.projectId != null && targets.length) {
+    const seats = (await client.query(
+      'SELECT user_id, project_id, expires_at FROM user_project_roles WHERE user_id = ANY($1)', [targets.map((u) => u.id)]
+    )).rows.filter((s) => !s.expires_at || new Date(s.expires_at).getTime() >= Date.now() - 86400000);
+    targets = targets.filter((user) => seats.some((s) => Number(s.user_id) === Number(user.id)
+      && (s.project_id == null || Number(s.project_id) === Number(message.projectId))));
+  }
   const results = [];
   for (const user of targets) {
     const result = await notify({ ...message, userId: user.id, user }, { ...opts, client });

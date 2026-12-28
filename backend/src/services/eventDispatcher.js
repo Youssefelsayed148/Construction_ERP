@@ -28,6 +28,27 @@ function parseJson(v) {
   try { return JSON.parse(v); } catch (e) { return {}; }
 }
 
+// Which project an event belongs to: the payload says, else the record itself. Alerts by role go only to people with a
+// seat on that project. An unknown entity type has no project and is announced to every holder, as before.
+const PROJECT_TABLES = Object.freeze({
+  permit: 'permits', permits: 'permits', wir: 'wirs', ncr: 'ncrs', observation: 'observations', incident: 'incidents',
+  engineer_instruction: 'engineer_instructions', material_inspection_request: 'material_inspection_requests',
+  mir: 'material_inspection_requests', transmittal: 'transmittals', project_rfi: 'project_rfis', rfi: 'project_rfis',
+  purchase_order: 'purchase_orders', purchase_orders: 'purchase_orders', purchase_request: 'purchase_requests',
+  invoice: 'invoices', invoices: 'invoices', payment: 'payments', payments: 'payments', variation: 'variations',
+  handover_process: 'handover_processes', expenses: 'expenses', expense: 'expenses',
+});
+
+async function projectOf(evt, opts) {
+  const payload = evt.payload || {};
+  if (payload.project_id != null) return Number(payload.project_id);
+  const table = PROJECT_TABLES[evt.entityType];
+  if (!table || evt.entityId == null) return null;
+  const q = (opts && opts.query) || (opts && opts.client && ((text, params) => opts.client.query(text, params))) || defaultQuery;
+  const row = (await q(`SELECT project_id FROM ${table} WHERE id = $1`, [evt.entityId])).rows[0];
+  return row && row.project_id != null ? Number(row.project_id) : null;
+}
+
 // ---------------------------------------------------------------------------
 // EVENT_ROUTES — the hook surface for later phases. Each handler receives
 // (evt, opts) where evt = { eventType, entityType, entityId, userId,
@@ -60,6 +81,7 @@ async function routeObservationCreated(evt, opts) {
     eventType: evt.eventType,
     entityType: evt.entityType,
     entityId: evt.entityId,
+    projectId: await projectOf(evt, opts),
     excludeUserId: evt.userId,
   }, opts);
 }
@@ -87,6 +109,7 @@ async function routeRfiSubmitted(evt, opts) {
     eventType: evt.eventType,
     entityType: evt.entityType,
     entityId: evt.entityId,
+    projectId: await projectOf(evt, opts),
     excludeUserId: evt.userId,
   }, opts);
 }
@@ -109,6 +132,7 @@ async function routePurchaseRequisitionApproved(evt, opts) {
     eventType: evt.eventType,
     entityType: evt.entityType,
     entityId: evt.entityId,
+    projectId: await projectOf(evt, opts),
   }, opts);
 }
 
@@ -122,6 +146,7 @@ async function routeInvoiceOverdue(evt, opts) {
     eventType: evt.eventType,
     entityType: evt.entityType,
     entityId: evt.entityId,
+    projectId: await projectOf(evt, opts),
   }, opts);
 }
 
@@ -141,6 +166,8 @@ async function routeActionOverdue(evt, opts) {
 async function routeApprovalRequested(evt, opts) {
   // New approval request — let the people who can act on it know.
   const payload = evt.payload || {};
+  // The workflow step already told the people who can decide it (actionService.notifyStepHolders).
+  if (payload.step_holders_notified) return;
   const roles = ['owner', 'admin'];
   if (payload.manager_role) roles.push(payload.manager_role);
   await notificationService.notifyRoles(roles, {
@@ -149,6 +176,7 @@ async function routeApprovalRequested(evt, opts) {
     eventType: evt.eventType,
     entityType: evt.entityType,
     entityId: evt.entityId,
+    projectId: await projectOf(evt, opts),
     excludeUserId: evt.userId,
   }, opts);
 }
@@ -187,13 +215,13 @@ const NOTIFY_RULES = {
   'invoice.created': { roles: ['finance_manager', 'accountant'], label: 'Invoice created' },
   'variation.approved': { roles: ['project_manager', 'finance_manager', 'quantity_surveyor'], label: 'Variation approved' },
   'handover.advanced': { roles: ['project_manager', 'owner'], label: 'Handover advanced' },
-  'wir.submitted': { roles: ['engineer', 'project_manager'], label: 'Work inspection request submitted' },
+  'wir.submitted': { roles: ['qa_qc_manager', 'project_manager'], label: 'Work inspection request submitted' },
 };
 // Families of events named by prefix (the state is the suffix): permit.*, instruction.*, mir.*, transmittal.*.
 const PATTERN_RULES = [
-  ['permit.', { roles: ['project_manager', 'site_supervisor'], label: 'Permit' }],
+  ['permit.', { roles: ['project_manager', 'site_supervisor', 'hse_manager'], label: 'Permit' }],
   ['instruction.', { roles: ['site_supervisor', 'project_manager'], label: 'Instruction' }],
-  ['mir.', { roles: ['storekeeper', 'engineer'], label: 'Material inspection' }],
+  ['mir.', { roles: ['storekeeper', 'qa_qc_manager'], label: 'Material inspection' }],
   ['transmittal.', { roles: ['document_controller', 'project_manager'], label: 'Transmittal' }],
 ];
 
@@ -206,6 +234,7 @@ const notifyRoute = (rule) => async (evt, opts) => {
     eventType: evt.eventType,
     entityType: evt.entityType,
     entityId: evt.entityId,
+    projectId: await projectOf(evt, opts),
     excludeUserId: evt.userId,
   }, opts);
 };
@@ -226,8 +255,34 @@ const EVENT_ROUTES = {
 };
 for (const [eventType, rule] of Object.entries(NOTIFY_RULES)) EVENT_ROUTES[eventType] = notifyRoute(rule);
 
-// The handler for an event type: an exact route, else the family it belongs to, else none.
+// The final result of an approval workflow goes to the person who asked, whatever the module.
+async function routeWorkflowResult(evt, opts) {
+  const payload = evt.payload || {};
+  if (!payload.workflow_result || payload.requester_id == null || Number(payload.requester_id) === Number(evt.userId)) return;
+  if (evt.eventType === 'purchase_requisition.approved') return; // its own route already tells the requester
+  const label = String(evt.eventType).split('.')[0].replace(/_/g, ' ');
+  await notificationService.notify({
+    userId: payload.requester_id,
+    title: `Your request was ${payload.workflow_result}: ${label} #${evt.entityId}`,
+    body: evt.userName ? `Decided by ${evt.userName}` : null,
+    eventType: evt.eventType,
+    entityType: evt.entityType,
+    entityId: evt.entityId,
+    idempotencyKey: `${opts.deliveryIdempotencyKey || ''}:requester`,
+  }, opts);
+}
+
+// The handler for an event type: an exact route, else the family it belongs to, else the workflow result, else none.
 function resolveRoute(eventType) {
+  const base = roleRoute(eventType);
+  if (!/\.(approved|rejected)$/.test(String(eventType))) return base;
+  return async (evt, opts = {}) => {
+    if (base) await base(evt, opts);
+    await routeWorkflowResult(evt, opts);
+  };
+}
+
+function roleRoute(eventType) {
   if (Object.prototype.hasOwnProperty.call(EVENT_ROUTES, eventType)) return EVENT_ROUTES[eventType];
   const family = PATTERN_RULES.find(([prefix]) => String(eventType).startsWith(prefix));
   return family ? notifyRoute({ ...family[1], prefixed: true }) : null;

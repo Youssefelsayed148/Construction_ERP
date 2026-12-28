@@ -121,6 +121,9 @@ async function buildFixture() {
   await q(`INSERT INTO users (id, name, email, role, is_active) VALUES ($1,$2,$3,$4,$5)`, [20, 'Consultant Rep', 'c@x.com', 'consultant', true]);
   await q(`INSERT INTO users (id, name, email, role, is_active) VALUES ($1,$2,$3,$4,$5)`, [4, 'PM', 'pm@x.com', 'project_manager', true]);
   await q(`INSERT INTO users (id, name, email, role, is_active) VALUES ($1,$2,$3,$4,$5)`, [6, 'Supervisor', 's@x.com', 'site_supervisor', true]);
+  // The PM has a seat on the project: project alerts reach only people who can open it.
+  await q('CREATE TABLE IF NOT EXISTS user_project_roles (id SERIAL PRIMARY KEY, user_id INTEGER, project_id INTEGER, role_id INTEGER, expires_at DATE)');
+  await q('INSERT INTO user_project_roles (user_id, project_id, role_id) VALUES ($1, $2, $3)', [4, 1, 1]);
   await q(`INSERT INTO organizations (id, name, org_type) VALUES ($1,$2,$3)`, [5, 'Consultant Org', 'consultant']);
   await q(`INSERT INTO organizations (id, name, org_type) VALUES ($1,$2,$3)`, [9, 'Other Consultant', 'consultant']);
   await q(`INSERT INTO organization_users (id, organization_id, user_id, role_at_org, is_active) VALUES ($1,$2,$3,$4,$5)`, [1, 5, 20, 'engineer', true]);

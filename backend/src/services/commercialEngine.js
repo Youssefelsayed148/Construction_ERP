@@ -315,7 +315,7 @@ async function decideVariation(q, variationId, user, decision, comment, { approv
   const result = await workflowEngineRef().recordDecision(variation.workflow_instance_id, null, user.id, decision, comment || null, {
     query: q, role: user.role, userName: user.name,
   });
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) throw workflowEngineRef().decisionError(result);
 
   // Source status mirrors the workflow's current step (catalog states).
   const wf = (await q('SELECT * FROM workflow_instances WHERE id = $1', [variation.workflow_instance_id])).rows[0];

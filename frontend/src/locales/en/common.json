@@ -128,6 +128,8 @@
     "dismiss": "Dismiss"
   },
   "dialogs": {
+    "overrideReasonTitle": "Decide for another role",
+    "overrideReasonLabel": "Reason (kept on record)",
     "typeToConfirm": "Type \"{value}\" to confirm.",
     "handoverClaimTitle": "New warranty claim",
     "handoverClaimLabel": "Claim title",

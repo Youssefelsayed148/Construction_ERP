@@ -1,4 +1,12 @@
 {
+  "approval_own_request": "لا يمكنك اعتماد طلبك أو رفضه بنفسك.",
+  "approval_step_not_yours": "هذه الخطوة بانتظار دور آخر.",
+  "approval_override_reason_required": "هذه الخطوة تخص دورًا آخر. اكتب سببًا لاتخاذ القرار بنفسك.",
+  "approval_amount_exceeded": "المبلغ أعلى من الحد المسموح به لهذه الخطوة.",
+  "approval_already_processed": "تم البت في هذا الطلب من قبل.",
+  "approval_step_changed": "انتقل الطلب إلى خطوة أخرى. حدّث الصفحة وحاول مرة أخرى.",
+  "approval_step_not_pending": "لا توجد خطوة في هذا الطلب بانتظار قرار.",
+  "workflow_not_found": "لم يتم العثور على مسار الموافقة.",
   "labor_payment_posted": "لا يمكن حذف دفعات العمالة التي تم احتساب تكلفتها أو ترحيلها.",
   "projectIdMismatch": "معرّفات المشروع المقدمة غير متطابقة.",
   "invalidProjectId": "أدخل معرّف مشروع صحيحًا.",

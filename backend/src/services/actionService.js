@@ -21,6 +21,7 @@
 const { query: defaultQuery } = require('../config/database');
 const notificationService = require('./notificationService');
 const { svcError } = require('../utils/serviceErrors');
+const { roleMatches, rolesServedBy } = require('./roles');
 
 const OPEN_STATUSES = ['open', 'in_progress'];
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
@@ -164,7 +165,7 @@ async function createForWorkflowStep(instance, stepInstance, templateStep, opts 
     dueDate = new Date(Date.now() + slaHours * 3600 * 1000);
   }
 
-  return createActionItem({
+  const item = await createActionItem({
     source_type: 'workflow_step',
     source_id: instance.entity_id,
     project_id: instance.project_id,
@@ -179,6 +180,33 @@ async function createForWorkflowStep(instance, stepInstance, templateStep, opts 
     workflow_instance_id: instance.id,
     workflow_step_instance_id: stepInstance.id,
   }, opts);
+  await notifyStepHolders(client, item, instance, stepInstance, templateStep, opts);
+  return item;
+}
+
+// A step that waits for a role tells the people who can decide it on this project: never the requester (they cannot
+// approve their own request) nor whoever just moved it here. A step assigned to one user was announced on creation.
+async function notifyStepHolders(client, item, instance, stepInstance, templateStep, opts = {}) {
+  if (opts.notify === false || item.assigned_user_id != null || !templateStep) return;
+  const allowedRoles = opts.stepAllowedRoles || [stepInstance.assigned_role].filter(Boolean);
+  if (!allowedRoles.length) return;
+  const people = await require('./approvalActors').peopleForStep(client, {
+    step: templateStep, allowedRoles, projectId: instance.project_id,
+    excludeUserIds: [instance.requester_id, opts.actorUserId].filter((v) => v != null),
+  });
+  for (const person of people) {
+    await notificationService.notify({
+      userId: person.id,
+      user: person,
+      title: `Waiting for your decision: ${item.title}`,
+      body: item.due_date ? `Due ${toDate(item.due_date).toISOString().slice(0, 10)}` : null,
+      eventType: 'approval.step_waiting',
+      entityType: 'action_item',
+      entityId: item.id,
+      actionItemId: item.id,
+      idempotencyKey: `action-item:${item.id}`,
+    }, { client });
+  }
 }
 
 // The step was decided → close its action item.
@@ -294,7 +322,7 @@ function buildBuckets(items, userId, userRoles = [], now = new Date()) {
       && Number(item.delegated_to_user_id) !== uid;
     const mine = (item.assigned_user_id != null && Number(item.assigned_user_id) === uid)
       || (item.delegated_to_user_id != null && Number(item.delegated_to_user_id) === uid)
-      || (item.assigned_role != null && roleSet.has(String(item.assigned_role)));
+      || (item.assigned_role != null && [...roleSet].some((r) => roleMatches(r, [String(item.assigned_role)])));
 
     if (item.status === 'completed' || item.status === 'cancelled') {
       const completedAt = toDate(item.completed_at);
@@ -328,7 +356,7 @@ async function listForUser(userId, opts = {}) {
   const userRes = await client.query('SELECT id, role FROM users WHERE id = $1', [userId]);
   const legacyRole = userRes.rows[0] ? userRes.rows[0].role : null;
   const upr = await client.query(
-    'SELECT r.key AS role_key FROM user_project_roles upr LEFT JOIN roles r ON r.id = upr.role_id WHERE upr.user_id = $1',
+    'SELECT upr.project_id, r.key AS role_key FROM user_project_roles upr LEFT JOIN roles r ON r.id = upr.role_id WHERE upr.user_id = $1',
     [userId]
   );
   const userRoles = [legacyRole, ...upr.rows.map((r) => r.role_key)].filter(Boolean);
@@ -338,12 +366,16 @@ async function listForUser(userId, opts = {}) {
     [userId]
   );
   const roleItems = userRoles.length
-    ? (await client.query('SELECT * FROM action_items WHERE assigned_role = ANY($1)', [userRoles])).rows
+    ? (await client.query('SELECT * FROM action_items WHERE assigned_role = ANY($1)', [rolesServedBy(userRoles)])).rows
     : [];
+  // A role-wide item of a project the user has no seat on is not theirs. Users without any seat row keep the old view.
+  const companyWide = upr.rows.length === 0 || upr.rows.some((r) => r.project_id == null);
+  const projects = new Set(upr.rows.map((r) => Number(r.project_id)));
+  const visibleRoleItems = roleItems.filter((it) => companyWide || it.project_id == null || projects.has(Number(it.project_id)));
 
   const seen = new Set();
   const items = [];
-  for (const it of [...mine.rows, ...roleItems]) {
+  for (const it of [...mine.rows, ...visibleRoleItems]) {
     if (seen.has(it.id)) continue;
     seen.add(it.id);
     items.push(it);

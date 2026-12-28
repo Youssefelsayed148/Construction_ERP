@@ -184,7 +184,7 @@ describePg('A2.2 replenishment through the PR workflow (real PostgreSQL, real ap
     await evaluate(s);
     const [pr] = await prsFor(s);
     expect(pr.budget_check).toMatchObject({ status: 'ok' });
-    const decided = await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve', comment: 'ok' });
+    const decided = await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve', comment: 'within budget' });
     expect(decided.status).toBe(200);
     expect((await one('SELECT status FROM purchase_requests WHERE id = $1', [pr.id])).status).toBe('authority_approval');
   });
@@ -194,7 +194,7 @@ describePg('A2.2 replenishment through the PR workflow (real PostgreSQL, real ap
     await evaluate(s);
     const [pr] = await prsFor(s);
     expect(pr.budget_check).toMatchObject({ status: 'over_budget' });
-    const refused = await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve' });
+    const refused = await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve', comment: 'owner decision' });
     expect(refused.status).toBe(400);
     expect(refused.body.error_code).toBe('pr_over_budget');
     expect(refused.body.error_params).toMatchObject({ requested: 500, remaining: 100 });
@@ -217,7 +217,7 @@ describePg('A2.2 replenishment through the PR workflow (real PostgreSQL, real ap
     await evaluate(s);
     const [pr] = await prsFor(s);
     expect(pr.budget_check.status).toBe('no_budget');
-    expect((await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve' })).status).toBe(200);
+    expect((await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve', comment: 'owner decision' })).status).toBe(200);
   });
 
   test('a manual PR carries location, cost code and work package too, and gets the same budget check on submit', async () => {
@@ -288,7 +288,7 @@ describePg('A2.2 replenishment through the PR workflow (real PostgreSQL, real ap
     const s = await scenario({ budget: 100 });
     await evaluate(s);
     const [pr] = await prsFor(s);
-    expect((await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve' })).body.error_code).toBe('pr_over_budget');
+    expect((await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve', comment: 'owner decision' })).body.error_code).toBe('pr_over_budget');
     const fine = await scenario({ budget: 100000 });
     await evaluate(fine);
     const [ok] = await prsFor(fine);

@@ -23,6 +23,9 @@ const { query: defaultQuery } = require('../config/database');
 
 const { query } = require('../config/database');
 const actionService = require('./actionService');
+const approvalActors = require('./approvalActors');
+const notificationService = require('./notificationService');
+const { TOP_ROLES } = require('./roles');
 const { fireEvent } = require('../utils/activity');
 
 // Mirrors the legacy map (kept in one place: the migration seeds it into the
@@ -66,7 +69,7 @@ const REJECTED_STATUS = {
 // admin). B5 (C-PROC-001): without the canonical keys an owner_ceo user was
 // refused at every step of a purchase requisition despite holding the
 // procurement and approvals grants.
-const PRIVILEGED_ROLES = ['owner', 'admin', 'owner_ceo', 'coo'];
+const PRIVILEGED_ROLES = TOP_ROLES;
 
 // ---------------------------------------------------------------------------
 // Internals
@@ -109,6 +112,8 @@ function stepApplicable(step, context) {
   if (conditions.skip_if_module && moduleName && Array.isArray(conditions.skip_if_module)) {
     if (conditions.skip_if_module.includes(moduleName)) return false;
   }
+  // The reverse: a step that exists for the named modules only (the contracts review of a subcontract).
+  if (Array.isArray(conditions.only_modules) && !conditions.only_modules.includes(moduleName)) return false;
   return true;
 }
 
@@ -144,8 +149,8 @@ function allowedRolesFor(step, context) {
   return [];
 }
 
-async function loadInstance(client, instanceId) {
-  const r = await client.query('SELECT * FROM workflow_instances WHERE id = $1', [instanceId]);
+async function loadInstance(client, instanceId, { lock = false } = {}) {
+  const r = await client.query(`SELECT * FROM workflow_instances WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [instanceId]);
   return r.rows[0] || null;
 }
 
@@ -157,10 +162,10 @@ async function loadStepInstances(client, instanceId) {
   return r.rows;
 }
 
-async function recordAction(client, { instance, step, userId, userName, role, decision, comment }) {
+async function recordAction(client, { instance, step, userId, userName, role, decision, comment, authority = null }) {
   await client.query(
-    `INSERT INTO workflow_actions (instance_id, step_instance_id, step_key, user_id, user_name, user_role, decision, comment)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    `INSERT INTO workflow_actions (instance_id, step_instance_id, step_key, user_id, user_name, user_role, decision, comment, decided_via, delegation_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [
       instance.id,
       step ? step.id : null,
@@ -170,6 +175,9 @@ async function recordAction(client, { instance, step, userId, userName, role, de
       role || null,
       decision,
       comment || null,
+      // 'designated' (own step), 'delegated' or 'override' (a company authority stepping in, always with a reason)
+      authority && authority.via ? authority.via : null,
+      authority && authority.delegation ? authority.delegation.id : null,
     ]
   );
 }
@@ -224,10 +232,24 @@ async function startWorkflow(templateKey, entityType, entityId, context, opts = 
   const instanceRow = await loadInstance(client, instanceId);
   if (firstStepInstance && instanceRow) {
     const templateStep = steps.find((s) => s.step_key === firstStepInstance.step_key);
-    await actionService.createForWorkflowStep(instanceRow, firstStepInstance, templateStep, { client });
+    await actionService.createForWorkflowStep(instanceRow, firstStepInstance, templateStep, { client, stepAllowedRoles: allowedRolesFor(templateStep, ctx) });
   }
 
   return getInstance(client, instanceId);
+}
+
+// The requester hears about each approval on the way, not only the final result (which travels as a module event).
+async function notifyRequesterOfProgress(client, instance, step, next, actor) {
+  if (instance.requester_id == null || num(instance.requester_id) === num(actor.userId)) return;
+  await notificationService.notify({
+    userId: instance.requester_id,
+    title: `${step.name || step.step_key} approved: ${instance.template_key === 'legacy_module_approval' ? instance.entity_type : instance.template_key} #${instance.entity_id}`,
+    body: `${actor.userName || 'An approver'} approved it. Next: ${next.name || next.step_key}.`,
+    eventType: 'approval.step_approved',
+    entityType: instance.entity_type,
+    entityId: instance.entity_id,
+    idempotencyKey: `workflow-step:${step.id}:approved:${new Date(step.opened_at || 0).getTime()}`,
+  }, { client });
 }
 
 // Workflow module -> catalog event name. The PR workflow (module 'purchase_request') publishes under the
@@ -248,7 +270,7 @@ async function emitModuleEvent(client, instance, outcome, actor) {
     entityType: moduleName,
     entityId: instance.entity_id,
     userId: actor.userId, userName: actor.userName, userRole: actor.role,
-    payload: { requester_id: instance.requester_id, module_name: moduleName, request_type: context.request_type },
+    payload: { requester_id: instance.requester_id, project_id: instance.project_id ?? null, module_name: moduleName, request_type: context.request_type, workflow_result: outcome },
   }, { query: (text, params) => client.query(text, params) });
 }
 
@@ -308,6 +330,13 @@ async function syncExternalState(instanceId, stepKey, actor, opts = {}) {
 // recordDecision
 // ---------------------------------------------------------------------------
 
+const refusal = (statusCode, error_code, error, error_params = {}) => ({ ok: false, statusCode, error, error_code, error_params });
+
+// Services that wrap recordDecision turn a refusal into a typed HTTP error with this (a bare Error answered 500).
+function decisionError(result) {
+  return Object.assign(new Error(result.error), { status: result.statusCode, error_code: result.error_code, error_params: result.error_params || {} });
+}
+
 async function recordDecision(instanceId, stepId, userId, decision, comment, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
   const role = opts.role || null;
@@ -315,54 +344,57 @@ async function recordDecision(instanceId, stepId, userId, decision, comment, opt
   // A system actor (the replenishment sweep) may complete the requester's own steps and nothing else.
   const system = opts.system === true;
 
-  const instance = await loadInstance(client, instanceId);
-  if (!instance) return { ok: false, ...err(404, 'Workflow instance not found') };
+  // Lock the instance: two people deciding one step at the same moment queue here and the second sees the new state.
+  const instance = await loadInstance(client, instanceId, { lock: true });
+  if (!instance) return refusal(404, 'workflow_not_found', 'Workflow instance not found');
 
-  if (instance.status !== 'active') {
-    return { ok: false, statusCode: 400, error: 'Request already processed' };
-  }
+  if (instance.status !== 'active') return refusal(400, 'approval_already_processed', 'Request already processed');
 
   const stepInstances = await loadStepInstances(client, instanceId);
   let current = stepInstances.find((s) => s.step_key === instance.current_step_key && s.status === 'pending');
-  if (!current) {
-    return { ok: false, statusCode: 400, error: 'No pending step on this workflow instance' };
-  }
+  if (!current) return refusal(400, 'approval_step_not_pending', 'No pending step on this workflow instance');
   if (stepId != null && num(stepId) !== num(current.id)) {
-    return { ok: false, statusCode: 400, error: 'Decision does not target the current step' };
+    return refusal(400, 'approval_step_changed', 'Decision does not target the current step');
   }
 
   const steps = await loadSteps(client, instance.template_id);
   const templateStep = steps.find((s) => s.step_key === current.step_key);
   const context = parseJson(instance.context);
 
-  // Self-approval guard — ported from the legacy control (approvals.js: requester_id === userId && role not
-  // owner/admin -> 403). It guards DECISIONS, not the requester's own steps: a step whose resolver is 'requester'
-  // (Draft, Submit, Delivered, Closed...) is exactly the requester's action, so the requester completes it.
-  // Before this, only an owner, an admin or the system could submit a requisition or issue an order: the
-  // requester of any other role was refused at their own Draft step.
+  // A step whose resolver is 'requester' (Draft, Submit, Delivered, Closed...) is the requester's own action, never an
+  // approval: the requester completes it, or the system for a system-raised request.
   const requesterStep = Boolean(templateStep && templateStep.resolver_type === 'requester');
   const ownRequest = instance.requester_id != null && num(instance.requester_id) === num(userId);
-  if (!system && ownRequest && !requesterStep && !PRIVILEGED_ROLES.includes(role)) {
-    return { ok: false, statusCode: 403, error: 'You cannot approve or reject your own request' };
-  }
-
-  // Authorization — mirrors the legacy stage checks (module manager map at the
-  // manager stage; owner/admin only at the owner stage; privileged bypass).
-  const allowed = PRIVILEGED_ROLES.includes(role) ||
-    (system && requesterStep) ||
-    (requesterStep && ownRequest) ||
-    allowedRolesFor(templateStep, context).includes(role);
-
-  if (!allowed) {
-    const message = templateStep && templateStep.step_key === 'manager_review'
-      ? (decision === 'reject' ? 'Not authorized to reject this module at manager stage' : 'Not authorized to approve this module at manager stage')
-      : `Only owner or admin can ${decision} at this stage`;
-    return { ok: false, statusCode: 403, error: message };
-  }
-
   const amount = context.amount != null ? num(context.amount) : null;
-  if (templateStep && templateStep.amount_threshold != null && amount != null && amount > Number(templateStep.amount_threshold)) {
-    return { ok: false, statusCode: 403, error: 'Amount exceeds the authority threshold for this step' };
+  let authority = null;
+  if (!(requesterStep && (system || ownRequest))) {
+    authority = await approvalActors.resolveAuthority(client, {
+      user: { id: userId, role },
+      step: templateStep,
+      allowedRoles: allowedRolesFor(templateStep, context),
+      assignedUserId: current.assigned_user_id,
+      projectId: instance.project_id,
+      requesterId: requesterStep ? null : instance.requester_id,
+      moduleName: context.module_name || instance.entity_type,
+      amount,
+    });
+    if (authority.via == null) {
+      if (authority.ownRequest) return refusal(403, 'approval_own_request', 'You cannot approve or reject your own request');
+      const message = templateStep && templateStep.step_key === 'manager_review'
+        ? (decision === 'reject' ? 'Not authorized to reject this module at manager stage' : 'Not authorized to approve this module at manager stage')
+        : `Your role cannot ${decision} at this stage`;
+      return refusal(403, 'approval_step_not_yours', message, { step: current.step_key });
+    }
+    // A company authority acting outside their own step, or on their own request, must say why: the reason is kept on the
+    // decision. Completing a requester's step on their behalf is not an approval and needs none.
+    if ((authority.via === 'override' || authority.needsReason) && !requesterStep && ['approve', 'reject'].includes(decision) && String(comment || '').trim().length < 3) {
+      return refusal(400, 'approval_override_reason_required', 'A written reason is required to decide a step that belongs to another role', { step: current.step_key });
+    }
+  }
+
+  if (templateStep && templateStep.amount_threshold != null && amount != null && amount > Number(templateStep.amount_threshold)
+    && !(authority && authority.via === 'override')) {
+    return refusal(403, 'approval_amount_exceeded', 'Amount exceeds the authority threshold for this step', { amount, limit: Number(templateStep.amount_threshold) });
   }
 
   const now = new Date();
@@ -391,13 +423,14 @@ async function recordDecision(instanceId, stepId, userId, decision, comment, opt
       );
       await applySourceStatus(client, instance, 'approved');
     }
-    await recordAction(client, { instance, step: current, userId, userName, role, decision: 'approve', comment });
+    await recordAction(client, { instance, step: current, userId, userName, role, decision: 'approve', comment, authority });
     // Phase 7: action items — close the decided step's, open the next step's.
     await actionService.closeForWorkflowStep(instanceId, current.id, 'completed', { client });
     if (next) {
       const nextStepInstance = (await loadStepInstances(client, instanceId)).find((s) => s.step_key === next.step_key);
       const instanceRow = await loadInstance(client, instanceId);
-      await actionService.createForWorkflowStep(instanceRow, nextStepInstance, next, { client });
+      await actionService.createForWorkflowStep(instanceRow, nextStepInstance, next, { client, stepAllowedRoles: allowedRolesFor(next, context), actorUserId: userId });
+      if (!requesterStep) await notifyRequesterOfProgress(client, instance, current, next, { userId, userName });
     } else {
       await emitModuleEvent(client, instance, 'approved', { userId, userName, role });
     }
@@ -421,7 +454,7 @@ async function recordDecision(instanceId, stepId, userId, decision, comment, opt
       [instanceId, now, null]
     );
     await applySourceStatus(client, instance, 'rejected');
-    await recordAction(client, { instance, step: current, userId, userName, role, decision: 'reject', comment });
+    await recordAction(client, { instance, step: current, userId, userName, role, decision: 'reject', comment, authority });
     await actionService.closeForWorkflowStep(instanceId, current.id, 'rejected', { client });
     await emitModuleEvent(client, instance, 'rejected', { userId, userName, role });
     const fresh = await getInstance(client, instanceId);
@@ -446,7 +479,7 @@ async function recordDecision(instanceId, stepId, userId, decision, comment, opt
       `UPDATE workflow_step_instances SET status = 'pending', assigned_role = $1, assigned_user_id = $6, opened_at = $4, completed_at = $5 WHERE instance_id = $2 AND step_key = $3`,
       [resolveAssignedRole(previous, context), instanceId, previous.step_key, now, null, resolveAssignedUser(previous, context)]
     );
-    await recordAction(client, { instance, step: current, userId, userName, role, decision: 'return', comment });
+    await recordAction(client, { instance, step: current, userId, userName, role, decision: 'return', comment, authority });
     // Phase 7: rework loop — close the returned step's item, raise one for the
     // re-opened previous step.
     await actionService.closeForWorkflowStep(instanceId, current.id, 'completed', { client });
@@ -474,7 +507,7 @@ async function recordDecision(instanceId, stepId, userId, decision, comment, opt
        WHERE workflow_step_instance_id = $3 AND status IN ('open','in_progress')`,
       [target, now, current.id]
     );
-    await recordAction(client, { instance, step: current, userId, userName, role, decision: 'reassign', comment });
+    await recordAction(client, { instance, step: current, userId, userName, role, decision: 'reassign', comment, authority });
     const fresh = await getInstance(client, instanceId);
     return { ok: true, statusCode: 200, outcome: 'reassigned', stage: current.step_key, workflow: fresh };
   }
@@ -486,18 +519,15 @@ async function recordDecision(instanceId, stepId, userId, decision, comment, opt
 // getPendingFor
 // ---------------------------------------------------------------------------
 
+async function templateStepOf(client, instance, stepKey) {
+  return (await loadSteps(client, instance.template_id)).find((s) => s.step_key === stepKey) || null;
+}
+
 async function getPendingFor(userId, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
   const role = opts.role || null;
   const userRes = await client.query('SELECT role FROM users WHERE id = $1', [userId]);
-  const legacyRole = userRes.rows[0] ? userRes.rows[0].role : null;
-  const upr = await client.query(
-    'SELECT r.key AS role_key FROM user_project_roles upr LEFT JOIN roles r ON r.id = upr.role_id WHERE upr.user_id = $1',
-    [userId]
-  );
-  const roleSet = new Set();
-  if (legacyRole) roleSet.add(legacyRole);
-  for (const r of upr.rows) if (r.role_key) roleSet.add(r.role_key);
+  const userRole = userRes.rows[0] ? userRes.rows[0].role : role;
 
   const active = await client.query(
     "SELECT * FROM workflow_instances WHERE status = 'active' ORDER BY updated_at DESC"
@@ -508,7 +538,9 @@ async function getPendingFor(userId, opts = {}) {
     const current = stepInstances.find((s) => s.step_key === instance.current_step_key && s.status === 'pending');
     if (!current) continue;
     const isPrivileged = PRIVILEGED_ROLES.includes(role);
-    const roleMatch = current.assigned_role != null && roleSet.has(current.assigned_role);
+    const roleKeys = await approvalActors.rolesOnProject(client, { userId, role: userRole }, instance.project_id);
+    const step = await templateStepOf(client, instance, current.step_key);
+    const roleMatch = Boolean(step) && approvalActors.rolesSatisfyStep(roleKeys, step, allowedRolesFor(step, parseJson(instance.context)));
     const userMatch = current.assigned_user_id != null && num(current.assigned_user_id) === num(userId);
     const isRequester = instance.requester_id != null && num(instance.requester_id) === num(userId);
     // Requester visibility: they see their own instances read-only.
@@ -572,6 +604,8 @@ async function migrateLegacyApprovals(client) {
     const directToOwner = DIRECT_TO_OWNER_MODULES.includes(ar.module_name);
     const steps = await loadSteps(client, template.id);
     for (const step of steps) {
+      // The contracts review was added later: a request that predates it never waits there.
+      if (!['manager_review', 'owner_review'].includes(step.step_key)) continue;
       const isManager = step.step_key === 'manager_review';
       let status;
       let assignedUser = null;
@@ -666,8 +700,27 @@ async function migrateLegacyApprovals(client) {
 // Parity verifier — the definition of done, checked by script: every
 // approval_requests row has a matching workflow_instances row whose current
 // step/approver matches what the legacy stage logic would compute.
+// Where a two-stage approval finds its project and amount.
+const LEGACY_SOURCES = Object.freeze({
+  expenses: 'SELECT project_id, amount FROM expenses WHERE id = $1',
+  payroll: 'SELECT NULL::integer AS project_id, total_net_salary AS amount FROM payroll_periods WHERE id = $1',
+  project_budgets: 'SELECT project_id, budget_amount AS amount FROM project_budgets WHERE id = $1',
+  sub_contracts: 'SELECT project_id, contract_value AS amount FROM sub_contracts WHERE id = $1',
+  purchase_orders: 'SELECT project_id, total_amount AS amount FROM purchase_orders WHERE id = $1',
+});
+
+async function legacySourceFacts(client, moduleName, recordId) {
+  if (!LEGACY_SOURCES[moduleName]) return null;
+  const row = (await client.query(LEGACY_SOURCES[moduleName], [recordId])).rows[0];
+  if (!row) return null;
+  return { project_id: row.project_id == null ? null : num(row.project_id), amount: row.amount == null ? null : Number(row.amount) };
+}
+
 function expectedLegacyStep(ar) {
   if (ar.status === 'pending') {
+    if (ar.stage === 'contracts_review') {
+      return { step_key: 'contracts_review', assigned_role: 'contracts_manager', status: 'active' };
+    }
     if (ar.stage === 'manager_review') {
       const roles = MODULE_MANAGER_ROLES[ar.module_name] || [];
       return { step_key: 'manager_review', assigned_role: roles[0] || null, status: 'active' };
@@ -735,10 +788,6 @@ async function recordLegacyDecision({ approvalId, userId, userName, role, notes,
     return { statusCode: 400, body: { success: false, error: 'Request already processed' } };
   }
 
-  if (ar.requester_id === userId && role !== 'owner' && role !== 'admin') {
-    return { statusCode: 403, body: { success: false, error: 'You cannot approve or reject your own request' } };
-  }
-
   // The engine owns the state transition. The instance exists for every
   // legacy row (migrateLegacyApprovals), but auto-heal if it is missing.
   let instRes = await client.query('SELECT * FROM workflow_instances WHERE legacy_approval_id = $1', [ar.id]);
@@ -750,6 +799,12 @@ async function recordLegacyDecision({ approvalId, userId, userName, role, notes,
   if (!instance) {
     return { statusCode: 500, body: { success: false, error: 'Workflow instance unavailable' } };
   }
+  // Refresh the project and amount from the record itself: the project check and the delegation caps depend on them.
+  const facts = await legacySourceFacts(client, ar.module_name, ar.request_id);
+  if (facts) {
+    await client.query('UPDATE workflow_instances SET project_id = $1, context = $2 WHERE id = $3',
+      [facts.project_id, JSON.stringify({ ...parseJson(instance.context), amount: facts.amount }), instance.id]);
+  }
 
   const result = await recordDecision(instance.id, null, userId, action, notes || null, {
     client,
@@ -758,7 +813,7 @@ async function recordLegacyDecision({ approvalId, userId, userName, role, notes,
   });
 
   if (!result.ok) {
-    return { statusCode: result.statusCode, body: { success: false, error: result.error } };
+    return { statusCode: result.statusCode, body: { success: false, error: result.error, error_code: result.error_code, error_params: result.error_params || {} } };
   }
 
   // The feature flag keeps the old status mirror reversible for the parity hold.
@@ -784,6 +839,21 @@ async function recordLegacyDecision({ approvalId, userId, userName, role, notes,
   const now = new Date();
   let updated;
   if (action === 'approve') {
+    if (result.outcome === 'forwarded' && result.stage !== 'owner_review') {
+      // An intermediate step (the contracts review): the request moves on to the next reviewer, not yet to the owner.
+      if (mirrorLegacyStatus) {
+        await client.query('UPDATE approval_requests SET stage = $1, updated_at = $2 WHERE id = $3', [result.stage, now, approvalId]);
+        updated = (await client.query('SELECT * FROM approval_requests WHERE id = $1', [approvalId])).rows[0];
+      } else updated = { ...ar, stage: result.stage, updated_at: now };
+      if (logFn) {
+        await logFn({
+          userId, userName, userRole: role, action: 'approve', module: ar.module_name,
+          description: `Reviewed ${ar.request_type} #${ar.request_id} at ${ar.stage}, forwarded to ${result.stage}`,
+          entityId: approvalId, entityType: 'approval_request'
+        });
+      }
+      return { statusCode: 200, body: { success: true, stage: `forwarded_to_${result.stage}`, request: updated } };
+    }
     if (result.outcome === 'forwarded') {
       if (mirrorLegacyStatus) {
         await client.query(
@@ -879,6 +949,9 @@ module.exports = {
   REJECTED_STATUS,
   startWorkflow,
   recordDecision,
+  decisionError,
+  LEGACY_SOURCES,
+  legacySourceFacts,
   emitModuleEvent,
   MODULE_EVENT_PREFIX,
   recordLegacyDecision,

@@ -457,7 +457,7 @@ async function decideCertificate(q, certificateId, user, decision, comment = nul
     throw conflict('payment_certificate_closed', `Certificate ${cert.certificate_number} is ${cert.status}`, { id: cert.id, status: cert.status });
   }
   const result = await workflowEngine.recordDecision(cert.workflow_instance_id, null, user.id, decision, comment, { query: q, role: user.role, userName: user.name });
-  if (!result.ok) throw new (require('./commercialErrors').CommercialError)(403, 'certificate_decision_refused', result.error, { id: cert.id });
+  if (!result.ok) throw workflowEngine.decisionError(result);
   const wf = (await q('SELECT status, current_step_key FROM workflow_instances WHERE id = $1', [cert.workflow_instance_id])).rows[0];
   let status = wf.current_step_key === 'certified' ? 'finance_review' : wf.current_step_key;
   if (wf.status === 'approved') status = 'certified';

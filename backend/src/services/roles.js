@@ -55,4 +55,11 @@ function expandRoles(roles) {
 
 const roleMatches = (role, roles) => Boolean(role) && expandRoles(roles).includes(role);
 
-module.exports = { CANONICAL_FOR, LEGACY_FOR, TOP_ROLES, isTopRole, expandRoles, roleMatches };
+// The reverse question: which role keys, written in a rule, does a holder of `roles` serve?
+const ALL_MAPPED = [...new Set([...Object.keys(CANONICAL_FOR), ...Object.keys(LEGACY_FOR)])];
+function rolesServedBy(roles) {
+  const held = [].concat(roles || []).filter(Boolean);
+  return [...new Set([...held, ...ALL_MAPPED.filter((key) => held.some((role) => roleMatches(role, [key])))])];
+}
+
+module.exports = { CANONICAL_FOR, LEGACY_FOR, TOP_ROLES, isTopRole, expandRoles, roleMatches, rolesServedBy };

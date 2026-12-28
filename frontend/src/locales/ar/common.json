@@ -127,6 +127,8 @@
     "dismiss": "إغلاق"
   },
   "dialogs": {
+    "overrideReasonTitle": "اتخاذ القرار نيابة عن دور آخر",
+    "overrideReasonLabel": "السبب (يُحفظ في السجل)",
     "typeToConfirm": "اكتب \"{value}\" للتأكيد.",
     "handoverClaimTitle": "مطالبة ضمان جديدة",
     "handoverClaimLabel": "عنوان المطالبة",

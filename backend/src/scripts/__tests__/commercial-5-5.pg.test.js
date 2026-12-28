@@ -788,7 +788,7 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
     const before = await projectCost(pA);
     const invoice = await makeServiceInvoice({ total: 1140, tax: 140, approve: false });
     const url = `/api/procurement/invoices/${invoice.id}/workflow`;
-    expect((await call('POST', `${url}/decide`, users.owner, { decision: 'approve' })).body.error_code).toBe('workflow_not_started');
+    expect((await call('POST', `${url}/decide`, users.owner, { decision: 'approve', comment: 'owner decision' })).body.error_code).toBe('workflow_not_started');
     const started = await call('POST', `${url}/start`, users.owner);
     expect(started.status).toBe(200);
     expect(started.body.data.workflow).toMatchObject({ status: 'active', current_step_key: 'match_certificate' });
@@ -796,10 +796,10 @@ describePg('5.5 commercial and finance (real PostgreSQL, real app)', () => {
     expect(await projectCost(pA)).toBeCloseTo(before, 2);                                  // nothing accrued yet
     const m = await call('POST', `${url}/decide`, users.owner, { decision: 'approve', comment: 'matched' });
     expect(m.body.data.workflow.current_step_key).toBe('ap_review');
-    const ap = await call('POST', `${url}/decide`, users.owner, { decision: 'approve' });
+    const ap = await call('POST', `${url}/decide`, users.owner, { decision: 'approve', comment: 'owner decision' });
     expect(ap.body.data.workflow.current_step_key).toBe('approval');
     expect(await projectCost(pA)).toBeCloseTo(before, 2);                                  // still nothing: the approval step is next
-    const approval = await call('POST', `${url}/decide`, users.owner, { decision: 'approve' });
+    const approval = await call('POST', `${url}/decide`, users.owner, { decision: 'approve', comment: 'owner decision' });
     expect(approval.status).toBe(200);
     expect(approval.body.data.approval.invoice.status).toBe('approved');
     expect(await projectCost(pA)).toBeCloseTo(before + 1000, 2);                           // accrued exactly once

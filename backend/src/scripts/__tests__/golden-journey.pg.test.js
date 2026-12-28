@@ -147,7 +147,7 @@ describePg('golden journey: contract -> setup -> procure-to-pay (with RFQ) -> si
     expect(num(pr.amount)).toBe(QTY * PRICE); // RECONCILE: PR amount = qty x estimated price
     expect((await call('POST', `/api/procurement/pr/${pr.id}/submit`)).status).toBe(200);
     for (let i = 0; i < 3 && (await one('SELECT status FROM purchase_requests WHERE id = $1', [pr.id])).status !== 'procurement'; i += 1) {
-      expect((await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve' })).status).toBe(200);
+      expect((await call('POST', `/api/procurement/pr/${pr.id}/decide`, { decision: 'approve', comment: 'owner decision' })).status).toBe(200);
     }
     expect((await one('SELECT status FROM purchase_requests WHERE id = $1', [pr.id])).status).toBe('procurement');
     const prLine = (await all('SELECT * FROM purchase_request_lines WHERE purchase_request_id = $1', [pr.id]))[0];
@@ -182,7 +182,7 @@ describePg('golden journey: contract -> setup -> procure-to-pay (with RFQ) -> si
     expect((await call('POST', `/api/procurement/award-recommendations/${awardRes.body.data.id}/submit`)).status).toBe(200);
     let awardStatus = 'submitted';
     for (let i = 0; i < 4 && awardStatus !== 'approved'; i += 1) {
-      const decided = await call('POST', `/api/procurement/award-recommendations/${awardRes.body.data.id}/decide`, { decision: 'approve' });
+      const decided = await call('POST', `/api/procurement/award-recommendations/${awardRes.body.data.id}/decide`, { decision: 'approve', comment: 'owner decision' });
       expect(decided.status).toBe(200);
       awardStatus = decided.body.data.status;
     }
@@ -198,7 +198,7 @@ describePg('golden journey: contract -> setup -> procure-to-pay (with RFQ) -> si
     const po = poRes.body.data;
     expect((await call('POST', `/api/procurement/po/${po.id}/issue`)).status).toBe(200);
     for (let i = 0; i < 6 && (await one('SELECT status FROM purchase_orders WHERE id = $1', [po.id])).status !== 'issued'; i += 1) {
-      expect((await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve' })).status).toBe(200);
+      expect((await call('POST', `/api/procurement/po/${po.id}/decide`, { decision: 'approve', comment: 'owner decision' })).status).toBe(200);
     }
     expect((await one('SELECT status FROM purchase_orders WHERE id = $1', [po.id])).status).toBe('issued');
     const poLine = (await all('SELECT * FROM purchase_order_lines WHERE purchase_order_id = $1', [po.id]))[0];

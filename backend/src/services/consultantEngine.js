@@ -21,6 +21,7 @@
 'use strict';
 
 const { canExternalViewDocument } = require('./documentVisibility');
+const { isTopRole } = require('./roles');
 
 const { query: defaultQuery } = require('../config/database');
 const { nextNumber } = require('./numbering');
@@ -405,7 +406,7 @@ async function recordRfiResponse(q, { rfi_id, stage = 'official_response', user,
         : previousStage === 'official_response' ? ['acknowledgement'] : [];
   if (!expected.includes(stage)) throw new Error(`RFI stage ${stage} cannot follow ${previousStage || 'submission'}`);
   if (stage === 'acknowledgement') {
-    if (toNum(rfi.raised_by) !== toNum(user.id) && !['owner', 'admin'].includes(user.role)) {
+    if (toNum(rfi.raised_by) !== toNum(user.id) && !isTopRole(user.role)) {
       throw new Error('Only the RFI requester can acknowledge the response');
     }
   } else {

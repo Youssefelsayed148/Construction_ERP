@@ -299,7 +299,7 @@ async function decideSupplierInvoice(q, invoiceId, user, decision, comment = nul
   const before = (await q('SELECT status, current_step_key FROM workflow_instances WHERE id = $1', [inv.workflow_instance_id])).rows[0];
   if (before.status !== 'active') throw conflict('workflow_closed', `The workflow is ${before.status}`, { id: inv.id, status: before.status });
   const result = await workflowEngine.recordDecision(inv.workflow_instance_id, null, user.id, decision, comment, { query: q, role: user.role, userName: user.name });
-  if (!result.ok) throw new CommercialError(403, 'supplier_invoice_decision_refused', result.error, { id: inv.id });
+  if (!result.ok) throw workflowEngine.decisionError(result);
   let approval = null;
   if (decision === 'approve' && before.current_step_key === 'approval') {
     try { approval = await procurement.approveSupplierInvoice(q, inv.id, user); } catch (e) { throw asTyped(e); }

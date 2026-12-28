@@ -111,6 +111,7 @@ async function runEscalationSweep(query, opts = {}) {
         entityType: 'action_item',
         entityId: item.id,
         actionItemId: item.id,
+        projectId: item.project_id,
       }, ctx);
       await qf(
         'UPDATE action_items SET escalation_level = 2, last_escalated_at = $1, updated_at = $1 WHERE id = $2',
@@ -129,6 +130,7 @@ async function runEscalationSweep(query, opts = {}) {
         entityType: 'action_item',
         entityId: item.id,
         actionItemId: item.id,
+        projectId: item.project_id,
       }, ctx);
       await qf(
         'UPDATE action_items SET escalation_level = 1, last_escalated_at = $1, updated_at = $1 WHERE id = $2',
@@ -158,6 +160,7 @@ async function runEscalationSweep(query, opts = {}) {
           entityType: 'action_item',
           entityId: item.id,
           actionItemId: item.id,
+          projectId: item.project_id,
         };
         if (targets) {
           await notificationService.notifyRoles(targets, message, ctx);

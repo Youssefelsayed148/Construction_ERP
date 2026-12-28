@@ -74,7 +74,7 @@ describe('real PDF generation', () => {
     try { await htmlPdf.renderHtmlPdf({ docType: 'x', rows: [], columns: [] }, { locale: 'en' }); canLaunch = true; } catch (e) { canLaunch = false; }
     if (!canLaunch && process.env.PDF_CHROMIUM_REQUIRED === '1') throw new Error('Chromium is required but could not start');
   }, 60000);
-  afterAll(async () => { await htmlPdf.closeBrowser(); });
+  afterAll(async () => { await htmlPdf.closeBrowser(); }, 60000);
 
   const extract = async (buffer) => {
     const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');

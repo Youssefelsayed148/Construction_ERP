@@ -5,6 +5,7 @@
 // only — services/policy.ORGANIZATION_MODULES). The ENFORCEMENT side (acting AS the delegator on an
 // approval) is services/policy.js evaluateViaDelegation + services/delegationService.js.
 const express = require('express');
+const { isTopRole } = require('../services/roles');
 const router = express.Router();
 const Joi = require('joi');
 const { query, transaction } = require('../config/database');
@@ -98,7 +99,7 @@ router.post('/lookup', authenticate, authorize(), async (req, res) => {
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error' });
-    const required = req.user.role === 'owner' || req.user.role === 'admin';
+    const required = isTopRole(req.user.role);
     if (!required && Number(value.delegate_user_id) !== Number(req.user.id)) {
       return res.status(403).json({ success: false, error: 'Only the delegate (or an owner/admin) may query a delegation', error_code: 'delegation_not_mine' });
     }

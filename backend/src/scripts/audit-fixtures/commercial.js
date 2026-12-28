@@ -36,7 +36,7 @@ const certificateTarget = async (ctx, state = 'draft') => {
   const { certificate: cert } = await ctx.as(maker, 'POST', `/api/commercial/payment-applications/${app.id}/certify`, { certified_work: 100 });
   if (state !== 'draft') await ctx.as(maker, 'POST', `/api/commercial/payment-certificates/${cert.id}/start`, {});
   if (state === 'certified') {
-    for (let i = 0; i < 10 && (await ctx.one('SELECT status FROM payment_certificates WHERE id = $1', [cert.id])).status !== 'certified'; i++) await ctx.api('POST', `/api/commercial/payment-certificates/${cert.id}/decide`, { decision: 'approve' });
+    for (let i = 0; i < 10 && (await ctx.one('SELECT status FROM payment_certificates WHERE id = $1', [cert.id])).status !== 'certified'; i++) await ctx.api('POST', `/api/commercial/payment-certificates/${cert.id}/decide`, { decision: 'approve', comment: 'owner decision' });
     const inv = await ctx.one('SELECT id FROM invoices WHERE payment_certificate_id = $1', [cert.id]);
     if (inv) await ctx.api('POST', `/api/finance-ledger/invoices/${inv.id}/transition`, { status: 'cancelled' });
   }
@@ -64,7 +64,7 @@ module.exports = {
   ...group(keys('POST', 'payment-applications/:id/submit'), async ctx => ({ params: { id: (await newApplication(ctx)).id } })),
   ...group(keys('POST', 'payment-applications/:id/certify'), async ctx => ({ params: { id: (await newApplication(ctx, true)).id }, body: { certified_work: 100 } })),
   ...group(keys('POST', 'payment-certificates/:id/start'), async ctx => ({ params: { id: (await certificateTarget(ctx)).id } })),
-  ...group(keys('POST', 'payment-certificates/:id/decide'), async ctx => ({ params: { id: (await certificateTarget(ctx, 'started')).id }, body: { decision: 'approve' } })),
+  ...group(keys('POST', 'payment-certificates/:id/decide'), async ctx => ({ params: { id: (await certificateTarget(ctx, 'started')).id }, body: { decision: 'approve', comment: 'owner decision' } })),
   ...group(['POST /api/commercial/payment-certificates/:id/void'], async ctx => ({ params: { id: (await certificateTarget(ctx, 'certified')).id }, body: { reason: 'r02 correction' } })),
   ...group(keys('POST', 'budget-versions', 'budgets'), async ctx => ({ body: budgetBody(ctx), status: 201 })),
   ...group(keys('POST', 'budget-versions/:id/submit', 'budgets/:id/submit'), async ctx => ({ params: { id: (await newBudget(ctx)).id } })),

@@ -18,6 +18,7 @@
 'use strict';
 
 const progressEngine = require('./progressEngine');
+const { isTopRole } = require('./roles');
 const { CLIENT_RECEIPT } = require('./clientCollections');
 
 function parseJson(v) {
@@ -625,7 +626,7 @@ async function locationWidget(q, user, projectId) {
 
 async function visibleProjectIds(q, user) {
   if (!user) return [];
-  if (['owner', 'admin'].includes(user.role)) return null; // no filter
+  if (isTopRole(user.role)) return null; // no filter
   const rows = await rowsOf(q,
     `SELECT pp.project_id AS pid FROM project_participants pp
      JOIN project_participant_users ppu ON ppu.project_participant_id = pp.id

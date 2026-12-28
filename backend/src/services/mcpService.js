@@ -27,6 +27,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { isTopRole, roleMatches } = require('./roles');
 const { query, transaction } = require('../config/database');
 const agentPolicy = require('./agentPolicy');
 const policy = require('./policy');
@@ -375,8 +376,8 @@ async function decideRequest(requestId, approver, decision, comment) {
   if (request.decision) throw Object.assign(new Error('Request already decided'), { status: 409 });
 
   // Authority check: owner/admin always; otherwise the configured approver role.
-  const canDecide = approver.role === 'owner' || approver.role === 'admin'
-    || approver.role === request.required_approver_role;
+  const canDecide = isTopRole(approver.role)
+    || roleMatches(approver.role, [request.required_approver_role]);
   if (!canDecide) {
     throw Object.assign(new Error(`Requires '${request.required_approver_role}' authority`), { status: 403 });
   }

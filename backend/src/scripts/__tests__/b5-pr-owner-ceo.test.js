@@ -50,11 +50,11 @@ describe('canonical owner_ceo acts on purchase requisitions (B5)', () => {
     expect(submit.ok).toBe(true);
     expect(submit.workflow.instance.current_step_key).toBe('budget_check');
     // owner_ceo decides the accountant, authority and procurement steps.
-    const budget = await engine.recordDecision(instanceId, null, 41, 'approve', null, { client, role: 'owner_ceo', userName: 'CEO' });
+    const budget = await engine.recordDecision(instanceId, null, 41, 'approve', 'Covering for the approver', { client, role: 'owner_ceo', userName: 'CEO' });
     expect(budget.ok).toBe(true);
-    const authority = await engine.recordDecision(instanceId, null, 41, 'approve', null, { client, role: 'owner_ceo', userName: 'CEO' });
+    const authority = await engine.recordDecision(instanceId, null, 41, 'approve', 'Covering for the approver', { client, role: 'owner_ceo', userName: 'CEO' });
     expect(authority.ok).toBe(true);
-    const procurement = await engine.recordDecision(instanceId, null, 41, 'approve', null, { client, role: 'owner_ceo', userName: 'CEO' });
+    const procurement = await engine.recordDecision(instanceId, null, 41, 'approve', 'Covering for the approver', { client, role: 'owner_ceo', userName: 'CEO' });
     expect(procurement.ok).toBe(true);
     expect(procurement.workflow.instance.status).toBe('approved');
   });
@@ -66,7 +66,10 @@ describe('canonical owner_ceo acts on purchase requisitions (B5)', () => {
     const submit = await engine.recordDecision(instanceId, null, 41, 'approve', null, { client, role: 'owner_ceo', userName: 'CEO Requester' });
     expect(submit.ok).toBe(true);
     // Their own request, decided by themselves: privileged exemption applies.
-    const budget = await engine.recordDecision(instanceId, null, 41, 'approve', null, { client, role: 'owner_ceo', userName: 'CEO Requester' });
+    // Without a written reason it is refused (approved approval rules, 2026-12-28); with one it goes through.
+    const silent = await engine.recordDecision(instanceId, null, 41, 'approve', null, { client, role: 'owner_ceo', userName: 'CEO Requester' });
+    expect([silent.ok, silent.error_code]).toEqual([false, 'approval_override_reason_required']);
+    const budget = await engine.recordDecision(instanceId, null, 41, 'approve', 'Urgent site need', { client, role: 'owner_ceo', userName: 'CEO Requester' });
     expect(budget.ok).toBe(true);
   });
 
@@ -74,7 +77,7 @@ describe('canonical owner_ceo acts on purchase requisitions (B5)', () => {
     const instanceId = await startPr(43);
     await engine.recordDecision(instanceId, null, 43, 'approve', null, { client, role: 'staff', userName: 'Requester' });
     await engine.recordDecision(instanceId, null, 43, 'approve', null, { client, role: 'staff', userName: 'Requester' });
-    const budget = await engine.recordDecision(instanceId, null, 44, 'approve', null, { client, role: 'coo', userName: 'COO' });
+    const budget = await engine.recordDecision(instanceId, null, 44, 'approve', 'Accountant on leave', { client, role: 'coo', userName: 'COO' });
     expect(budget.ok).toBe(true);
   });
 

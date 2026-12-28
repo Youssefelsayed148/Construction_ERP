@@ -1,4 +1,5 @@
 const { authorizedProjectId, authorizeProjectPayload } = require('../services/authorizedProject');
+const { isTopRole } = require('../services/roles');
 const express = require('express');
 const router = express.Router();
 const Joi = require('joi');
@@ -96,7 +97,7 @@ router.post('/recipes', authenticate, authorize(), async (req, res) => {
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
     authorizeProjectPayload(req, value);
 
-    if (authorizedProjectId(req, value) == null && !['owner', 'admin'].includes(req.user.role)) {
+    if (authorizedProjectId(req, value) == null && !isTopRole(req.user.role)) {
       return res.status(403).json({ success: false, error: 'Standard recipes (no project) can only be created by owner/admin' });
     }
 
