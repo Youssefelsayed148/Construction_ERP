@@ -544,12 +544,14 @@ function JsaTab({ projectId, locale, t }) {
 
 // ============ REGISTERS (inductions / toolbox / PPE / equipment / drills / inspections) ============
 
+const EMPTY_RECORD = { title: '', person_name: '', item: '', equipment_name: '', drill_type: 'fire', value: '' };
+
 function RegistersTab({ projectId, locale, t }) {
   const can = projectCan(projectId);
   const [kind, setKind] = useState('inspections');
   const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/${kind}?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState({ title: '', person_name: '', item: '', equipment_name: '', drill_type: 'fire', value: '' });
+  const [form, setForm] = useState(EMPTY_RECORD);
 
   const KINDS = [
     { key: 'inspections', create: 'POST /hse/inspections', label: t('hse.system.inspections') },
@@ -571,7 +573,7 @@ function RegistersTab({ projectId, locale, t }) {
       if (kind === 'equipment-inspections') body = { ...body, equipment_name: form.equipment_name, inspector: form.person_name };
       if (kind === 'emergency-drills') body = { ...body, drill_type: form.drill_type, participants_count: Number(form.value || 0) };
       await fetchApi(`${API_URL}/hse/${kind}`, { method: 'POST', body: JSON.stringify(body) });
-      setShowModal(false);
+      setShowModal(false); setForm(EMPTY_RECORD);
       reload();
     } catch (err) { showError(err, t); }
   };

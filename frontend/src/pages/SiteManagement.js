@@ -746,7 +746,9 @@ function VisitModal({ projectId, locale, t, onClose, onSave }) {
     setSaving(true);
     setError('');
     try {
-      const body = { ...form, action_items: actionItems };
+      // An item typed but not yet added with + is still meant to be saved.
+      const pending = newItem.trim();
+      const body = { ...form, action_items: pending ? [...actionItems, { text: pending, done: false }] : actionItems };
       const res = await fetchApi(`${API_URL}/projects/${projectId}/site-visits`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
