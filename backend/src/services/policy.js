@@ -301,6 +301,9 @@ const ACTION_OVERRIDES = Object.freeze([
   ['work-orders', 'PUT', /^\/:woId\/completions\/:compId\/verify$/, 'approve'],
   ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
   ['projects', 'GET', /^\/assignable-people$/, 'edit'],
+  // The names-only project list of each form belongs to the record being created (services/projectPicker.js).
+  ['invoices', 'GET', /^\/projects$/, 'create'],
+  ['expenses', 'GET', /^\/projects$/, 'create'],
   ['reports', 'GET', /^\/export\//, 'export'],
   ['reports', 'GET', /^\/scheduled\/:id\/latest$/, 'view'],
   // Reviewing (approving / rejecting) a measurement is not the same permission as recording one.

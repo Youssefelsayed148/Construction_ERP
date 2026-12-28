@@ -280,9 +280,12 @@ function Expenses() {
 
 function ExpenseModal({ readOnly, expense, locale, t, onClose, onSave }) {
   const isEdit = !!expense;
-  // Accounts payable records expenses without a projects grant: the project is then left out, not offered as an empty list.
-  const mayChooseProject = mayLoad(authService.getCurrentUser(), 'projects');
-  const { rows: projects, error: projectsError, reload } = useSideList('/projects?limit=1000', !readOnly && mayChooseProject);
+  // Accounts payable has no projects grant: a new expense picks from the expense form's own list (code and name only),
+  // and an existing one keeps its project, which is then left out of the save.
+  const mayViewProjects = mayLoad(authService.getCurrentUser(), 'projects');
+  const mayChooseProject = mayViewProjects || !isEdit;
+  const projectList = mayViewProjects ? '/projects?limit=1000' : '/expenses/projects?limit=1000';
+  const { rows: projects, error: projectsError, reload } = useSideList(projectList, !readOnly && mayChooseProject);
   const ownProject = expense?.project_id ? `${localizedName(expense, locale, 'project_name')} (${expense.project_code || expense.project_id})` : '';
   const [form, setForm] = useState({
     category: expense?.category || 'materials',
@@ -361,7 +364,7 @@ function ExpenseModal({ readOnly, expense, locale, t, onClose, onSave }) {
                       <option key={p.id} value={p.id}>{localizedName(p, locale)} ({p.code})</option>
                     ))}
                   </select>
-                  {!mayChooseProject && !readOnly && <p id="expense-project-note" className="form-hint">{t(isEdit ? 'expenses.system.projectStays' : 'expenses.system.projectUnavailable')}</p>}
+                  {!mayChooseProject && !readOnly && <p id="expense-project-note" className="form-hint">{t('expenses.system.projectStays')}</p>}
                   {projectsError && <ErrorState message={errorMessage(projectsError, t)} onRetry={reload} />}
                 </div>
                 <div className="form-group">

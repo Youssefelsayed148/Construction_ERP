@@ -1,5 +1,6 @@
 const { authorizedProjectId, authorizeProjectPayload } = require('../services/authorizedProject');
 const express = require('express');
+const { projectPicker } = require('../services/projectPicker');
 const router = express.Router();
 const { assertDirectDecision } = require('../services/directDecision');
 const Joi = require('joi');
@@ -46,6 +47,8 @@ router.get('/', authenticate, authorize(), async (req, res) => {
     res.json({ success: true, data: dataResult.rows });
   } catch (error) { return typedFail(res, error, 'EXPENSES', req); }
 });
+
+router.get('/projects', authenticate, authorize(), projectPicker('expenses.GET /projects'));
 
 router.get('/:id', authenticate, authorize(), async (req, res) => {
   try {

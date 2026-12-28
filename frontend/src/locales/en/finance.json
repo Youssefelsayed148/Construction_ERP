@@ -185,7 +185,7 @@
     "paymentMethod": "Payment Method",
     "referenceNumber": "Reference Number",
     "recordPayment2": "Record Payment",
-    "invoiceNeedsLists": "You can't add an invoice: it needs a project and a client, and your role can't open both lists. Ask an administrator."
+    "invoiceNeedsLists": "You can't add an invoice: it needs a client, and your role can't open the clients list. Ask an administrator."
   },
   "cashFlow": {
     "title": "Cash flow",

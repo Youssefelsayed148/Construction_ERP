@@ -52,7 +52,7 @@ const PAGES = [
     ...master('expenses', 'expenses.system.addExpense'), send: [label('common.actionsMenu.sendForApproval'), ['approvals:create']],
   }],
   ['Invoices', Invoices, 'invoices:view', '/', { '/invoices': [{ id: 1, status: 'sent', amount: '5' }], '/finance/summary': {} }, {
-    add: [text('finance.system.addInvoice'), ['invoices:create', 'projects:view', 'clients:view']],
+    add: [text('finance.system.addInvoice'), ['invoices:create', 'clients:view']],
     edit: [label('common.edit'), ['invoices:edit']], remove: [label('finance.void.action'), ['invoices:void']],
   }],
   ['an invoice', Invoices, 'invoices:view', '/?item=1', { '/invoices': [], '/invoices/1': { id: 1, status: 'sent', amount: '5', payments: [{ id: 2, amount: '1' }] }, '/finance/summary': {} }, {
@@ -121,30 +121,58 @@ describe('write buttons follow the grants', () => {
     }
   });
 
-  // Known gaps of the grants themselves; a change here is a decision about permissions, not about these pages.
+  // These two use the names-only project lists of the invoice and expense forms (owner approval of 2026-12-28).
   test('roles that may create a record but not read the projects', () => {
     const without = (grant) => Object.keys(fixture.roles).filter((role) => holds(role, grant) && !holds(role, 'projects:view'));
     expect(without('invoices:create')).toEqual(['accountant_ar']);
     expect(without('expenses:create')).toEqual(['accountant_ap']);
   });
 
-  test('the accountants are told what they cannot choose, and ask for no list the API refuses', async () => {
-    const asked = (part) => global.fetch.mock.calls.some(([url]) => String(url).includes(part));
-    rows = { '/expenses': [{ id: 1, status: 'pending', description: 'Fuel', amount: '5', project_id: 7, project_code: 'P7', project_name_en: 'Tower' }] };
-    localStorage.setItem('user', JSON.stringify(userFor('accountant_ap')));
-    await act(async () => { root.render(<MemoryRouter key="ap"><Expenses /></MemoryRouter>); }); await flush();
-    await act(async () => { container.querySelector('[aria-label="common.edit"]').click(); }); await flush();
+  const asked = (path) => global.fetch.mock.calls.some(([url]) => String(url).split('/api')[1].startsWith(path));
+  const open = async (role, page) => {
+    localStorage.setItem('user', JSON.stringify(userFor(role)));
+    await act(async () => { root.render(<MemoryRouter key={role}>{page}</MemoryRouter>); }); await flush();
+  };
+  const click = async (selector) => { await act(async () => { container.querySelector(selector).click(); }); await flush(); };
+  const add = async (name) => { await act(async () => { [...container.querySelectorAll('button')].find((node) => node.textContent.includes(name)).click(); }); await flush(); };
+  const choose = async (selector, value) => {
+    const select = container.querySelector(selector);
+    await act(async () => { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  const sent = (method) => JSON.parse(global.fetch.mock.calls.find(([, options]) => options?.method === method)[1].body);
+
+  test('accounts payable picks a project for a new expense, and an existing expense keeps its own', async () => {
+    rows = { '/expenses': [{ id: 1, status: 'pending', description: 'Fuel', amount: '5', project_id: 7, project_code: 'P7', project_name_en: 'Tower' }],
+      '/expenses/projects': [{ id: 8, code: 'P8', name: 'Mall', name_en: 'Mall' }] };
+    await open('accountant_ap', <Expenses />);
+    await click('[aria-label="common.edit"]');
     expect(container.querySelector('#expense-project-id').disabled).toBe(true);
     expect(container.querySelector('#expense-project-id').selectedOptions[0].textContent).toBe('Tower (P7)');
     expect(container.textContent).toContain('expenses.system.projectStays');
-    await act(async () => { container.querySelector('.modal-footer .btn-primary').click(); }); await flush();
-    const put = global.fetch.mock.calls.find(([, options]) => options?.method === 'PUT');
-    expect(JSON.parse(put[1].body)).not.toHaveProperty('project_id');
-
-    localStorage.setItem('user', JSON.stringify(userFor('accountant_ar')));
-    await act(async () => { root.render(<MemoryRouter key="ar"><Invoices /></MemoryRouter>); }); await flush();
-    expect(container.textContent).toContain('finance.system.invoiceNeedsLists');
     expect(asked('/projects')).toBe(false);
+    await click('.modal-footer .btn-primary');
+    expect(sent('PUT')).not.toHaveProperty('project_id');
+
+    await add('expenses.system.addExpense');
+    expect(container.querySelector('#expense-project-id').disabled).toBe(false);
+    expect(asked('/projects?')).toBe(false);
+    await choose('#expense-project-id', '8');
+    await act(async () => { container.querySelector('#expense-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }); await flush();
+    expect(sent('POST').project_id).toBe(8);
+  });
+
+  test('accounts receivable picks the project from the names-only list and the client by hand', async () => {
+    rows = { '/invoices': [], '/finance/summary': {}, '/clients': [{ id: 3, code: 'C3', name_en: 'Owner' }],
+      '/invoices/projects': [{ id: 8, code: 'P8', name: 'Mall', name_en: 'Mall' }] };
+    await open('accountant_ar', <Invoices />);
+    await add('finance.system.addInvoice');
+    await choose('#invoice-project-id', '8');
+    expect(container.querySelector('#invoice-project-id').selectedOptions[0].textContent).toBe('Mall (P8)');
+    expect(container.querySelector('#invoice-client-id').value).toBe('');
+    await choose('#invoice-client-id', '3');
+    expect(asked('/projects?')).toBe(false);
+    await act(async () => { container.querySelector('#invoice-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }); await flush();
+    expect(sent('POST')).toMatchObject({ project_id: 8, client_id: 3 });
   });
 });
 

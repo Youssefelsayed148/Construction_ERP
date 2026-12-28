@@ -21,7 +21,6 @@
     "noProject": "No Project",
     "paidBy": "Paid By",
     "notes": "Notes",
-    "projectUnavailable": "Your role can't open the projects list, so this expense is saved without a project.",
     "projectStays": "Your role can't open the projects list. The project of this expense stays as it is."
   }
 }
