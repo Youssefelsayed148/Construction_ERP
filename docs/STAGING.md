@@ -198,3 +198,19 @@ nothing unless someone edits the env file. To enable e-mail on a real installati
 `SMTP_*` values in `.env.docker`, then recreate the backend (`up -d backend`). `docker-compose.demo.yml` keeps
 e-mail switched off and cannot be enabled from an env file.
 
+## Trusted proxies (`TRUST_PROXY`)
+
+`TRUST_PROXY` is the number of reverse proxies between the browser and the API. It decides which address is taken
+as the client address, used by the sign-in rate limit and the audit trail. Compose defaults to `1`.
+
+| Setup | Value |
+|---|---|
+| Browser -> bundled nginx -> API (local pilot) | `1` |
+| Browser -> Traefik -> bundled nginx -> API (the pilot VPS) | `2` |
+| A further proxy or CDN in front of Traefik, with Traefik configured to trust its forwarded headers | `3` |
+
+Too low: every user appears to come from the proxy, so all users share one sign-in limit
+(`AUTH_RATE_LIMIT_PER_15_MIN`). Too high: a client can send a forged `X-Forwarded-For` and choose the address
+the limit sees. After changing it, recreate the backend, make a change in the application from two different networks and check that
+`audit_events.ip_address` shows their public addresses.
+

@@ -33,7 +33,8 @@ services:
       WEBHOOK_ENCRYPTION_KEY_PREVIOUS: ${WEBHOOK_ENCRYPTION_KEY_PREVIOUS:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8090}
       CORS_ALLOW_HTTP_LOCAL: ${CORS_ALLOW_HTTP_LOCAL:-false}
-      TRUST_PROXY: "1"
+      # Number of reverse proxies between the browser and the API: 1 = the bundled nginx only, 2 = Traefik + nginx.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       # E-mail stays off until BOTH the provider is smtp AND live sending is true (docs/STAGING.md "Notification adapters").
       NOTIFICATION_EMAIL_PROVIDER: ${NOTIFICATION_EMAIL_PROVIDER:-off}
       NOTIFICATION_LIVE_SEND_ENABLED: ${NOTIFICATION_LIVE_SEND_ENABLED:-false}
