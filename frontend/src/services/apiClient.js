@@ -60,6 +60,7 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'record_not_found', 'invalid_state', 'insufficient_stock', 'invalid_input', 'amount_exceeds_limit',
   'stock_correction_not_authorized', 'adjustment_reason_required', 'movement_belongs_to_document',
   'return_exceeds_issue', 'issue_not_posted',
+  'warehouse_out_of_scope',
   'not_authorized_for_action', 'upload_rejected',
 ]);
 

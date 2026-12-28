@@ -123,5 +123,6 @@
   "movement_belongs_to_document": "This movement belongs to a document. Void or decide that document instead.",
   "return_exceeds_issue": "The return is more than the quantity still out on this issue.",
   "issue_not_posted": "The issue being returned is no longer posted.",
+  "warehouse_out_of_scope": "This warehouse belongs to a project you are not assigned to.",
   "upload_rejected": "This file could not be uploaded. Check its type and size and try again."
 }

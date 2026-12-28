@@ -65,6 +65,23 @@ async function requireAdjustmentAuthority(req, q, warehouseId, reason) {
   }
 }
 
+// A project-bound caller only reaches warehouses of its own projects. Both ends of a transfer are named in the body
+// (or on the record), so the route checks them; a company-level warehouse needs a company-wide seat there, while a
+// project may still reserve from it (companyLevel: true).
+async function requireWarehousesInScope(req, q, ids, { companyLevel = false } = {}) {
+  const rows = (await q('SELECT id, project_id FROM warehouses WHERE id = ANY($1::int[])', [ids])).rows;
+  const scope = req.accessScope;
+  const mine = (scope?.projectIds || []).map(Number);
+  for (const id of ids) {
+    const wh = rows.find((r) => Number(r.id) === Number(id));
+    if (!wh) throw svcError(404, 'warehouse_not_found', `Warehouse #${id} not found`, { warehouse_id: id });
+    if (scope?.companyWide || (companyLevel && wh.project_id == null)) continue;
+    if (wh.project_id == null || !mine.includes(Number(wh.project_id))) {
+      throw svcError(403, 'warehouse_out_of_scope', `Warehouse #${id} is outside your projects`, { warehouse_id: id });
+    }
+  }
+}
+
 // A movement posted by an inventory document or a delivery is undone or released through that record, so its
 // status, returnable quantity, project cost and inspection decision stay true.
 function movementOwnedByDocument(movementId) {
@@ -250,6 +267,10 @@ router.get('/transfers', authenticate, authorize(), async (req, res) => {
     const { status } = req.query;
     let conds = []; let p = []; let i = 1;
     if (status) { conds.push(`t.status = $${i++}`); p.push(status); }
+    if (!req.accessScope?.companyWide) {
+      conds.push(`fw.project_id = ANY($${i}::int[]) AND tw.project_id = ANY($${i++}::int[])`);
+      p.push(req.accessScope?.projectIds || []);
+    }
     const w = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const data = await queryPaginated(req, res, query, {
       sql: `SELECT t.*, fw.name as from_name, tw.name as to_name
@@ -275,6 +296,7 @@ router.post('/transfers', authenticate, authorize(), async (req, res) => {
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
 
     const result = await transaction(async (client) => {
+      await requireWarehousesInScope(req, client.query.bind(client), [value.from_warehouse_id, value.to_warehouse_id]);
       const transfer = await client.query(
         `INSERT INTO inventory_transfers (from_warehouse_id, to_warehouse_id, requested_by) VALUES ($1,$2,$3) RETURNING *`,
         [value.from_warehouse_id, value.to_warehouse_id, req.user.id]
@@ -300,6 +322,7 @@ router.put('/transfers/:id/complete', authenticate, authorize(), async (req, res
   try {
     const transfer = await query('SELECT * FROM inventory_transfers WHERE id = $1', [req.params.id]);
     if (transfer.rows.length === 0) return res.status(404).json({ success: false, error: 'Transfer not found', error_code: 'transfer_not_found', error_params: {} });
+    await requireWarehousesInScope(req, query, [transfer.rows[0].from_warehouse_id, transfer.rows[0].to_warehouse_id]);
     if (transfer.rows[0].status !== 'draft') return res.status(400).json({ success: false, error: 'Transfer already processed', error_code: 'transfer_already_processed', error_params: {} });
 
     const items = await query('SELECT * FROM inventory_transfer_items WHERE transfer_id = $1', [req.params.id]);
@@ -407,6 +430,8 @@ router.post('/reservations', authenticate, authorize(), async (req, res) => {
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
     authorizeProjectPayload(req, value);
+
+    if (value.warehouse_id != null) await requireWarehousesInScope(req, query, [value.warehouse_id], { companyLevel: true });
 
     const reservation = await auditedTransaction((q) => engine.createReservation(q, {
       material_id: value.material_id,

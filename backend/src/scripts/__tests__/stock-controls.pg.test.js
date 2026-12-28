@@ -155,4 +155,52 @@ describePg('stock controls (real PostgreSQL, real app)', () => {
       expect((await balances(whA, m)).physical).toBe(10);
     });
   });
+
+  describe('transfers and warehouse scope', () => {
+    const body = (from, to, m, quantity) => ({ from_warehouse_id: from, to_warehouse_id: to, items: [{ item_id: m, quantity }] });
+    const create = (who, ...args) => call('POST', '/api/warehouses/transfers', who, body(...args));
+    const complete = (who, id) => call('PUT', `/api/warehouses/transfers/${id}/complete`, who);
+
+    test('both warehouses must be in the caller\'s projects on create, list and complete', async () => {
+      const m = await makeItem(); for (const w of [whA, whB, whC]) await stock(w, m, 20);
+      for (const [from, to] of [[whA, whB], [whB, whA], [whC, whA], [whA, whC]]) {
+        expect(result(await create('keeperA', from, to, m, 1))).toEqual([403, 'warehouse_out_of_scope']);
+        const id = (await create('owner', from, to, m, 1)).body.data.id;
+        expect((await complete('keeperA', id)).status).toBe(403);
+        expect((await one('SELECT status FROM inventory_transfers WHERE id = $1', [id])).status).toBe('draft');
+      }
+      expect(result(await create('owner', whA, 999999999, m, 1))).toEqual([404, 'warehouse_not_found']);
+      const own = await create('keeperA', whA, whA2, m, 1);
+      expect(own.status).toBe(201);
+      const listed = (await call('GET', '/api/warehouses/transfers?limit=200', 'keeperA')).body.data;
+      expect(listed.map((t) => t.id)).toEqual([own.body.data.id]);
+      expect((await call('GET', '/api/warehouses/transfers?limit=200', 'owner')).body.data.length).toBeGreaterThanOrEqual(5);
+      expect((await complete('keeperA', own.body.data.id)).status).toBe(200);
+      expect((await balances(whA2, m)).physical).toBe(1);
+    });
+
+    test('completing at the same time moves the stock once', async () => {
+      const m = await makeItem(); await stock(whA, m, 10);
+      const id = (await create('owner', whA, whA2, m, 4)).body.data.id;
+      const out = await Promise.all(Array.from({ length: 5 }, () => complete('owner', id)));
+      expect(out.filter((r) => r.status === 200)).toHaveLength(1);
+      expect([(await balances(whA, m)).physical, (await balances(whA2, m)).physical]).toEqual([6, 4]);
+    });
+
+    test('reserved stock cannot be transferred away, also when one item is listed twice', async () => {
+      const m = await makeItem(); await stock(whA, m, 10);
+      await engine.createReservation(db.query, { material_id: m, warehouse_id: whA, project_id: pA, quantity: 6 });
+      expect(result(await complete('owner', (await create('owner', whA, whA2, m, 5)).body.data.id))).toEqual([400, 'insufficient_stock']);
+      const twice = await call('POST', '/api/warehouses/transfers', 'owner', { from_warehouse_id: whA, to_warehouse_id: whA2, items: [{ item_id: m, quantity: 3 }, { item_id: m, quantity: 3 }] });
+      expect(result(await complete('owner', twice.body.data.id))).toEqual([400, 'insufficient_stock']);
+      expect([(await balances(whA, m)).physical, (await balances(whA2, m)).physical]).toEqual([10, 0]);
+    });
+
+    test('a project seat cannot reserve the stock of another project\'s warehouse', async () => {
+      const m = await makeItem(); await stock(whB, m, 5); await stock(whA, m, 5);
+      const reserve = (warehouse_id) => call('POST', '/api/warehouses/reservations', 'keeperA', { material_id: m, warehouse_id, project_id: pA, quantity: 1 });
+      expect(result(await reserve(whB))).toEqual([403, 'warehouse_out_of_scope']);
+      expect((await reserve(whA)).status).toBe(201);
+    });
+  });
 });
