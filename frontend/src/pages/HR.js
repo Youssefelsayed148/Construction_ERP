@@ -3,6 +3,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
 import LoadMore from '../components/common/LoadMore';
+import TabBar from '../components/common/TabBar';
+import { useUrlTab } from '../hooks/useUrlTab';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { Search, Plus, Edit, Trash2, Users, Calendar, Clock, HardHat, DollarSign, X } from 'lucide-react';
 import { formatCurrency, formatDate, localizedName } from '../utils/formatters';
@@ -41,9 +43,11 @@ const TABS = [
   { key: 'payments', icon: DollarSign, label_en: 'Labor Payments', label_ar: 'مدفوعات العمال' },
 ];
 
+const TAB_KEYS = TABS.map((tab) => tab.key);
+
 function HR() {
   const { t, locale } = useLocale();
-  const [activeTab, setActiveTab] = useState('employees');
+  const [activeTab, setActiveTab] = useUrlTab(TAB_KEYS, 'employees');
 
   return (
     <div className="page-container">
@@ -58,28 +62,8 @@ function HR() {
 
       <div className="level-line" />
 
-      <div style={{ display: 'flex', gap: '4px', marginBottom: '20px', borderBottom: '1px solid var(--color-surface-raised)' }}>
-        {TABS.map(tab => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '8px',
-                padding: '10px 20px', fontSize: '14px', fontWeight: isActive ? 600 : 400,
-                color: isActive ? 'var(--color-accent)' : 'var(--color-text-secondary)',
-                background: 'none', border: 'none', borderBottom: isActive ? '2px solid var(--color-accent)' : '2px solid transparent',
-                cursor: 'pointer', transition: 'all var(--transition-fast)',
-              }}
-            >
-              <Icon size={16} />
-              <span>{localizedName(tab, locale, ['label'])}</span>
-            </button>
-          );
-        })}
-      </div>
+      <TabBar items={TABS.map((tab) => ({ key: tab.key, icon: tab.icon, label: localizedName(tab, locale, ['label']) }))}
+        active={activeTab} onSelect={setActiveTab} label={t('hr.title')} />
 
       {activeTab === 'employees' && <EmployeesTab locale={locale} t={t} />}
       {activeTab === 'attendance' && <AttendanceTab locale={locale} t={t} />}
@@ -182,7 +166,7 @@ function EmployeesTab({ locale, t }) {
             </thead>
             <tbody>
               {employees.map(emp => (
-                <tr key={emp.id}>
+                <tr key={emp.id} data-item-id={emp.id}>
                   <td style={{ fontFamily: 'monospace', color: 'var(--color-accent)' }}>{emp.code}</td>
                   <td>
                     {empName(emp)}
@@ -425,7 +409,7 @@ function AttendanceTab({ locale, t }) {
             </thead>
             <tbody>
               {records.map(rec => (
-                <tr key={rec.id}>
+                <tr key={rec.id} data-item-id={rec.id}>
                   <td>{localizedName(rec, locale, ['employee_name'])}</td>
                   <td>{rec.date ? rec.date.slice(0, 10) : '—'}</td>
                   <td>
@@ -640,7 +624,7 @@ function LaborersTab({ locale, t }) {
             </thead>
             <tbody>
               {laborers.map(lab => (
-                <tr key={lab.id}>
+                <tr key={lab.id} data-item-id={lab.id}>
                   <td style={{ fontFamily: 'monospace', color: 'var(--color-accent)' }}>{lab.code}</td>
                   <td>{lab.full_name}</td>
                   <td>{skillLabel(lab.skill_category)}</td>
@@ -827,7 +811,7 @@ function LaborPaymentsTab({ locale, t }) {
             </thead>
             <tbody>
               {payments.map(pay => (
-                <tr key={pay.id}>
+                <tr key={pay.id} data-item-id={pay.id}>
                   <td>{pay.full_name || pay.laborer_name || pay.laborer?.full_name || '—'}</td>
                   <td style={{ fontFamily: 'monospace', color: 'var(--color-accent)' }}>{pay.project_id || '—'}</td>
                   <td>{pay.payment_date ? formatDate(pay.payment_date) : '—'}</td>

@@ -5,7 +5,6 @@
     "agentActivity": "Agent Activity",
     "refresh": "Refresh",
     "agentRequests": "Agent requests",
-    "pending": "pending",
     "toolCallLog": "Tool call log",
     "tool": "Tool",
     "user": "User",
