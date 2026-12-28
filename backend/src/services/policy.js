@@ -175,7 +175,8 @@ const MODULE_OVERRIDES = Object.freeze({
     [/^\/:projectId\/(?:site-reports|instructions|site-visits|workspace|photos|sticky-notes)(?:\/|$)/, 'site'],
   ],
   procurement: [
-    [/^\/deliveries(?:\/|$)/, 'inventory'],
+    // Listing what is due and recording a receipt are procurement:receive; the inspection steps stay inventory.
+    [/^\/deliveries\/:/, 'inventory'],
     [/^\/mir\//, 'inventory'],
     [/^\/grn\//, 'inventory'],
     [/^\/documents\/grn\//, 'inventory'],
@@ -256,6 +257,8 @@ const ACTION_OVERRIDES = Object.freeze([
   ['finance-ledger', 'POST', /^\/payments\/:id\/allocate$/, 'record_payment'],
   ['handover', 'POST', /^\/process\/:id\/transition$/, 'approve'],
   ['handover', 'POST', /^\/package\/items\/:id\/verify$/, 'approve'],
+  ['procurement', 'GET', /^\/deliveries\/receiving$/, 'receive'],
+  ['procurement', 'POST', /^\/deliveries$/, 'receive'],
   ['procurement', 'POST', /^\/pr\/:id\/submit$/, 'submit'],
   ['procurement', 'POST', /^\/pr\/:id\/decide$/, 'decide_step'],
   ['procurement', 'POST', /^\/rfq\/:id\/award$/, 'approve'],

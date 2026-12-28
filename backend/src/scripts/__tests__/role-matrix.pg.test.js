@@ -205,20 +205,23 @@ describePg('role matrix on internal, v1 and MCP (real PostgreSQL, real app)', ()
       }));
     });
 
-    test('delivery, MIR and GRN routes are judged as module "inventory", not "procurement"', async () => {
+    test('MIR and GRN routes are judged as module "inventory"; recording a delivery needs procurement "receive"', async () => {
       const role = await makeRole('inventory_only', [['inventory', 'create'], ['inventory', 'view']]);
       await makeUser('inventory_only', 'engineer', role);
+      await makeUser('receiver_only', 'engineer', await makeRole('receiver_only', [['procurement', 'receive']]));
       // Reaches the handler (which then reports a business error): not a 403.
       const supplier = (await one("INSERT INTO suppliers (name_ar, name_en) VALUES ($1, $1) RETURNING id", [`rm-sup-${tag}`])).id;
       const po = (await one("INSERT INTO purchase_orders (order_number, supplier_id, project_id, status) VALUES ($1, $2, $3, 'issued') RETURNING id", [`RM-PO-${tag}`, supplier, ids.pA])).id;
       const delivery = (await one("INSERT INTO deliveries (purchase_order_id, supplier_id) VALUES ($1, $2) RETURNING id", [po, supplier])).id;
       ids.po = po; ids.supplier = supplier;
       const statuses = [
-        await call('POST', '/api/procurement/deliveries', users.inventory_only.token, {}),
+        await call('POST', '/api/procurement/deliveries', users.receiver_only.token, {}),
         await call('POST', `/api/v1/deliveries/${delivery}/mir`, users.inventory_only.token, {}),
       ];
       for (const s of statuses) expect(s).not.toBe(403);
-      // procurement.create alone does not unlock them.
+      expect(await call('POST', `/api/v1/deliveries/${delivery}/mir`, users.receiver_only.token, {})).toBe(403);
+      // procurement.create or inventory.create alone does not unlock receiving.
+      expect(await call('POST', '/api/procurement/deliveries', users.inventory_only.token, {})).toBe(403);
       const proc = await makeRole('procurement_only', [['procurement', 'create']]);
       await makeUser('procurement_only', 'engineer', proc);
       expect(await call('POST', '/api/procurement/deliveries', users.procurement_only.token, {})).toBe(403);

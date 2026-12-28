@@ -2,7 +2,7 @@ const { authorizeProjectPayload } = require('../services/authorizedProject');
 const express = require('express');
 const router = express.Router();
 const Joi = require('joi');
-const { query, transaction } = require('../config/database');
+const { query, rawQuery, transaction } = require('../config/database');
 const { queryPaginated, paginateRows } = require('../utils/pagination');
 const { authenticate, authorize } = require('../middleware/auth');
 const { logActivity, fireEvent } = require('../utils/activity');
@@ -12,6 +12,7 @@ const { auditedTransaction } = require('../utils/auditedTransaction');
 const { auditedChange } = require('../utils/auditedMutation');
 const { typedFail: commonTypedFail, routeFail } = require('../utils/typedRoute');
 const { portalFamily } = require('../services/portalFamily');
+const { svcError } = require('../utils/serviceErrors');
 const atomic = (fn) => transaction((client) => fn(client.query.bind(client)));
 
 // Phase 12 — the PR → RFQ → PO → GRN procurement surface. All state lives in
@@ -558,6 +559,61 @@ router.post('/po/:id/decide', authenticate, authorize(), async (req, res) => {
 // Deliveries → MIR → GRN → returns
 // ---------------------------------------------------------------------------
 
+// The receiving screen (procurement:receive). The storekeeper must never see a price, so every column is named here:
+// no rate, amount or total is selected.
+const RECEIVABLE_STATUSES = svc.PO_OPEN_STATUSES.filter((status) => status !== 'fully_delivered');
+const RECENT_DELIVERIES = 20;
+
+router.get('/deliveries/receiving', authenticate, authorize(), async (req, res) => {
+  try {
+    const projectId = req.policy.project_id;
+    const projects = projectId != null ? [Number(projectId)] : req.accessScope.companyWide ? null : req.accessScope.projectIds.map(Number);
+    const orders = await queryPaginated(req, res, query, {
+      sql: `SELECT po.id, po.order_number, po.status, po.project_id, po.needed_by::text AS needed_by, po.created_at,
+                   s.name_en AS supplier_name_en, s.name_ar AS supplier_name_ar
+              FROM purchase_orders po LEFT JOIN suppliers s ON s.id = po.supplier_id
+             WHERE po.status = ANY($1::text[]) AND ($2::int[] IS NULL OR po.project_id = ANY($2::int[]))`,
+      params: [RECEIVABLE_STATUSES, projects],
+      orderBy: [{ column: 'po.created_at', direction: 'DESC' }, { column: 'po.id', direction: 'DESC' }], tieBreaker: 'po.id',
+    });
+    const lines = (await query(
+      `SELECT l.id, l.purchase_order_id, l.material_id, im.code AS material_code, im.name_en AS material_name_en, im.name_ar AS material_name_ar,
+              l.description, l.unit, l.quantity AS ordered_quantity, COALESCE(l.delivered_quantity, 0) AS delivered_quantity,
+              GREATEST(l.quantity - COALESCE(l.delivered_quantity, 0), 0) AS remaining_quantity
+         FROM purchase_order_lines l LEFT JOIN item_master im ON im.id = l.material_id
+        WHERE l.purchase_order_id = ANY($1::int[]) ORDER BY l.id`, [orders.rows.map((po) => po.id)])).rows;
+    // rawQuery: the scoped query hides company-level warehouses, which every project may receive into.
+    const warehouses = (await rawQuery(
+      `SELECT id, name, name_en, name_ar, project_id FROM warehouses
+        WHERE $1::int[] IS NULL OR project_id IS NULL OR project_id = ANY($1::int[]) ORDER BY name, id`, [projects])).rows;
+    const deliveries = (await query(
+      `SELECT d.id, d.delivery_number, d.delivery_date::text AS delivery_date, d.status, d.warehouse_id, w.name AS warehouse_name, w.name_en AS warehouse_name_en,
+              w.name_ar AS warehouse_name_ar, po.id AS order_id, po.order_number, po.project_id,
+              s.name_en AS supplier_name_en, s.name_ar AS supplier_name_ar
+         FROM deliveries d JOIN purchase_orders po ON po.id = d.purchase_order_id
+         LEFT JOIN suppliers s ON s.id = d.supplier_id LEFT JOIN public.warehouses w ON w.id = d.warehouse_id
+        WHERE $1::int[] IS NULL OR po.project_id = ANY($1::int[]) ORDER BY d.created_at DESC, d.id DESC LIMIT ${RECENT_DELIVERIES}`, [projects])).rows;
+    res.json({ success: true, data: {
+      purchase_orders: orders.rows.map((po) => ({ ...po, lines: lines.filter((line) => line.purchase_order_id === po.id) })),
+      warehouses, deliveries,
+    } });
+  } catch (e) { return routeFail(res, e, 'PROCUREMENT', req); }
+});
+
+// A project-bound receiver works on the orders of their projects, into those projects' warehouses or a company-level
+// one. An order outside them answers exactly like one that does not exist.
+async function requireReceivingScope(req, q, { purchase_order_id: orderId, warehouse_id: warehouseId }) {
+  if (req.accessScope.companyWide) return;
+  const mine = req.accessScope.projectIds.map(Number);
+  const po = (await q('SELECT project_id FROM purchase_orders WHERE id = $1', [orderId])).rows[0];
+  if (!po || !mine.includes(Number(po.project_id))) throw svcError(404, 'record_not_found', `Purchase order #${orderId} not found`);
+  const warehouse = (await q('SELECT project_id FROM warehouses WHERE id = $1', [warehouseId])).rows[0];
+  if (!warehouse) throw svcError(404, 'warehouse_not_found', `Warehouse #${warehouseId} not found`, { warehouse_id: warehouseId });
+  if (warehouse.project_id != null && !mine.includes(Number(warehouse.project_id))) {
+    throw svcError(403, 'warehouse_out_of_scope', `Warehouse #${warehouseId} is outside your projects`, { warehouse_id: warehouseId });
+  }
+}
+
 router.post('/deliveries', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
@@ -578,7 +634,10 @@ router.post('/deliveries', authenticate, authorize(), async (req, res) => {
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
     const delivery = await auditedChange(req, { action: 'create', module: 'procurement', entityType: 'delivery' }, {
-      table: 'deliveries', run: (q) => svc.createDelivery(q, { ...value, received_by: req.user.id }),
+      table: 'deliveries', run: async (q) => {
+        await requireReceivingScope(req, q, value);
+        return svc.createDelivery(q, { ...value, received_by: req.user.id });
+      },
       describe: (row) => `Recorded delivery ${row?.delivery_number || row?.id} against PO #${value.purchase_order_id}`,
     });
     res.status(201).json({ success: true, data: delivery });
