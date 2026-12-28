@@ -75,7 +75,7 @@ export default function LineFields({ type, line, number, warehouseId, stock, err
             aria-invalid={Boolean(error) || undefined} aria-describedby={described} onChange={(event) => onChange({ quantity: event.target.value })} />
           {(available != null || line.issued != null) && (
             <small id={id('available')} className={over ? 'stock-over' : undefined}>
-              {line.issued != null ? D('issuedQuantity', { quantity: quantityText(line.issued), unit })
+              {line.issued != null ? D('issuedQuantity', { quantity: quantityText(line.issued), left: quantityText(line.returnable), unit })
                 : D(over ? 'overAvailable' : 'available', { quantity: quantityText(available), unit })}
             </small>
           )}

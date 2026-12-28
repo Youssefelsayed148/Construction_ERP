@@ -23,15 +23,17 @@ export const materialOf = (line) => ({ id: line.material_id, code: line.material
 let lastKey = 0;
 export const newLine = (values = {}) => {
   lastKey += 1;
-  return { key: lastKey, item: null, quantity: '', direction: 'add', lotId: '', lotNumber: '', issueLineId: null, issued: null, notes: '', ...values };
+  return { key: lastKey, item: null, quantity: '', direction: 'add', lotId: '', lotNumber: '', issueLineId: null, issued: null, returnable: null, notes: '', ...values };
 };
 export const isBlank = (line) => !line.item && line.quantity === '' && !line.notes;
 export const lineFromDocument = (line) => newLine({
   item: materialOf(line), quantity: String(Math.abs(Number(line.quantity))), direction: Number(line.quantity) < 0 ? 'remove' : 'add',
   lotId: line.lot_id == null ? '' : String(line.lot_id), lotNumber: line.lot_number || '', issueLineId: line.issue_line_id ?? null, notes: line.notes || '',
 });
+// Issue lines that still have something out.
+export const canReturn = (line) => line.returnable == null || Number(line.returnable) > 0;
 // A line of a return that undoes an issue line: the server takes the lot and the cost from that issue.
-export const lineFromIssue = (line) => newLine({ item: materialOf(line), issueLineId: line.id, issued: Number(line.quantity), lotNumber: line.lot_number || '' });
+export const lineFromIssue = (line) => newLine({ item: materialOf(line), issueLineId: line.id, issued: Number(line.quantity), returnable: Number(line.returnable ?? line.quantity), lotNumber: line.lot_number || '' });
 
 // Lines taken from an issue and left without a quantity are not part of the return.
 export const linesToSend = (lines) => lines.filter((line) => !(line.issueLineId != null && line.quantity === ''));

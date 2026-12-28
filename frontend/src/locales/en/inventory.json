@@ -151,7 +151,7 @@
     "available": "Available: {quantity} {unit}",
     "availableShort": "{quantity} {unit} available",
     "overAvailable": "More than the {quantity} {unit} available",
-    "issuedQuantity": "Issued: {quantity} {unit}",
+    "issuedQuantity": "Issued: {quantity} {unit}. Can still be returned: {left} {unit}",
     "direction": "Correction",
     "add": "Add to stock",
     "remove": "Take from stock",

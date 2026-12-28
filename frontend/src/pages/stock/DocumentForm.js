@@ -7,7 +7,7 @@ import { getJson, sendJson } from '../mywork/api';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import LineFields from './LineFields';
 import useStock, { availableIn } from './useStock';
-import { incompleteLines, isBlank, isShortage, lineFromDocument, lineFromIssue, linePayload, linesToSend, mayDo, newLine, refusalText, refusedLines } from './documents';
+import { incompleteLines, isBlank, isShortage, canReturn, lineFromDocument, lineFromIssue, linePayload, linesToSend, mayDo, newLine, refusalText, refusedLines } from './documents';
 
 // The posted issues of the warehouse: a return that names one goes back at its cost and reverses the project's share.
 function IssueChooser({ warehouseId, disabled, onLines, onError }) {
@@ -80,7 +80,7 @@ export default function DocumentForm({ type, user, doc = null, projects, warehou
     if (issue.document_project_id != null && allowedProjects.some((item) => Number(item.id) === Number(issue.document_project_id))) setProjectId(String(issue.document_project_id));
     setLines((current) => {
       const present = new Set(current.map((line) => line.issueLineId));
-      return [...current.filter((line) => !isBlank(line)), ...issue.lines.filter((line) => !present.has(line.id)).map(lineFromIssue)];
+      return [...current.filter((line) => !isBlank(line)), ...issue.lines.filter((line) => !present.has(line.id) && canReturn(line)).map(lineFromIssue)];
     });
   };
 

@@ -116,10 +116,14 @@ async function getDocument(q, id) {
        FROM inventory_documents d JOIN warehouses w ON w.id = d.warehouse_id WHERE d.id = $1`, [toInt(id)])).rows[0];
   if (!doc) throw missing('document_not_found', `Inventory document #${id} not found`, { id });
   const lines = (await q(
-    `SELECT l.*, im.code AS material_code, im.name_en AS material_name_en, im.name_ar AS material_name_ar, sl.lot_number
+    `SELECT l.*, im.code AS material_code, im.name_en AS material_name_en, im.name_ar AS material_name_ar, sl.lot_number,
+            l.quantity - COALESCE((SELECT SUM(b.quantity) FROM inventory_document_lines b JOIN inventory_documents r ON r.id = b.document_id
+                                    WHERE b.issue_line_id = l.id AND r.doc_type = 'return' AND r.status = 'posted'), 0) AS returnable
        FROM inventory_document_lines l JOIN item_master im ON im.id = l.material_id LEFT JOIN stock_lots sl ON sl.id = l.lot_id
       WHERE l.document_id = $1 ORDER BY l.id`, [doc.id])).rows;
-  return { ...doc, project_id: doc.scope_project_id, document_project_id: doc.project_id, lines };
+  // Only a posted issue has something to take back.
+  const shown = doc.doc_type === 'issue' && doc.status === 'posted' ? lines : lines.map(({ returnable, ...line }) => line);
+  return { ...doc, project_id: doc.scope_project_id, document_project_id: doc.project_id, lines: shown };
 }
 
 async function listDocuments(q, { doc_type = null, warehouse_id = null, project_id = null, status = null, limit = 100, offset = 0 } = {}) {

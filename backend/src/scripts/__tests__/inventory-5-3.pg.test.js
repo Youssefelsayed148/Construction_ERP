@@ -286,6 +286,9 @@ describePg('5.3 inventory: lots, documents, conversions, replenishment (real Pos
     const overPost = await call('POST', `/api/inventory/returns/${over.body.data.id}/post`, users.keeper);
     expect([overPost.status, overPost.body.error_code]).toEqual([409, 'return_exceeds_issue']);
     expect(overPost.body.error_params).toMatchObject({ requested: 7, returnable: 6 });
+    const { getDocument } = require('../../services/inventoryDocuments');
+    const issueLine = (await getDocument(db.query, overPost.body.error_params.issue_line_id ? (await db.query('SELECT document_id FROM inventory_document_lines WHERE id = $1', [overPost.body.error_params.issue_line_id])).rows[0].document_id : 0)).lines.find((line) => line.id === overPost.body.error_params.issue_line_id);
+    expect(Number(issueLine.returnable)).toBe(6); // the return form shows what is still out
     // an issue with returns cannot be voided; a posted return cannot be voided
     expect((await call('POST', `/api/inventory/issues/${id}/void`, users.manager, { reason: 'x' })).body.error_code).toBe('issue_has_returns');
     expect((await call('POST', `/api/inventory/returns/${ret1.body.data.id}/void`, users.manager, { reason: 'x' })).body.error_code).toBe('return_cannot_be_voided');

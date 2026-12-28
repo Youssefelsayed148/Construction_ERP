@@ -151,7 +151,7 @@
     "available": "المتاح: {quantity} {unit}",
     "availableShort": "المتاح {quantity} {unit}",
     "overAvailable": "أكثر من المتاح وهو {quantity} {unit}",
-    "issuedQuantity": "المصروف: {quantity} {unit}",
+    "issuedQuantity": "المصروف: {quantity} {unit}. المتبقي للإرجاع: {left} {unit}",
     "direction": "نوع التصحيح",
     "add": "إضافة إلى المخزون",
     "remove": "خصم من المخزون",
