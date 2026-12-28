@@ -18,7 +18,7 @@
 
 'use strict';
 
-const { canExternalViewDocument } = require('./documentVisibility');
+const { canExternalViewDocument, hasApprovedRevision } = require('./documentVisibility');
 
 const { nextNumber } = require('./numbering');
 
@@ -164,7 +164,7 @@ async function subcontractorDashboard(q, userId, { now = new Date() } = {}) {
 
   // Latest approved drawings.
   const drawings = (await safeAll(q, 'SELECT * FROM project_documents', []))
-    .filter((d) => projectIds.includes(toNum(d.project_id)) && d.status === 'approved'
+    .filter((d) => projectIds.includes(toNum(d.project_id)) && hasApprovedRevision(d)
       && canExternalViewDocument(d, 'subcontractor'));
   dashboard.latest_drawings = { items: drawings.slice(0, 5).map((d) => ({ id: toNum(d.id), title: d.title || d.file_name, file_url: d.file_url })), count: drawings.length, empty_label: 'No approved drawings yet' };
 

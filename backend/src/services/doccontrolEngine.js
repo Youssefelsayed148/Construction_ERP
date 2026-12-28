@@ -121,9 +121,27 @@ async function registerDocument(q, { documentId, revisionCode = 'R0' }) {
   return fresh;
 }
 
-// Upload a new revision: the previous current version becomes superseded
-// (immutable — never edited), the document resets to draft pending
-// re-approval, and the revision code bumps. Exactly one current revision.
+// The revision an upload must keep in force: the one already kept, else the approved file being served. An archived or
+// never-approved document keeps none.
+async function approvedVersionOf(q, doc) {
+  if (doc.status === 'archived') return null;
+  if (doc.approved_version_id != null) return num(doc.approved_version_id);
+  if (!['approved', 'awaiting_acknowledgement', 'acknowledged'].includes(doc.status)) return null;
+  const versions = (await q('SELECT * FROM document_versions WHERE document_id = $1 ORDER BY version_no DESC', [doc.id])).rows;
+  const served = versions.find((v) => v.file_url === doc.file_url) || versions[0];
+  if (served) return num(served.id);
+  // Documents entered without a version history: record the approved file before it is replaced.
+  return num((await q(
+    `INSERT INTO document_versions (document_id, version_no, file_url, file_type, file_size_bytes, change_description, uploaded_by, revision_code, is_current, status)
+     VALUES ($1,$2,$3,$4,$5,'Initial version',$6,$7,false,'current') RETURNING id`,
+    [doc.id, Number(doc.version) || 1, doc.file_url, doc.file_type, doc.file_size_bytes, doc.uploaded_by, doc.revision_code]
+  )).rows[0].id);
+}
+
+// Upload a new revision: the document resets to draft pending re-approval and
+// the revision code bumps. Exactly one current revision. The previous one is
+// superseded at once — unless it is the approved revision, which stays in
+// force (approved_version_id) until publishCurrentRevision.
 async function supersedeForNewRevision(q, documentId, newRevisionCode) {
   const doc = (await q('SELECT * FROM project_documents WHERE id = $1', [documentId])).rows[0];
   if (!doc) throw svcError(404, 'record_not_found', 'Document not found');
@@ -131,17 +149,37 @@ async function supersedeForNewRevision(q, documentId, newRevisionCode) {
     'SELECT id FROM document_versions WHERE document_id = $1 AND is_current = $2',
     [documentId, true]
   )).rows;
+  const approvedVersionId = await approvedVersionOf(q, doc);
   for (const v of prevVersions) {
+    if (num(v.id) === approvedVersionId) {
+      await q('UPDATE document_versions SET is_current = $2 WHERE id = $1', [v.id, false]);
+      continue;
+    }
     await q(
       `UPDATE document_versions SET is_current = $3, status = 'superseded', superseded_at = $1 WHERE id = $2`,
       [new Date(), v.id, false]
     );
   }
   await q(
-    `UPDATE project_documents SET is_current = $4, doc_status = 'draft', revision_code = $1, updated_at = $2 WHERE id = $3`,
-    [newRevisionCode, new Date(), documentId, true]
+    `UPDATE project_documents SET is_current = $4, status = 'draft', doc_status = 'draft', approved_version_id = $5, revision_code = $1, updated_at = $2 WHERE id = $3`,
+    [newRevisionCode, new Date(), documentId, true, approvedVersionId]
   );
   return (await q('SELECT * FROM project_documents WHERE id = $1', [documentId])).rows[0];
+}
+
+// Approval publishes the current revision: its file becomes the document's file and the revision that was in force is superseded.
+async function publishCurrentRevision(q, documentId) {
+  const current = (await q('SELECT * FROM document_versions WHERE document_id = $1 AND is_current = true', [documentId])).rows[0];
+  if (!current) return;
+  await q(
+    `UPDATE document_versions SET status = 'superseded', superseded_at = $3, superseded_by_version_id = $2
+     WHERE document_id = $1 AND id <> $2 AND status IS DISTINCT FROM 'superseded'`,
+    [documentId, current.id, new Date()]
+  );
+  await q(
+    'UPDATE project_documents SET file_url = $2, file_type = $3, file_size_bytes = $4, approved_version_id = NULL WHERE id = $1',
+    [documentId, current.file_url, current.file_type, current.file_size_bytes]
+  );
 }
 
 // Explicit supersede — points the old document at the new revision.
@@ -317,6 +355,7 @@ module.exports = {
   nextCorrNumber,
   registerDocument,
   supersedeForNewRevision,
+  publishCurrentRevision,
   supersedeDocument,
   createTransmittal,
   transitionTransmittal,
