@@ -741,7 +741,8 @@ if (require.main === module) {
   const root = at > 0 ? path.resolve(process.argv[at + 1]) : path.join(FRONTEND, 'src');
   const report = check(root);
   if (process.argv.includes('--json')) {
-    fs.writeSync(1, `${JSON.stringify({ calls: report.calls.map(({ bodies, route, c, ...one }) => ({ ...one, path: show(one.path), query: show(one.query), route: route && `${route.method} ${route.path}` })),
+    // Not writeSync: one call may write only part of a long answer into a pipe.
+    process.stdout.write(`${JSON.stringify({ calls: report.calls.map(({ bodies, route, c, ...one }) => ({ ...one, path: show(one.path), query: show(one.query), route: route && `${route.method} ${route.path}` })),
       routes: report.routes.map(({ method, path: address }) => `${method} ${address}`) }, null, 1)}\n`);
   }
   const line = (one) => `  ${one.file}${one.sink && one.sink !== one.file ? ` (through ${one.sink})` : ''}  ${one.method || '?'} ${show(one.path) || one.argument}  (${one.why})\n`;
@@ -749,6 +750,7 @@ if (require.main === module) {
   if (report.unresolved.length) process.stderr.write(`Calls that could not be worked out (connect them, or explain them in CHECKED_BY_HAND):\n${report.unresolved.map(line).join('')}`);
   const distinct = new Set(report.calls.map((one) => `${one.method} ${one.path}`)).size;
   if (!process.argv.includes('--json')) process.stdout.write(`API connections: ${distinct} different calls, ${report.missing.length} without a route, ${report.unresolved.length} not worked out, ${report.byHand.length} checked by hand; ${report.routes.length} backend routes.\n`);
-  // The loaded application keeps timers; nothing is pending here.
-  process.exit(report.missing.length || report.unresolved.length ? 1 : 0);
+  // The loaded application keeps timers, so exit explicitly, once what is queued for stdout has been written.
+  const code = report.missing.length || report.unresolved.length ? 1 : 0;
+  process.stdout.write('', () => process.exit(code));
 }

@@ -11,7 +11,7 @@ async function setup(page, locale, routes) {
   await page.addInitScript(({ jwt, locale }) => {
     localStorage.setItem('token', jwt);
     localStorage.setItem('locale', locale);
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: 'Tester', role: 'owner', policy_modules: ['*'] }));
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: 'Tester', role: 'owner', policy_modules: ['*'], policy_permissions: [{ module: '*', action: '*' }] }));
     window.__prompts = 0;
     window.prompt = () => { window.__prompts += 1; return null; };
   }, { jwt: token(), locale });

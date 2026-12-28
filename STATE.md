@@ -2,7 +2,7 @@
 
 ## Continuation session (cloud), progress
 - [x] 1. Failing tests settled. The two Playwright specs were stale: commit aa7d2f0 turned project tabs into links and made `/site` open on "Today". Specs now follow the links (4/4 pass, desktop and mobile). Real bug from the same change fixed: the dashboard "no site report" alert now opens `/site?tab=reports`. `api-connections`: failure reproduced on 8e5b152 (16 calls not worked out); fixed by 54649e4, passes now, no change needed.
-- [ ] 2. Related tests of the merged project pages
+- [x] 2. Related tests of the merged project pages: jest 553 + 7 pass, `project-button-grants` + `api-connections` 52 pass, build passes, Playwright desktop and mobile 72 passed, 144 skipped (need a live backend), 4 failed then fixed (4/4 on rerun). Fixed: `api-connections.js` could cut its `--json` output on Linux; two stale test fixtures (self-decision in formPayloads, grant-less session in restrict-delete).
 - [ ] 3. ui/forms review, merge, findings triage
 - [ ] 4. Accountants' project list
 - [ ] 5. Screens by role, EN/AR, desktop/phone

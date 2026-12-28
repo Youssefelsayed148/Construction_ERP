@@ -60,10 +60,17 @@ describe('form payloads', () => {
   });
 
   test('an agent decision without a comment sends an empty string', async () => {
-    rows['/agent/requests'] = [{ id: 3, tool: 'x', requesting_user_id: 1, required_approver_role: 'owner' }];
+    rows['/agent/requests'] = [{ id: 3, tool: 'x', requesting_user_id: 2, required_approver_role: 'owner' }];
     await render(<AgentActivity />);
     await click([...container.querySelectorAll('button')].find((button) => button.textContent.includes('agents.system.reject')));
     expect(posted()).toEqual({ decision: 'reject', comment: '' });
+  });
+
+  test('nobody is offered a decision on their own agent request', async () => {
+    rows['/agent/requests'] = [{ id: 3, tool: 'x', requesting_user_id: 1, required_approver_role: 'owner' }];
+    await render(<AgentActivity />);
+    expect(container.querySelector('[data-item-id="3"]')).not.toBeNull();
+    expect([...container.querySelectorAll('button')].some((button) => button.textContent.includes('agents.system.reject'))).toBe(false);
   });
 
   test('editing a project without dates sends them as null', async () => {
