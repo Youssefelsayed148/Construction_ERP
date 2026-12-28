@@ -13,7 +13,7 @@ import { CANONICAL_FOR } from '../../utils/roles';
 import { canAccessAdminArea } from '../AdminWorkspace';
 
 // needs: the grants of the action itself. One target each: `page` (a menu page), `project` (a page inside a project),
-// or `admin` (an administration area; with `perProject` it opens for one project).
+// or `admin` (an administration area; with `perProject` it opens for one project). `path` replaces the address, not the guard.
 export const SHORTCUTS = {
   myApprovals: { icon: ClipboardCheck, needs: ['approvals:view'], page: '/my-actions', query: 'tab=approvals' },
   projectsAtRisk: { icon: AlertTriangle, needs: ['dashboard:view', 'projects:view'], page: '/dashboard' },
@@ -39,8 +39,8 @@ export const SHORTCUTS = {
   variations: { icon: Scale, needs: ['commercial:create'], admin: 'variations', perProject: true },
 
   receiveDelivery: { icon: PackageCheck, needs: ['procurement:receive'], page: '/deliveries' },
-  issueMaterial: { icon: PackageMinus, needs: ['inventory:create'], admin: 'inventory-documents', query: 'type=issues' },
-  returnMaterial: { icon: PackageOpen, needs: ['inventory:create'], admin: 'inventory-documents', query: 'type=returns' },
+  issueMaterial: { icon: PackageMinus, needs: ['inventory:create'], admin: 'inventory-documents', path: '/inventory/documents', query: 'tab=issues&new=1' },
+  returnMaterial: { icon: PackageOpen, needs: ['inventory:create'], admin: 'inventory-documents', path: '/inventory/documents', query: 'tab=returns&new=1' },
   reserveStock: { icon: Boxes, needs: ['warehouses:create'], page: '/reservations' },
   inventory: { icon: Boxes, needs: ['inventory:view', 'items:view'], page: '/inventory' },
   comparePrices: { icon: Scale, needs: ['procurement:see_supplier_value'], page: '/procurement/comparison' },
@@ -100,7 +100,7 @@ export function shortcutPath(shortcut, projectId) {
   if (shortcut.perProject) params.set('project_id', projectId);
   const query = params.toString();
   const path = shortcut.project ? `/projects/${projectId}/${shortcut.project}`
-    : shortcut.admin ? `/admin/${shortcut.admin}` : shortcut.path || shortcut.page;
+    : shortcut.path || (shortcut.admin ? `/admin/${shortcut.admin}` : shortcut.page);
   return query ? `${path}?${query}` : path;
 }
 

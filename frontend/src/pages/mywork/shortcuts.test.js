@@ -17,7 +17,7 @@ const userFor = (role, entries = fixture.roles[role]) => {
 const internal = Object.keys(fixture.roles).filter((role) => !portalFamilyOf(role));
 const TABS = { site: ['today', 'reports', 'instructions', 'visits'], hse: ['dashboard', 'permits', 'incidents', 'nearmisses', 'jsa', 'registers'],
   qhse: ['tests', 'ncrs', 'itp', 'wirs', 'punch', 'capa', 'inspections'], hr: ['employees', 'attendance', 'laborers', 'payments'],
-  'my-actions': ['todo', 'approvals', 'requests', 'notifications', 'audit'] };
+  'my-actions': ['todo', 'approvals', 'requests', 'notifications', 'audit'], 'inventory/documents': ['issues', 'returns', 'adjustments'] };
 
 // The guards App.js puts on these addresses.
 function passesGuard(user, address) {
@@ -27,6 +27,7 @@ function passesGuard(user, address) {
   if (tab && !TABS[project ? project[2] : pathname.slice(1)]?.includes(tab)) return false;
   if (project) return can(user, 'projects') && canOpenProjectPage(user, project[1], project[2]);
   if (pathname === '/projects/new') return can(user, 'projects', 'create');
+  if (pathname === '/inventory/documents') return canAccessAdminArea(user, 'inventory-documents');
   if (pathname.startsWith('/admin/')) return canAccessAdminArea(user, pathname.slice(7));
   const item = mainMenuItems.find((entry) => entry.path === pathname);
   return Boolean(item) && canOpenPage(user, item);
@@ -58,6 +59,11 @@ describe('role shortcuts', () => {
     expect(shortcutsFor(userFor('client_executive'))).toEqual([]);
     expect(shortcutsFor({ id: 1, role: 'owner', policy_modules: ['*'] })).toEqual([]);
     expect(shortcutsFor(null)).toEqual([]);
+  });
+
+  test('issuing and returning material open an empty form of their type', () => {
+    expect(shortcutPath(SHORTCUTS.issueMaterial)).toBe('/inventory/documents?tab=issues&new=1');
+    expect(shortcutPath(SHORTCUTS.returnMaterial)).toBe('/inventory/documents?tab=returns&new=1');
   });
 
   test('a missing grant removes the shortcut', () => {

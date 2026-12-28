@@ -31,6 +31,7 @@ const Invoices = lazyPage(() => import('./pages/Invoices'));
 const CashFlow = lazyPage(() => import('./pages/CashFlow'));
 const Reservations = lazyPage(() => import('./pages/Reservations'));
 const Deliveries = lazyPage(() => import('./pages/Deliveries'));
+const StockDocuments = lazyPage(() => import('./pages/StockDocuments'));
 const NotificationPreferences = lazyPage(() => import('./pages/NotificationPreferences'));
 const Assets = lazyPage(() => import('./pages/Assets'));
 const HR = lazyPage(() => import('./pages/HR'));
@@ -108,8 +109,20 @@ function ApprovalsRedirect() {
   return <Navigate to={`/my-actions?${params}`} replace />;
 }
 
+// The stock documents left the administration; old links keep their filters, and ?type= names the tab.
+const STOCK_DOCUMENTS = 'inventory-documents';
+function StockDocumentsRedirect() {
+  const params = new URLSearchParams(useLocation().search);
+  if (params.has('type') && !params.has('tab')) params.set('tab', params.get('type'));
+  params.delete('type');
+  const query = params.toString();
+  return <Navigate to={`/inventory/documents${query ? `?${query}` : ''}`} replace />;
+}
+
 function AdminIndex() {
-  const [first] = permittedAdminAreas(useSessionUser());
+  // Stock documents have their own page; the administration opens on an area that is still here, when there is one.
+  const areas = permittedAdminAreas(useSessionUser());
+  const first = areas.find((area) => area !== STOCK_DOCUMENTS) || areas[0];
   return guarded(() => first !== undefined, <Navigate to={`/admin/${first}`} replace />);
 }
 
@@ -159,6 +172,7 @@ function App() {
           <Route path="subcontractor-portal" element={portal('subcontractor', 'portal', <PortalDashboard kind="subcontractor" />)} />
           <Route path="supplier-portal" element={portal('supplier', 'portal', <PortalDashboard kind="supplier" />)} />
           <Route path="inventory" element={page('/inventory', <Items />)} />
+          <Route path="inventory/documents" element={guarded((user) => canAccessAdminArea(user, STOCK_DOCUMENTS), <StockDocuments />)} />
           <Route path="procurement/comparison" element={page('/procurement/comparison', <ProcurementReview />)} />
           <Route path="suppliers" element={page('/suppliers', <Suppliers />)} />
           <Route path="clients" element={page('/clients', <Clients />)} />
@@ -198,6 +212,7 @@ function App() {
           </Route>
           <Route path="settings" element={page('/settings', <Settings />)} />
           <Route path="admin" element={<AdminIndex />} />
+          <Route path={`admin/${STOCK_DOCUMENTS}`} element={<StockDocumentsRedirect />} />
           <Route path="admin/:area" element={<AdminArea />} />
           {/* Every role, portal users included: reached from the sidebar footer. */}
           <Route path="account/password" element={<ChangePassword />} />
