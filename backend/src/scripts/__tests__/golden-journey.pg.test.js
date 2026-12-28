@@ -154,7 +154,7 @@ describePg('golden journey: contract -> setup -> procure-to-pay (with RFQ) -> si
 
     // ---- 4. RFQ -> QUOTATIONS -> COMPARISON -> AWARD (the step golden-chain.pg.test.js does not cover) ----
     const rfqRes = await call('POST', '/api/procurement/rfq', {
-      project_id: project.id, purchase_request_id: pr.id, title: 'RFQ for floor tile', due_date: '2026-11-01',
+      project_id: project.id, purchase_request_id: pr.id, title: 'RFQ for floor tile', due_date: '2099-11-01',
       lines: [{ material_id: material.id, description: 'Floor tile', quantity: QTY, unit: 'bag' }],
     });
     expect(rfqRes.status).toBe(201);

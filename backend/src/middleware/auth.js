@@ -2,6 +2,7 @@ const { query } = require('../config/database');
 const policy = require('../services/policy');
 const tokens = require('../services/tokens');
 const projectReadScope = require('../services/projectReadScope');
+const { roleMatches } = require('../services/roles');
 const { databaseErrorDiagnostic } = require('../utils/databaseResilience');
 
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -195,6 +196,10 @@ async function logDenial(req, after) {
 //   3. When a role list is passed, it still acts as a coarse filter on top of
 //      the policy decision, so owner|admin-only endpoints stay that way in
 //      both paths.
+// The coarse list accepts the canonical equivalent of a legacy key and the reverse (services/roles.js); the policy
+// grant checked before it still decides, so an equivalent role without the grant stays refused.
+const coarseRoleAllowed = (roles, role) => roles.length === 0 || roles.includes(role) || roleMatches(role, roles);
+
 const authorize = (...roles) => {
   const middleware = async function authorizeMiddleware(req, res, next) {
     if (!req.user) {
@@ -221,7 +226,7 @@ const authorize = (...roles) => {
       return res.status(403).json({ success: false, error: 'Insufficient permissions' });
     }
 
-    if (roles.length > 0 && !roles.includes(req.user.role)) {
+    if (!coarseRoleAllowed(roles, req.user.role)) {
       await logDenial(req, { module: policy.moduleFromRequest(req), method: req.method, path: req.path, reason: 'role_not_allowed', allowedRoles: roles });
       return res.status(403).json({ success: false, error: 'Insufficient permissions' });
     }
@@ -262,4 +267,4 @@ const authorizeSelfSession = () => function authorizeSelfSessionMiddleware(req, 
   return next();
 };
 
-module.exports = { authenticate, authorize, authorizeSelfSession, createPreviewToken, externalPortalAllowed, filterScopedPayload, _logDenial: logDenial, _resetDenialWindow: () => recentDenials.clear(), _denialMapSize: () => recentDenials.size };
+module.exports = { authenticate, authorize, coarseRoleAllowed, authorizeSelfSession, createPreviewToken, externalPortalAllowed, filterScopedPayload, _logDenial: logDenial, _resetDenialWindow: () => recentDenials.clear(), _denialMapSize: () => recentDenials.size };
