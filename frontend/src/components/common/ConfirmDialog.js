@@ -6,6 +6,8 @@ export default function ConfirmDialog({ open, title, message, confirmLabel, canc
   const { t } = useLocale();
   const confirmRef = useRef(null);
   const inputRef = useRef(null);
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
   const [confirmation, setConfirmation] = useState('');
 
   useEffect(() => { if (open) setConfirmation(''); }, [open, requireText]);
@@ -13,15 +15,15 @@ export default function ConfirmDialog({ open, title, message, confirmLabel, canc
   useEffect(() => {
     if (!open) return undefined;
     (requireText != null ? inputRef.current : confirmRef.current)?.focus();
-    const onKey = (event) => { if (event.key === 'Escape') onCancel?.(); };
+    const onKey = (event) => { if (event.key === 'Escape') cancelRef.current?.(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, onCancel, requireText]);
+  }, [open, requireText]);
 
   if (!open) return null;
   return (
     <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel?.(); }}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title">
+      <div className="modal" role="dialog" data-own-escape aria-modal="true" aria-labelledby="confirm-dialog-title">
         <div className="modal-header">
           <h2 className="modal-title" id="confirm-dialog-title">{title || t('common.dialogs.confirmTitle')}</h2>
         </div>

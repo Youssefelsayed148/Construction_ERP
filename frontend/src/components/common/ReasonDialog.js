@@ -11,15 +11,18 @@ export default function ReasonDialog({
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
   const inputRef = useRef(null);
+  const latest = useRef({ busy, onCancel });
+  latest.current = { busy, onCancel };
 
+  // Only opening clears the text: a parent that renders again, or a refused request, must not lose the typed reason.
   useEffect(() => {
     if (!open) return undefined;
     setReason(''); setTouched(false);
     inputRef.current?.focus();
-    const onKey = (event) => { if (event.key === 'Escape' && !busy) onCancel?.(); };
+    const onKey = (event) => { if (event.key === 'Escape' && !latest.current.busy) latest.current.onCancel?.(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, busy, onCancel]);
+  }, [open]);
 
   if (!open) return null;
   const missing = reasonRequired && !reason.trim();
@@ -32,7 +35,7 @@ export default function ReasonDialog({
 
   return (
     <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel?.(); }}>
-      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="reason-dialog-title" onSubmit={submit} noValidate>
+      <form className="modal" role="dialog" data-own-escape aria-modal="true" aria-labelledby="reason-dialog-title" onSubmit={submit} noValidate>
         <div className="modal-header">
           <h2 className="modal-title" id="reason-dialog-title">{title}</h2>
         </div>

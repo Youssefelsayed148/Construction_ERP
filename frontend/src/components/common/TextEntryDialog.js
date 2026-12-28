@@ -19,6 +19,7 @@ export default function TextEntryDialog({ open, title, label, initialValue = '',
 
   const submit = async (event) => {
     event.preventDefault();
+    if (saving) return;
     const normalized = value.trim();
     if (required && !normalized) {
       setError(t('common.validation.required'));
@@ -38,7 +39,7 @@ export default function TextEntryDialog({ open, title, label, initialValue = '',
 
   const Field = multiline ? 'textarea' : 'input';
   return (
-    <div className="modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel?.(); }}>
+    <div className="modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onCancel?.(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="text-entry-dialog-title">
         <form onSubmit={submit}>
           <div className="modal-header"><h2 className="modal-title" id="text-entry-dialog-title">{title}</h2></div>

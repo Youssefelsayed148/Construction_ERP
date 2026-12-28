@@ -14,6 +14,9 @@ export function mapServerErrors(error, fieldNames = []) {
       if (!allowed.size || allowed.has(name)) result[name] = typeof value === 'string' ? value : value?.code || 'validation';
     });
   }
+  // The API names the refused field in error_params.field.
+  const named = error?.params?.field || body?.error_params?.field;
+  if (named && !result[named] && (!allowed.size || allowed.has(named))) result[named] = 'invalid';
   return result;
 }
 
