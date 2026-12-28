@@ -93,7 +93,35 @@ async function readError(response) {
   try { return await response.clone().json(); } catch { return {}; }
 }
 
-export async function apiFetch(input, options = {}) {
+// A double click must not save twice: while a write is on its way, the same write (method, address, text body) waits
+// for that answer instead of being sent again. Uploads and abortable calls are always sent.
+const writesInFlight = new Map();
+export function apiFetch(input, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || options.signal || (options.body != null && typeof options.body !== 'string')) {
+    return send(input, options);
+  }
+  const key = `${method} ${input} ${options.body || ''}`;
+  const waiting = writesInFlight.get(key);
+  if (waiting) return new Promise((resolve, reject) => { waiting.push({ resolve, reject }); });
+  const joined = [];
+  writesInFlight.set(key, joined);
+  return send(input, options).then(
+    (response) => {
+      writesInFlight.delete(key);
+      // Copied now, before the first caller reads the body.
+      joined.forEach(({ resolve }) => resolve(response.clone ? response.clone() : response));
+      return response;
+    },
+    (error) => {
+      writesInFlight.delete(key);
+      joined.forEach(({ reject }) => reject(error));
+      throw error;
+    },
+  );
+}
+
+async function send(input, options) {
   const { auth = true, redirectOn401 = true, ...fetchOptions } = options;
   if (!auth) fetchOptions.headers = new Headers(fetchOptions.headers || {});
   else fetchOptions.headers = withAuthHeaders(fetchOptions);
