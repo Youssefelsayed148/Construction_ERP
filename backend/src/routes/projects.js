@@ -8,6 +8,7 @@ const { logActivity, fireEvent } = require('../utils/activity');
 const { auditedMutation } = require('../utils/auditedMutation');
 const { queryPaginated } = require('../utils/pagination');
 const provisioning = require('../services/projectProvisioning');
+const { hideProjectMoney } = require('../services/projectMoneyVisibility');
 const { routeFail } = require('../utils/typedRoute');
 
 const PROJECT_TYPES = ['residential', 'commercial', 'industrial', 'infrastructure', 'mixed'];
@@ -31,7 +32,7 @@ function projectScope(req, params, column = 'p.id') {
   return `${column} = ANY($${params.length}::int[])`;
 }
 
-router.get('/portfolio', authenticate, authorize(), async (req, res) => {
+router.get('/portfolio', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   try {
     const params = [];
     const scope = projectScope(req, params);
@@ -47,7 +48,7 @@ router.get('/portfolio', authenticate, authorize(), async (req, res) => {
   } catch (e) { return routeFail(res, e, 'PROJECTS', req); }
 });
 
-router.get('/', authenticate, authorize(), async (req, res) => {
+router.get('/', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   try {
     const { status, project_type, search } = req.query;
     let conds = []; let p = []; let i = 1;
@@ -100,7 +101,7 @@ router.post('/wizard', authenticate, authorize(), async (req, res) => {
   return wizardCreate(req, res);
 });
 
-router.get('/:id', authenticate, authorize(), async (req, res) => {
+router.get('/:id', authenticate, authorize(), hideProjectMoney, async (req, res) => {
   try {
     const project = await query(`SELECT p.*, c.name_ar as client_name, c.name_en as client_name_en, e.name_ar as project_manager_name, e.name_en as project_manager_name_en FROM projects p LEFT JOIN clients c ON p.client_id = c.id LEFT JOIN employees e ON p.project_manager_id = e.id WHERE p.id = $1`, [req.params.id]);
     if (project.rows.length === 0) return res.status(404).json({ success: false, error: 'Project not found', error_code: 'project_not_found', error_params: {} });

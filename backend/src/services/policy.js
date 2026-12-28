@@ -207,6 +207,9 @@ const ACTION_OVERRIDES = Object.freeze([
     const decision = req.body && (req.body.decision || req.body.result);
     return decision === 'reject' || decision === 'rejected' ? 'reject' : 'approve';
   }],
+  // The RFI and submittal chains have internal steps too; consultantEngine decides which role takes which step.
+  ['consultant', 'POST', /^\/(?:rfis\/:id\/(?:response|close)|submittals\/:id\/response)$/, 'respond'],
+  ['consultant', 'GET', /^\/(?:rfis\/:id\/responses|submittals\/:id\/revisions)$/, 'respond'],
   ['client-portal', 'POST', /^\/variations\/:id\/response$/, (req) => req.body?.decision === 'reject' ? 'reject' : 'approve'],
   ['client-portal', 'POST', /^\/documents\/:id\/acknowledgement$/, 'approve'],
   // A user's own notification feed: marking read / retrying a delivery is an edit of their own record, not a

@@ -21,6 +21,7 @@ const policy = require('../services/policy');
 const { routeFail } = require('../utils/typedRoute');
 const { isExternalPortalRole } = require('../services/portalFamily');
 const { TOP_ROLES } = require('../services/roles');
+const { seesProjectMoney } = require('../services/projectMoneyVisibility');
 
 const PORTAL_ROLES = ['consultant', 'client', 'subcontractor', 'supplier'];
 
@@ -301,7 +302,7 @@ router.get('/project-report/:projectId', authenticate, authorize(), async (req, 
     const projectId = parseInt(req.params.projectId, 10);
     const cancellableQuery = (sql, params) => queryCancellable(req, res, sql, params);
     const projectName = await projectNameFor(cancellableQuery, projectId);
-    const sections = await autoProjectReport(cancellableQuery, projectId, req.user);
+    const sections = await autoProjectReport(cancellableQuery, projectId, { showMoney: await seesProjectMoney(req) });
     res.json({ success: true, data: { project_id: projectId, project_name: projectName, generated_at: new Date().toISOString(), sections } });
   } catch (error) { if (error.error_code) return next(error); res.status(500).json({ success: false, error: error.message }); }
 });
@@ -311,7 +312,7 @@ router.get('/project-report/:projectId/pdf', authenticate, authorize(), async (r
     const projectId = parseInt(req.params.projectId, 10);
     const cancellableQuery = (sql, params) => queryCancellable(req, res, sql, params);
     const projectName = await projectNameFor(cancellableQuery, projectId);
-    const sections = await autoProjectReport(cancellableQuery, projectId, req.user);
+    const sections = await autoProjectReport(cancellableQuery, projectId, { showMoney: await seesProjectMoney(req) });
     const pdf = await renderDocument({
       docType: `PROJECT REPORT — ${projectName}`,
       number: `PR-${new Date().toISOString().slice(0, 10)}`,
@@ -325,7 +326,7 @@ router.get('/project-report/:projectId/pdf', authenticate, authorize(), async (r
   } catch (error) { if (error.error_code) return next(error); res.status(500).json({ success: false, error: error.message }); }
 });
 
-async function autoProjectReport(q, projectId, user) {
+async function autoProjectReport(q, projectId, { showMoney }) {
   const rowsOf = async (sql, params) => (await q(sql, params)).rows;
   const count = (rows) => rows.length;
   const sum = (rows, key) => rows.reduce((s, r) => s + (parseFloat(r[key]) || 0), 0);
@@ -338,7 +339,7 @@ async function autoProjectReport(q, projectId, user) {
     lines: [
       `Status: ${project.status || '—'}`,
       `Progress: ${project.completion_percentage || 0}%`,
-      `Contract value: ${project.contract_value || project.budget || '—'}`,
+      ...(showMoney ? [`Contract value: ${project.contract_value || project.budget || '—'}`] : []),
     ],
   });
 
@@ -397,11 +398,11 @@ async function autoProjectReport(q, projectId, user) {
 
   // 15 Variations + 16 Financial status
   const variations = await rowsOf('SELECT * FROM variations WHERE project_id = $1', [projectId]);
-  sections.push({ key: 'variations', title: 'Variations', lines: [`Count: ${count(variations)}, value: ${Math.round(sum(variations, 'amount') * 100) / 100}`] });
+  sections.push({ key: 'variations', title: 'Variations', lines: [`Count: ${count(variations)}${showMoney ? `, value: ${Math.round(sum(variations, 'amount') * 100) / 100}` : ''}`] });
   const invoicesRows = await rowsOf('SELECT * FROM invoices WHERE project_id = $1', [projectId]);
   const paymentsRows = await rowsOf('SELECT * FROM payments WHERE project_id = $1 AND voided_at IS NULL', [projectId]);
   const expensesRows = await rowsOf('SELECT * FROM expenses WHERE project_id = $1', [projectId]);
-  sections.push({
+  if (showMoney) sections.push({
     key: 'financial_status', title: 'Financial status',
     lines: [
       `Invoiced: ${Math.round(sum(invoicesRows, 'amount') * 100) / 100}`,

@@ -2,8 +2,9 @@ import { apiFetch } from '../services/apiClient';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
-import { dashboardApi } from '../services/api';
+import { authService, dashboardApi } from '../services/api';
 import { formatNumber, formatCurrency, formatDate, formatPercent } from '../utils/formatters';
+import { can, canSeeProjectMoney } from '../utils/access';
 import { translateRole } from '../i18n/enums';
 import {
   Briefcase, Users, Package, Wrench, AlertTriangle, CalendarDays, MessageSquareWarning,
@@ -45,6 +46,8 @@ function Dashboard() {
       .finally(() => setLoading(false));
   }, []);
 
+  const user = authService.getCurrentUser();
+  const showMoney = canSeeProjectMoney(user);
   const health = overview?.health;
   const mods = overview?.modules;
 
@@ -65,12 +68,14 @@ function Dashboard() {
     {
       icon: TrendingUp,
       label: t('dashboard.system.netProfit'),
+      money: true,
       value: formatCurrency(health ? health.net_profit : financeSummary?.net_profit),
       color: (health?.net_profit ?? financeSummary?.net_profit ?? 0) >= 0 ? 'var(--color-success)' : 'var(--color-danger, #e5534b)',
     },
     {
       icon: DollarSign,
       label: t('dashboard.system.outstanding'),
+      money: true,
       value: formatCurrency(health ? health.total_outstanding : financeSummary?.total_outstanding),
       color: 'var(--color-warning)',
     },
@@ -86,12 +91,12 @@ function Dashboard() {
       value: formatNumber(alertCountOf(alerts)),
       color: alertCountOf(alerts) > 0 ? 'var(--color-warning)' : 'var(--color-success)',
     },
-  ];
+  ].filter((card) => showMoney || !card.money);
 
-  // One compact strip per module. Each links into its module; metrics stay to 3.
+  // One compact strip per module the user can open. Each links into its module; metrics stay to 3.
   const stripDefs = mods ? [
     {
-      to: '/projects', icon: Briefcase, label: t('common.nav.projects'),
+      to: '/projects', module: 'projects', icon: Briefcase, label: t('common.nav.projects'),
       metrics: [
         { label: t('dashboard.system.active'), value: mods.projects.active },
         { label: t('dashboard.system.planning'), value: mods.projects.planning },
@@ -100,7 +105,7 @@ function Dashboard() {
       ],
     },
     {
-      to: '/invoices', icon: DollarSign, label: t('dashboard.system.finance'),
+      to: '/invoices', module: 'finance', icon: DollarSign, label: t('dashboard.system.finance'),
       metrics: [
         { label: t('dashboard.system.collected'), value: formatCurrency(mods.finance.revenue_collected) },
         { label: t('dashboard.system.expenses'), value: formatCurrency(mods.finance.total_expenses) },
@@ -109,7 +114,7 @@ function Dashboard() {
       ],
     },
     {
-      to: '/invoices', icon: Receipt, label: t('common.nav.invoices'),
+      to: '/invoices', module: 'invoices', icon: Receipt, label: t('common.nav.invoices'),
       metrics: [
         { label: t('dashboard.system.total'), value: mods.invoices.total },
         { label: t('dashboard.system.sent'), value: mods.invoices.sent },
@@ -118,14 +123,14 @@ function Dashboard() {
       ],
     },
     {
-      to: '/expenses', icon: DollarSign, label: t('common.nav.expenses'),
+      to: '/expenses', module: 'expenses', icon: DollarSign, label: t('common.nav.expenses'),
       metrics: [
         { label: t('dashboard.system.thisMonth'), value: formatCurrency(mods.expenses.month_total) },
         { label: t('dashboard.system.pending'), value: mods.expenses.pending, warn: mods.expenses.pending > 0 },
       ],
     },
     {
-      to: '/inventory', icon: Package, label: t('common.nav.inventory'),
+      to: '/inventory', module: 'items', icon: Package, label: t('common.nav.inventory'),
       metrics: [
         { label: t('dashboard.system.items'), value: mods.inventory.items },
         { label: t('dashboard.system.warehouses'), value: mods.inventory.warehouses },
@@ -133,7 +138,7 @@ function Dashboard() {
       ],
     },
     {
-      to: '/hr', icon: Users, label: t('common.nav.hr'),
+      to: '/hr', module: 'hr', icon: Users, label: t('common.nav.hr'),
       metrics: [
         { label: t('dashboard.system.activeStaff'), value: mods.hr.active_employees },
         { label: t('dashboard.system.presentToday'), value: mods.hr.present_today },
@@ -141,7 +146,7 @@ function Dashboard() {
       ],
     },
     {
-      to: '/assets', icon: Wrench, label: t('common.nav.assets'),
+      to: '/assets', module: 'assets', icon: Wrench, label: t('common.nav.assets'),
       metrics: [
         { label: t('dashboard.system.total2'), value: mods.assets.total },
         { label: t('dashboard.system.active2'), value: mods.assets.active },
@@ -149,34 +154,34 @@ function Dashboard() {
       ],
     },
     {
-      to: '/suppliers', icon: Truck, label: t('common.nav.suppliers'),
+      to: '/suppliers', module: 'suppliers', icon: Truck, label: t('common.nav.suppliers'),
       metrics: [
         { label: t('dashboard.system.suppliers'), value: mods.suppliers.suppliers },
         { label: t('dashboard.system.subcontractors'), value: mods.suppliers.subcontractors },
       ],
     },
     {
-      to: '/clients', icon: Users, label: t('common.nav.clients'),
+      to: '/clients', module: 'clients', icon: Users, label: t('common.nav.clients'),
       metrics: [
         { label: t('dashboard.system.activeClients'), value: mods.clients.total },
       ],
     },
     {
-      to: '/legal', icon: Shield, label: t('common.nav.legal'),
+      to: '/legal', module: 'legal', icon: Shield, label: t('common.nav.legal'),
       metrics: [
         { label: t('dashboard.system.documents'), value: mods.legal.total },
         { label: t('dashboard.system.pending2'), value: mods.legal.pending, warn: mods.legal.pending > 0 },
       ],
     },
     {
-      to: '/approvals', icon: ClipboardList, label: t('common.nav.approvals'),
+      to: '/approvals', module: 'approvals', icon: ClipboardList, label: t('common.nav.approvals'),
       metrics: [
         { label: t('dashboard.system.pending3'), value: mods.approvals.pending, warn: mods.approvals.pending > 0 },
         { label: t('dashboard.system.awaitingOwner'), value: mods.approvals.awaiting_owner, warn: mods.approvals.awaiting_owner > 0 },
         { label: t('dashboard.system.oldestDays'), value: mods.approvals.oldest_days, warn: mods.approvals.oldest_days > 7 },
       ],
     },
-  ] : [];
+  ].filter((strip) => can(user, strip.module)) : [];
 
   return (
     <div className="page-container">
@@ -295,7 +300,7 @@ function Dashboard() {
             </div>
           )}
 
-          <div className="card">
+          {showMoney && <div className="card">
             <div className="card-header">
               <h3 className="card-title">
                 <DollarSign size={18} style={{ color: 'var(--color-accent)', marginRight: '8px' }} />
@@ -341,7 +346,7 @@ function Dashboard() {
                 {t('dashboard.system.noFinancialDataYet')}
               </p>
             )}
-          </div>
+          </div>}
         </>
       )}
     </div>

@@ -7,7 +7,8 @@ import LoadMore from '../components/common/LoadMore';
 import { ArrowLeft, Edit, Plus, Users, Calendar, Flag, MapPin, X, Briefcase, TrendingUp, TrendingDown } from 'lucide-react';
 import { formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
 import { authService } from '../services/api';
-import { canSeeFinancials, hasProjectPermission } from '../utils/projectNav';
+import { hasProjectPermission } from '../utils/projectNav';
+import { canSeeProjectMoney } from '../utils/access';
 import ProjectCalendars from '../components/project/ProjectCalendars';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -187,7 +188,7 @@ function ProjectDetail() {
   if (!project) return null;
 
   // Presentation only: the API still decides what each role may read (utils/projectNav.js).
-  const showFinancials = canSeeFinancials(authService.getCurrentUser(), Number(id));
+  const showFinancials = canSeeProjectMoney(authService.getCurrentUser());
   const canManageCalendars = hasProjectPermission(authService.getCurrentUser(), 'projects', 'edit', Number(id))
     || hasProjectPermission(authService.getCurrentUser(), 'projects', 'create', Number(id));
   const infoCards = [

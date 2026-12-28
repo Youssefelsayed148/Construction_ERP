@@ -16,6 +16,10 @@ export function can(user, module, action = 'view') {
     && (grant.action === '*' || grant.action === action));
 }
 
+// Budgets, contract values, profit: the rule of backend/src/services/projectMoneyVisibility.js, which drops the figures.
+export const canSeeProjectMoney = (user) => can(user, 'costing') || can(user, 'finance') || can(user, 'commercial', 'create')
+  || (grantsKnown(user) && user.policy_permissions.some((grant) => grant.action === 'see_internal_cost' || grant.action === '*'));
+
 // Menu item: { path, module, action, topRole, when }. `topRole` marks the screens whose API is limited to the company
 // authorities; `when` is a custom check.
 export const isMenuItemVisible = (user, item) => (!item.topRole || isTopRole(user?.role))

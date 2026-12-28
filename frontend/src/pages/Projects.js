@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { Search, Plus, Briefcase, ArrowRight, MapPin, DollarSign, Calendar, TrendingUp, TrendingDown, Receipt, X } from 'lucide-react';
 import { formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
+import { can, canSeeProjectMoney } from '../utils/access';
+import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -41,6 +43,8 @@ const ALL_TYPES = ['residential', 'commercial', 'industrial', 'infrastructure', 
 
 function Projects() {
   const { t, locale } = useLocale();
+  const user = authService.getCurrentUser();
+  const showMoney = canSeeProjectMoney(user);
   const navigate = useNavigate();
   const [projects, setProjects] = useState([]);
   const projectsLength = useRef(0);
@@ -118,10 +122,10 @@ function Projects() {
             {t('projects.system.projectPortfolioManagement')}
           </p>
         </div>
-        <button className="btn btn-primary" onClick={handleOpenWizard}>
+        {can(user, 'projects', 'create') && <button className="btn btn-primary" onClick={handleOpenWizard}>
           <Plus size={16} />
           {t('projects.system.newProject')}
-        </button>
+        </button>}
       </div>
 
       <div className="level-line" />
@@ -139,12 +143,12 @@ function Projects() {
             </div>
             <div className="stat-label">{t('projects.system.activeProjects')}</div>
           </div>
-          <div className="stat-card">
+          {showMoney && <div className="stat-card">
             <div className="stat-value" style={{ color: 'var(--color-accent)' }}>
               {formatCurrency(portfolio.total_value || projects.reduce((s, p) => s + (Number(p.contract_value) || 0), 0))}
             </div>
             <div className="stat-label">{t('projects.system.totalContractValue')}</div>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -266,10 +270,10 @@ function Projects() {
                   <span>{p.address || '-'}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {showMoney && <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <DollarSign size={14} />
                     <span style={{ color: 'var(--color-text-primary)', fontWeight: 500 }}>{formatCurrency(p.contract_value)}</span>
-                  </div>
+                  </div>}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Calendar size={14} />
                     <span>{formatDate(p.start_date)}</span>

@@ -21,7 +21,7 @@
 'use strict';
 
 const { canExternalViewDocument, hasApprovedRevision } = require('./documentVisibility');
-const { isTopRole } = require('./roles');
+const { TOP_ROLES, isTopRole } = require('./roles');
 
 const { query: defaultQuery } = require('../config/database');
 const { nextNumber } = require('./numbering');
@@ -84,10 +84,12 @@ async function safeAll(q, sql, params) {
 // active consultant participant with portal access enabled. (Filtering in JS
 // keeps the query parseable by the test MockDb.)
 // Each legacy key with its canonical roles (migration 0031). The consultant roles stay bound to their assigned projects.
-const TOP_MANAGEMENT = ['owner', 'admin', 'owner_ceo', 'coo'];
-const PROJECT_MANAGEMENT = ['project_manager', ...TOP_MANAGEMENT];
+const TOP_MANAGEMENT = TOP_ROLES;
+const PROJECT_MANAGEMENT = ['project_manager', 'projects_director', ...TOP_MANAGEMENT];
 const CONSULTANTS = ['consultant', 'consultant_coordinator', 'consultant_reviewer'];
 const SITE_TEAM = ['engineer', 'site_engineer', 'site_supervisor', 'site_manager', 'construction_manager', ...PROJECT_MANAGEMENT];
+
+const notYourStage = (message) => Object.assign(new Error(message), { status: 403, error_code: 'approval_step_not_yours', error_params: {} });
 
 async function resolveConsultantProjects(q, userId) {
   const orgLinks = (await safeAll(q, 'SELECT organization_id, is_active FROM organization_users WHERE user_id = $1', [userId]))
@@ -275,7 +277,7 @@ async function advanceObservation(q, observationId, user, action, opts = {}) {
     reject: [...CONSULTANTS, ...TOP_MANAGEMENT],
     close: [...CONSULTANTS, ...PROJECT_MANAGEMENT],
   };
-  if (!(allowedRoles[action] || []).includes(user.role)) throw new Error(`Role ${user.role} cannot ${action} an observation`);
+  if (!(allowedRoles[action] || []).includes(user.role)) throw notYourStage(`Role ${user.role} cannot ${action} an observation`);
 
   const actionToStatus = {
     acknowledge: 'acknowledged',
@@ -413,10 +415,10 @@ async function recordRfiResponse(q, { rfi_id, stage = 'official_response', user,
   if (!expected.includes(stage)) throw new Error(`RFI stage ${stage} cannot follow ${previousStage || 'submission'}`);
   if (stage === 'acknowledgement') {
     if (toNum(rfi.raised_by) !== toNum(user.id) && !isTopRole(user.role)) {
-      throw new Error('Only the RFI requester can acknowledge the response');
+      throw notYourStage('Only the RFI requester can acknowledge the response');
     }
   } else {
-    if (![...CONSULTANTS, ...PROJECT_MANAGEMENT].includes(user.role)) throw new Error('Consultant review role required');
+    if (![...CONSULTANTS, ...PROJECT_MANAGEMENT].includes(user.role)) throw notYourStage('Consultant review role required');
     await assertConsultantProject(q, user, rfi.project_id);
     if (portalFamily(user.role) === 'consultant') ({ organization_id, organization_name } = await consultantIdentity(q, user, rfi.project_id));
   }
@@ -448,7 +450,7 @@ async function closeRfi(q, rfiId, user) {
   const rfi = (await q('SELECT * FROM project_rfis WHERE id = $1', [rfiId])).rows[0];
   if (!rfi) throw new Error(`RFI #${rfiId} not found`);
   if (rfi.status !== 'acknowledged') throw new Error('RFI must be acknowledged before closing');
-  if (![...CONSULTANTS, ...PROJECT_MANAGEMENT].includes(user.role)) throw new Error('Consultant or PM role required');
+  if (![...CONSULTANTS, ...PROJECT_MANAGEMENT].includes(user.role)) throw notYourStage('Consultant or PM role required');
   await assertConsultantProject(q, user, rfi.project_id);
   await q("UPDATE project_rfis SET status = 'closed', updated_at = $1 WHERE id = $2", [new Date(), rfiId]);
   return (await q('SELECT * FROM project_rfis WHERE id = $1', [rfiId])).rows[0];
@@ -474,13 +476,13 @@ async function recordSubmittalResponse(q, { submittal_id, stage = 'response', us
   if (stage === 'response' && !['A', 'B', 'C', 'D'].includes(response_code)) throw new Error('Response code must be A, B, C or D');
   if (stage !== 'response' && response_code != null) throw new Error('Response code is only valid at the final stage');
   const allowedRoles = {
-    internal_technical_review: SITE_TEAM,
+    internal_technical_review: [...SITE_TEAM, 'technical_office_engineer', 'qa_qc_manager'],
     pm: PROJECT_MANAGEMENT,
     consultant_coordinator: [...CONSULTANTS, ...TOP_MANAGEMENT],
     reviewer: [...CONSULTANTS, ...TOP_MANAGEMENT],
     response: [...CONSULTANTS, ...TOP_MANAGEMENT],
   };
-  if (!allowedRoles[stage].includes(user.role)) throw new Error(`Role ${user.role} cannot complete ${stage}`);
+  if (!allowedRoles[stage].includes(user.role)) throw notYourStage(`Role ${user.role} cannot complete ${stage}`);
   if (portalFamily(user.role) === 'consultant') await assertConsultantProject(q, user, submittal.project_id);
   if (portalFamily(user.role) === 'consultant') ({ organization_id, organization_name } = await consultantIdentity(q, user, submittal.project_id));
   const r = await q(
