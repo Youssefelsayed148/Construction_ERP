@@ -45,6 +45,18 @@ describe('project phase and milestone forms', () => {
     expect(sent()).toEqual({ name_en: 'A', name_ar: 'أ', status: 'active', start_date: '2026-01-05', end_date: '2026-02-05' });
   });
 
+  test('without the progress grant the progress field cannot be changed', async () => {
+    await render(<PhaseModal {...props} canSetProgress={false} phase={{ id: 2, name_en: 'A', name_ar: 'أ', status: 'active', completion_percentage: '40.00' }} />);
+    expect([...container.querySelectorAll('input')].find((input) => input.value === '40.00').disabled).toBe(true);
+  });
+
+  test('clearing the achieved date of a milestone sends null', async () => {
+    await render(<MilestoneModal {...props} milestone={{ id: 3, title_en: 'Roof', title_ar: 'السقف', target_date: '2026-05-01', achieved_date: '2026-05-02', status: 'achieved' }} />);
+    await set([...container.querySelectorAll('input')].find((input) => input.value === '2026-05-02'), '');
+    await save();
+    expect(sent().achieved_date).toBeNull();
+  });
+
   test('the milestone form sends only stored fields', async () => {
     await render(<MilestoneModal {...props} milestone={{}} />);
     const [titleEn, titleAr, target] = container.querySelectorAll('input');

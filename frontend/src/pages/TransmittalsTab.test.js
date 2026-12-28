@@ -1,12 +1,14 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TransmittalsTab } from './DocControlExtended';
+import { signInAs } from '../testUtils/session';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('project transmittal form', () => {
   let container; let root; let previousFetch;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch;
     global.fetch = jest.fn(async (url, options = {}) => {
       if (options.method === 'POST') return { ok: true, json: async () => ({ success: true, data: { id: 81 } }) };

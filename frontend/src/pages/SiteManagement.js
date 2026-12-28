@@ -1,5 +1,9 @@
 import { formatDate as sharedDate, localizedName } from '../utils/formatters';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { errorMessage } from '../utils/errorMessage';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
+import { apiFetch } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
@@ -15,21 +19,7 @@ import { currentQueueOwnerId, isRetryableSyncError, notifySiteReportQueueChanged
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const API_URL = `${API_BASE_URL}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().catch(() => ({})).then(e => {
-    const error = new Error(e.error || 'Request failed');
-    error.status = r.status;
-    error.code = e.error_code || e.code;
-    throw error;
-  });
-  return apiResponseJson(r);
-});
+const showError = (error, t) => alert(errorMessage(error, t));
 
 const newId = () => window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
@@ -37,8 +27,7 @@ async function uploadReportPhotos(files) {
   if (!files.length) return [];
   const formData = new FormData();
   files.forEach((file) => formData.append('files', file, file.name));
-  const token = localStorage.getItem('token');
-  const response = await apiFetch(`${API_URL}/documents/upload`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: formData });
+  const response = await apiFetch(`${API_URL}/documents/upload`, { method: 'POST', body: formData });
   const body = await response.json().catch(() => ({}));
   if (!response.ok || !body.success) {
     const error = new Error(body.error || 'Photo upload failed');
@@ -95,22 +84,25 @@ function SiteManagement() {
 // ============ DAILY REPORTS ============
 
 function DailyReportsTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [reports, setReports] = useState([]);
   const reportsLength = useRef(0); reportsLength.current = reports.length;
   const [totalCount, setTotalCount] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [queuedReports, setQueuedReports] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [discarding, setDiscarding] = useState(null);
   const ownerId = currentQueueOwnerId();
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const res = await fetchApi(`${API_URL}/projects/${projectId}/site-reports?limit=200&offset=${append ? reportsLength.current : 0}`);
       if (res.success) { setReports(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setReports([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -194,15 +186,16 @@ function DailyReportsTab({ projectId, locale, t }) {
         </div>
       </section>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+        {can('POST /projects/:projectId/site-reports') && <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={16} />
           {t('site.system.fileTodaySReport')}
-        </button>
+        </button>}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : reports.length === 0 ? (
+      ) : reports.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <CalendarDays size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
@@ -230,7 +223,7 @@ function DailyReportsTab({ projectId, locale, t }) {
               {Array.isArray(r.photos) && r.photos.length > 0 && (
                 <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
                   {r.photos.map((p, i) => (
-                    <a key={i} href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(p.file_url).catch(error => window.alert(error.message)); }}>
+                    <a key={i} href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(p.file_url).catch(error => showError(error, t)); }}>
                       <ProtectedImage fileUrl={p.file_url} alt={p.original_name || 'site'} style={{ width: '80px', height: '80px', objectFit: 'cover', borderRadius: 'var(--radius-md)' }}
                         onError={e => { e.target.style.display = 'none'; e.target.parentNode.innerHTML = '📎 ' + (p.original_name || 'file'); }} />
                     </a>
@@ -251,6 +244,7 @@ function DailyReportsTab({ projectId, locale, t }) {
 }
 
 function ReportModal({ projectId, locale, t, onClose, onSave }) {
+  const can = projectCan(projectId);
   const today = new Date().toISOString().slice(0, 10);
   const idempotencyKey = useRef(newId());
   const photoInput = useRef(null);
@@ -266,18 +260,19 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
 
   const handleChange = (field, value) => setForm(f => ({ ...f, [field]: value }));
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      fetchApi(`${API_URL}/locations/project/${projectId}`),
-      fetchApi(`${API_URL}/boq/items/${projectId}`),
-    ]).then(([locationsRes, itemsRes]) => {
-      if (active) setCatalog({ locations: locationsRes.data || [], items: itemsRes.data || [], loading: false, error: false });
-    }).catch(() => {
-      if (active) setCatalog((current) => ({ ...current, loading: false, error: true }));
-    });
-    return () => { active = false; };
-  }, [projectId]);
+  const canMeasure = can('GET /locations/project/:projectId') && can('GET /boq/items/:projectId');
+  const loadCatalog = useCallback(async () => {
+    if (!canMeasure) return;
+    setCatalog((current) => ({ ...current, loading: true, error: false }));
+    try {
+      const [locationsRes, itemsRes] = await Promise.all([
+        fetchApi(`${API_URL}/locations/project/${projectId}`),
+        fetchApi(`${API_URL}/boq/items/${projectId}`),
+      ]);
+      setCatalog({ locations: locationsRes.data || [], items: itemsRes.data || [], loading: false, error: false });
+    } catch (e) { setCatalog((current) => ({ ...current, loading: false, error: true })); }
+  }, [projectId, canMeasure]);
+  useEffect(() => { loadCatalog(); }, [loadCatalog]);
 
   const addMeasurement = () => setMeasurements((rows) => [...rows, { rowId: newId(), project_location_id: '', boq_item_id: '', quantity: '' }]);
   const changeMeasurement = (rowId, field, value) => setMeasurements((rows) => rows.map((row) => row.rowId === rowId ? { ...row, [field]: value } : row));
@@ -338,7 +333,7 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
         filesToSync = [];
       }
       const res = await fetchApi(`${API_URL}/projects/${projectId}/site-reports`, {
-        method: 'POST', headers: { ...headers(), 'Idempotency-Key': idempotencyKey.current },
+        method: 'POST', headers: { 'Idempotency-Key': idempotencyKey.current },
         body: JSON.stringify({ ...payload, photos: uploadedPhotos }),
       });
       if (res.success) { onSave(); onClose(); }
@@ -348,7 +343,7 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
       if (payload && isRetryableSyncError(submitError)) {
         try { await saveForSync(payload, uploadedPhotos, filesToSync, Date.now() + 5000); }
         catch (queueError) { setError(queueError.message || t('site.offline.storageError')); }
-      } else setError(submitError.message || t('site.offline.syncError'));
+      } else setError(errorMessage(submitError, t));
     }
     finally { setSaving(false); }
   };
@@ -399,7 +394,7 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
                 <label className="form-label">{t('site.system.issuesNotes')}</label>
                 <textarea className="form-textarea" value={form.issues_notes} onChange={e => handleChange('issues_notes', e.target.value)} />
               </div>
-              <section className="site-report-measurements">
+              {canMeasure && <section className="site-report-measurements">
                 <div className="site-report-section-heading">
                   <h4>{t('site.offline.measurements')}</h4>
                   <button type="button" className="btn btn-sm" onClick={addMeasurement} disabled={catalog.loading || catalog.error || !catalog.items.length || !catalog.locations.length}>
@@ -407,7 +402,7 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
                   </button>
                 </div>
                 {catalog.loading && <p role="status">{t('site.offline.catalogLoading')}</p>}
-                {catalog.error && <p className="alert alert-danger" role="alert">{t('site.offline.catalogError')}</p>}
+                {catalog.error && <ErrorState message={t('site.offline.catalogError')} onRetry={loadCatalog} />}
                 {!catalog.loading && !catalog.error && measurements.map((row) => {
                   const selectedItem = catalog.items.find((item) => Number(item.id) === Number(row.boq_item_id));
                   return <div className="site-report-measurement-row" key={row.rowId}>
@@ -435,8 +430,8 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
                     </button>
                   </div>;
                 })}
-              </section>
-              <div className="form-group">
+              </section>}
+              {can('POST /documents/upload') && <div className="form-group">
                 <label className="form-label" htmlFor="site-report-photos">{t('site.offline.photos')}</label>
                 <input ref={photoInput} id="site-report-photos" className="form-input" type="file" accept="image/*,.pdf" multiple
                   onChange={(event) => handlePhotos(event.target.files)} />
@@ -449,7 +444,7 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
                     </button>
                   </li>)}
                 </ul>}
-              </div>
+              </div>}
               {error && <div className="alert alert-danger">{error}</div>}
             </div>
           </form>
@@ -468,19 +463,21 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
 // ============ INSTRUCTIONS ============
 
 function InstructionsTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [instructions, setInstructions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
   const [closeTarget, setCloseTarget] = useState(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadFailed(false);
     try {
       const params = statusFilter !== 'all' ? `?status=${statusFilter}` : '';
       const res = await fetchApi(`${API_URL}/projects/${projectId}/instructions${params}`);
       if (res.success) setInstructions(res.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { setInstructions([]); setLoadFailed(true); }
     finally { setLoading(false); }
   }, [projectId, statusFilter]);
 
@@ -493,17 +490,16 @@ function InstructionsTab({ projectId, locale, t }) {
       setCloseTarget(inst);
       return;
     }
-    await submitInstructionAction(inst, action);
+    try { await submitInstructionAction(inst, action); }
+    catch (e) { showError(e, t); }
   };
 
   const submitInstructionAction = async (inst, action, response) => {
-    try {
-      await fetchApi(`${API_URL}/projects/${projectId}/instructions/${inst.id}/${action}`, {
-        method: 'POST', body: JSON.stringify(response ? { response } : {}),
-      });
-      setCloseTarget(null);
-      await load();
-    } catch (e) { throw e; }
+    await fetchApi(`${API_URL}/projects/${projectId}/instructions/${inst.id}/${action}`, {
+      method: 'POST', body: JSON.stringify(response ? { response } : {}),
+    });
+    setCloseTarget(null);
+    await load();
   };
 
   return (
@@ -516,15 +512,16 @@ function InstructionsTab({ projectId, locale, t }) {
             </button>
           ))}
         </div>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+        {can('POST /projects/:projectId/instructions') && <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={16} />
           {t('site.system.issueInstruction')}
-        </button>
+        </button>}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : instructions.length === 0 ? (
+      ) : instructions.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <ClipboardList size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('site.system.noInstructions')}</p>
@@ -556,7 +553,7 @@ function InstructionsTab({ projectId, locale, t }) {
                   <td style={{ fontSize: '13px' }}>{inst.issued_by_name || '-'}</td>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{formatDate(inst.issued_date)}</td>
                   <td>
-                    {NEXT_ACTION[inst.status] ? (
+                    {NEXT_ACTION[inst.status] ? can('POST /projects/:projectId/instructions/:id/:action') && (
                       <button className="btn btn-success" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => advance(inst)}>
                         <CheckCircle size={12} />
                         {NEXT_ACTION_LABELS[locale]?.[NEXT_ACTION[inst.status]]}
@@ -593,7 +590,7 @@ function InstructionModal({ projectId, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/projects/${projectId}/instructions`, { method: 'POST', body: JSON.stringify(form) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -639,16 +636,18 @@ function InstructionModal({ projectId, locale, t, onClose, onSave }) {
 // ============ SITE VISITS ============
 
 function VisitsTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [visits, setVisits] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showModal, setShowModal] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadFailed(false);
     try {
       const res = await fetchApi(`${API_URL}/projects/${projectId}/site-visits`);
       if (res.success) setVisits(res.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { setVisits([]); setLoadFailed(true); }
     finally { setLoading(false); }
   }, [projectId]);
 
@@ -662,21 +661,22 @@ function VisitsTab({ projectId, locale, t }) {
         method: 'PUT', body: JSON.stringify({ action_items: items }),
       });
       load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { showError(e, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+        {can('POST /projects/:projectId/site-visits') && <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={16} />
           {t('site.system.logVisit')}
-        </button>
+        </button>}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : visits.length === 0 ? (
+      ) : visits.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <Users size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('site.system.noVisitsLogged')}</p>
@@ -698,7 +698,7 @@ function VisitsTab({ projectId, locale, t }) {
                   <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{t('site.system.actionItems')}</div>
                   {v.action_items.map((item, i) => (
                     <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', padding: '4px 0', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={!!item.done} onChange={() => toggleActionItem(v, i)} />
+                      <input type="checkbox" checked={!!item.done} disabled={!can('PUT /projects/:projectId/site-visits/:id')} onChange={() => toggleActionItem(v, i)} />
                       <span style={{ textDecoration: item.done ? 'line-through' : 'none', color: item.done ? 'var(--color-text-secondary)' : 'inherit' }}>{item.text}</span>
                     </label>
                   ))}
@@ -707,7 +707,7 @@ function VisitsTab({ projectId, locale, t }) {
               {Array.isArray(v.photos) && v.photos.length > 0 && (
                 <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
                   {v.photos.map((p, i) => (
-                    <a key={i} href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(p.file_url).catch(error => window.alert(error.message)); }}>
+                    <a key={i} href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(p.file_url).catch(error => showError(error, t)); }}>
                       <ProtectedImage fileUrl={p.file_url} alt={p.original_name || 'visit'} style={{ width: '80px', height: '80px', objectFit: 'cover', borderRadius: 'var(--radius-md)' }} />
                     </a>
                   ))}
@@ -724,6 +724,7 @@ function VisitsTab({ projectId, locale, t }) {
 }
 
 function VisitModal({ projectId, locale, t, onClose, onSave }) {
+  const can = projectCan(projectId);
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({ visit_date: today, visitor_name: '', visitor_role: '', notes: '', photos: [] });
   const [actionItems, setActionItems] = useState([]);
@@ -748,7 +749,7 @@ function VisitModal({ projectId, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/projects/${projectId}/site-visits`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -798,9 +799,9 @@ function VisitModal({ projectId, locale, t, onClose, onSave }) {
                   </div>
                 ))}
               </div>
-              <DocumentUpload locale={locale} accept="image/*,.pdf"
+              {can('POST /documents/upload') && <DocumentUpload accept="image/*,.pdf"
                 label={t('site.system.photos')}
-                onUploaded={files => handleChange('photos', files || [])} />
+                onUploaded={files => handleChange('photos', files || [])} />}
               {error && <div className="alert alert-danger">{error}</div>}
             </div>
           </form>

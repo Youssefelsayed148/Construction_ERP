@@ -121,6 +121,7 @@
     "documentsVersionsRfisSubmittals": "Documents, versions, RFIs & submittals",
     "search2": "Search...",
     "allCategories": "All Categories",
+    "categoriesFailed": "The document categories could not be loaded.",
     "uploadDocument": "Upload Document",
     "noDocuments": "No documents.",
     "category": "Category",

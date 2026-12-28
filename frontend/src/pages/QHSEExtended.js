@@ -1,6 +1,10 @@
 import { formatDate as sharedDate } from '../utils/formatters';
+import { errorMessage } from '../utils/errorMessage';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
 import { translateEnum } from '../i18n/enums';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { ApiError, apiFetch } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 // Phase 19 — QA/QC extended tabs: ITP, WIR, Punch items, Checklists,
 // Corrective/Preventive actions, Mock-ups, Calibration records.
 // Rendered inside the QHSE page's tab strip; every tab renders an explicit
@@ -12,20 +16,11 @@ import LoadMore from '../components/common/LoadMore';
 import { Plus, ClipboardCheck, ListChecks, Wrench, PackageCheck, Gauge, ShieldCheck, Download } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
+const showError = (error, t) => alert(errorMessage(error, t));
 
 const downloadPdf = async (url, filename) => {
-  const res = await apiFetch(url, { headers: headers() });
-  if (!res.ok) throw new Error('PDF failed');
+  const res = await apiFetch(url);
+  if (!res.ok) throw new ApiError({ status: res.status });
   const blob = await res.blob();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -65,15 +60,18 @@ const MOCKUP_STATUS_BADGE = { proposed: 'badge-info', under_review: 'badge-warni
 // ============ ITP ============
 
 export function ItpTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [itps, setItps] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = itps.length;
   const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [expanded, setExpanded] = useState(null);
   const [points, setPoints] = useState([]);
+  const [pointsFailed, setPointsFailed] = useState(null);
   const [form, setForm] = useState({ title: '', discipline: '', work_package_id: null, project_location_id: '' });
   const [pointFormTarget, setPointFormTarget] = useState(null);
   const [pointForm, setPointForm] = useState({ title: '', point_type: 'review', acceptance_criteria: '' });
@@ -81,15 +79,16 @@ export function ItpTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const [r, loc] = await Promise.all([
         fetchApi(`${API_URL}/qhse/itps?${params}`),
-        fetchApi(`${API_URL}/locations/project/${projectId}`).catch(() => ({ data: [] })),
+        projectCan(projectId)('GET /locations/project/:projectId') ? fetchApi(`${API_URL}/locations/project/${projectId}`) : { data: null },
       ]);
       if (r.success) { setItps(current => append ? [...current, ...(r.data || [])] : (r.data || [])); setTotalCount(r.totalCount ?? null); }
-      setLocations(loc.data || []);
-    } catch (e) { console.error(e); }
+      setLocations(loc.data);
+    } catch (e) { if (!append) setItps([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -98,10 +97,15 @@ export function ItpTab({ projectId, locale, t }) {
   const openPoints = async (itp) => {
     if (expanded === itp.id) { setExpanded(null); return; }
     setExpanded(itp.id);
+    await loadPoints(itp.id);
+  };
+
+  const loadPoints = async (itpId) => {
+    setPoints([]); setPointsFailed(null);
     try {
-      const r = await fetchApi(`${API_URL}/qhse/itps/${itp.id}`);
+      const r = await fetchApi(`${API_URL}/qhse/itps/${itpId}`);
       setPoints(r.success ? (r.data.points || []) : []);
-    } catch (e) { setPoints([]); }
+    } catch (e) { setPointsFailed(itpId); }
   };
 
   const submit = async (e) => {
@@ -114,7 +118,7 @@ export function ItpTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ title: '', discipline: '', work_package_id: null, project_location_id: '' });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const addPoint = (itpId) => {
@@ -131,13 +135,13 @@ export function ItpTab({ projectId, locale, t }) {
       setPoints(r.success ? (r.data.points || []) : []);
       setPointFormTarget(null);
       load();
-    } catch (err) { setPointError(err.message); }
+    } catch (err) { setPointError(errorMessage(err, t)); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newItp')}</button>
+        {can('POST /qhse/itps') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newItp')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -146,19 +150,20 @@ export function ItpTab({ projectId, locale, t }) {
             <input className="input" placeholder={t('qhse.system.discipline')} value={form.discipline} onChange={e => setForm({ ...form, discipline: e.target.value })} />
             <WorkPackageSelect projectId={projectId} value={form.work_package_id} onChange={(v) => setForm({ ...form, work_package_id: v })} />
           </div>
-          <select className="input" value={form.project_location_id} onChange={e => setForm({ ...form, project_location_id: e.target.value })}>
+          {locations && <select className="input" value={form.project_location_id} onChange={e => setForm({ ...form, project_location_id: e.target.value })}>
             <option value="">{t('qhse.system.location')}</option>
-            {(locations || []).map(l => <option key={l.id} value={l.id}>{l.name || l.location_name}</option>)}
-          </select>
+            {locations.map(l => <option key={l.id} value={l.id}>{l.name || l.location_name}</option>)}
+          </select>}
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('qhse.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('qhse.system.cancel')}</button>
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : itps.length === 0 ? (
+      ) : itps.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <ClipboardCheck size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noInspectionTestPlansYet')}</p>
@@ -183,14 +188,14 @@ export function ItpTab({ projectId, locale, t }) {
                     <td><span className="badge badge-info">{translateEnum(t, 'status', i.status)}</span></td>
                     <td>
                       <button className="btn" style={{ padding: '4px 10px' }} onClick={() => openPoints(i)}>{t('qhse.system.points')}</button>{' '}
-                      <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/qhse/itps/${i.id}/pdf`, `${i.itp_number}.pdf`)}><Download size={14} /></button>
+                      <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/qhse/itps/${i.id}/pdf`, `${i.itp_number}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                     </td>
                   </tr>
                   {expanded === i.id && (
                     <tr>
                       <td colSpan={6} style={{ background: 'var(--color-bg-secondary, #f7f7f8)' }}>
-                        <button className="btn" style={{ padding: '4px 10px', marginBottom: '8px' }} onClick={() => addPoint(i.id)}><Plus size={12} />{t('qhse.system.point')}</button>
-                        {points.length === 0 ? (
+                        {can('POST /qhse/itps/:id/points') && <button className="btn" style={{ padding: '4px 10px', marginBottom: '8px' }} onClick={() => addPoint(i.id)}><Plus size={12} />{t('qhse.system.point')}</button>}
+                        {pointsFailed === i.id ? <ErrorState onRetry={() => loadPoints(i.id)} /> : points.length === 0 ? (
                           <p style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>{t('qhse.system.noInspectionPointsDefined')}</p>
                         ) : (
                           <table className="table" style={{ fontSize: '13px' }}>
@@ -237,9 +242,11 @@ export function ItpTab({ projectId, locale, t }) {
 // ============ WIR ============
 
 export function WirTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [wirs, setWirs] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = wirs.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -248,15 +255,16 @@ export function WirTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const [r, ip] = await Promise.all([
         fetchApi(`${API_URL}/qhse/wirs?${params}`),
-        fetchApi(`${API_URL}/qhse/itps?project_id=${projectId}`).catch(() => ({ data: [] })),
+        fetchApi(`${API_URL}/qhse/itps?project_id=${projectId}`),
       ]);
       if (r.success) { setWirs(current => append ? [...current, ...(r.data || [])] : (r.data || [])); setTotalCount(r.totalCount ?? null); }
       setItps(ip.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setWirs([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -271,20 +279,20 @@ export function WirTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ work_package_id: null, itp_id: '', notes: '' });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (wir, action, body = {}) => {
     try {
       await fetchApi(`${API_URL}/qhse/wirs/${wir.id}/${action}`, { method: 'POST', body: JSON.stringify(body) });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newWir')}</button>
+        {can('POST /qhse/wirs') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newWir')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -300,9 +308,10 @@ export function WirTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : wirs.length === 0 ? (
+      ) : wirs.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <ShieldCheck size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noWorkInspectionRequestsYet')}</p>
@@ -326,21 +335,21 @@ export function WirTab({ projectId, locale, t }) {
                   <td><span className={`badge ${WIR_STATUS_BADGE[w.status] || 'badge-info'}`}>{WIR_STATUS_LABELS[locale]?.[w.status] || w.status}</span></td>
                   <td>{w.result ? <span className={`badge ${w.result === 'approved' || w.result === 'approved_with_comments' ? 'badge-success' : w.result === 'rejected' ? 'badge-danger' : 'badge-warning'}`}>{WIR_STATUS_LABELS[locale]?.[w.result] || w.result}</span> : '-'}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {w.status === 'draft' && <button className="btn btn-primary" style={{ padding: '4px 10px' }} onClick={() => act(w, 'submit')}>{t('qhse.system.submit')}</button>}
-                    {(w.status === 'qa_qc_review' || w.status === 'pm_review') && (
+                    {can('POST /qhse/wirs/:id/submit') && w.status === 'draft' && <button className="btn btn-primary" style={{ padding: '4px 10px' }} onClick={() => act(w, 'submit')}>{t('qhse.system.submit')}</button>}
+                    {can('POST /qhse/wirs/:id/decision') && (w.status === 'qa_qc_review' || w.status === 'pm_review') && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(w, 'decision', { decision: 'approve' })}>{t('qhse.system.approve')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(w, 'decision', { decision: 'return' })}>{t('qhse.system.return')}</button>{' '}
                       </>
                     )}
-                    {w.status === 'consultant_review' && (
+                    {can('POST /qhse/wirs/:id/result') && w.status === 'consultant_review' && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(w, 'result', { result: 'approved' })}>{t('qhse.system.accept')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(w, 'result', { result: 'rejected' })}>{t('qhse.system.reject')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(w, 'result', { result: 'reinspect' })}>{t('qhse.system.reinspect')}</button>{' '}
                       </>
                     )}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/qhse/wirs/${w.id}/pdf`, `${w.wir_number}.pdf`)}><Download size={14} /></button>
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/qhse/wirs/${w.id}/pdf`, `${w.wir_number}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -356,9 +365,11 @@ export function WirTab({ projectId, locale, t }) {
 // ============ PUNCH ITEMS ============
 
 export function PunchTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [items, setItems] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = items.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -366,11 +377,12 @@ export function PunchTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const r = await fetchApi(`${API_URL}/qhse/punch-items?${params}`);
       if (r.success) { setItems(current => append ? [...current, ...(r.data || [])] : (r.data || [])); setTotalCount(r.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setItems([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -385,21 +397,21 @@ export function PunchTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ description: '', discipline: '', severity: 'minor', due_date: '', verification_authority: '' });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (item, status) => {
     try {
       await fetchApi(`${API_URL}/qhse/punch-items/${item.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginBottom: '16px' }}>
-        <button className="btn" onClick={() => downloadPdf(`${API_URL}/qhse/punch-items/pdf?project_id=${projectId}`, `punch-list-${projectId}.pdf`)}><Download size={16} />{t('qhse.system.punchListPdf')}</button>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newPunchItem')}</button>
+        <button className="btn" onClick={() => downloadPdf(`${API_URL}/qhse/punch-items/pdf?project_id=${projectId}`, `punch-list-${projectId}.pdf`).catch(e => showError(e, t))}><Download size={16} />{t('qhse.system.punchListPdf')}</button>
+        {can('POST /qhse/punch-items') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newPunchItem')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -418,9 +430,10 @@ export function PunchTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <ListChecks size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noPunchItemsTheRegisterIsClean')}</p>
@@ -444,15 +457,15 @@ export function PunchTab({ projectId, locale, t }) {
                   <td>{fmtDate(p.due_date)}</td>
                   <td><span className={`badge ${PUNCH_STATUS_BADGE[p.status]}`}>{PUNCH_STATUS_LABELS[locale]?.[p.status] || p.status}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {p.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'assigned')}>{t('qhse.system.assign')}</button>}
-                    {p.status === 'assigned' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'rectified')}>{t('qhse.system.rectified')}</button>}
-                    {p.status === 'rectified' && (
+                    {can('POST /qhse/punch-items/:id/status') && p.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'assigned')}>{t('qhse.system.assign')}</button>}
+                    {can('POST /qhse/punch-items/:id/status') && p.status === 'assigned' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'rectified')}>{t('qhse.system.rectified')}</button>}
+                    {can('POST /qhse/punch-items/:id/status') && p.status === 'rectified' && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'verified')}>{t('qhse.system.verify')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'open')}>{t('qhse.system.reopen')}</button>
                       </>
                     )}
-                    {p.status === 'verified' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'closed')}>{t('qhse.system.close')}</button>}
+                    {can('POST /qhse/punch-items/:id/status') && p.status === 'verified' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'closed')}>{t('qhse.system.close')}</button>}
                   </td>
                 </tr>
               ))}
@@ -468,10 +481,12 @@ export function PunchTab({ projectId, locale, t }) {
 // ============ CAPA (corrective + preventive) ============
 
 export function CapaTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [kind, setKind] = useState('corrective');
   const [items, setItems] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = items.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -479,11 +494,12 @@ export function CapaTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, kind, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const r = await fetchApi(`${API_URL}/qhse/actions?${params}`);
       if (r.success) { setItems(current => append ? [...current, ...(r.data || [])] : (r.data || [])); setTotalCount(r.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setItems([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId, kind]);
 
@@ -498,14 +514,14 @@ export function CapaTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ description: '', assigned_role: '', due_date: '' });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (item, status) => {
     try {
       await fetchApi(`${API_URL}/qhse/actions/${item.id}/status`, { method: 'POST', body: JSON.stringify({ kind, status }) });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
@@ -515,7 +531,7 @@ export function CapaTab({ projectId, locale, t }) {
           <button className={`btn ${kind === 'corrective' ? 'btn-primary' : ''}`} onClick={() => setKind('corrective')} style={{ padding: '6px 16px', fontSize: '13px' }}>{t('qhse.system.corrective')}</button>
           <button className={`btn ${kind === 'preventive' ? 'btn-primary' : ''}`} onClick={() => setKind('preventive')} style={{ padding: '6px 16px', fontSize: '13px' }}>{t('qhse.system.preventive')}</button>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newAction')}</button>
+        {can('POST /qhse/actions') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.newAction')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -530,9 +546,10 @@ export function CapaTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <Wrench size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noActionsRecorded')}</p>
@@ -553,9 +570,9 @@ export function CapaTab({ projectId, locale, t }) {
                   <td>{fmtDate(a.due_date)}{a.is_overdue ? <span className="badge badge-danger" style={{ marginLeft: 6 }}>{t('qhse.system.overdue')}</span> : null}</td>
                   <td><span className={`badge ${CAPA_STATUS_BADGE[a.status]}`}>{CAPA_STATUS_LABELS[locale]?.[a.status] || a.status}</span></td>
                   <td>
-                    {a.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(a, 'in_progress')}>{t('qhse.system.start')}</button>}
-                    {(a.status === 'open' || a.status === 'in_progress') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(a, 'completed')}>{t('qhse.system.complete')}</button>}
-                    {a.status === 'completed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(a, 'verified')}>{t('qhse.system.verify')}</button>}
+                    {can('POST /qhse/actions/:id/status') && a.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(a, 'in_progress')}>{t('qhse.system.start')}</button>}
+                    {can('POST /qhse/actions/:id/status') && (a.status === 'open' || a.status === 'in_progress') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(a, 'completed')}>{t('qhse.system.complete')}</button>}
+                    {can('POST /qhse/actions/:id/status') && a.status === 'completed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(a, 'verified')}>{t('qhse.system.verify')}</button>}
                   </td>
                 </tr>
               ))}
@@ -571,9 +588,11 @@ export function CapaTab({ projectId, locale, t }) {
 // ============ MOCK-UPS ============
 
 export function MockUpsTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [items, setItems] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = items.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -581,11 +600,12 @@ export function MockUpsTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const r = await fetchApi(`${API_URL}/qhse/mock-ups?${params}`);
       if (r.success) { setItems(current => append ? [...current, ...(r.data || [])] : (r.data || [])); setTotalCount(r.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setItems([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -597,20 +617,20 @@ export function MockUpsTab({ projectId, locale, t }) {
       await fetchApi(`${API_URL}/qhse/mock-ups`, { method: 'POST', body: JSON.stringify({ project_id: Number(projectId), title: form.title, discipline: form.discipline }) });
       setShowModal(false); setForm({ title: '', discipline: '' });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (item, status) => {
     try {
       await fetchApi(`${API_URL}/qhse/mock-ups/${item.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.proposeMockUp')}</button>
+        {can('POST /qhse/mock-ups') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.proposeMockUp')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -622,9 +642,10 @@ export function MockUpsTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <PackageCheck size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noMockUpsProposed')}</p>
@@ -641,14 +662,14 @@ export function MockUpsTab({ projectId, locale, t }) {
                   <td>{m.location_name || '-'}</td>
                   <td><span className={`badge ${MOCKUP_STATUS_BADGE[m.status]}`}>{MOCKUP_STATUS_LABELS[locale]?.[m.status] || m.status}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {m.status === 'proposed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(m, 'under_review')}>{t('qhse.system.review')}</button>}
-                    {(m.status === 'proposed' || m.status === 'under_review') && (
+                    {can('POST /qhse/mock-ups/:id/status') && m.status === 'proposed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(m, 'under_review')}>{t('qhse.system.review')}</button>}
+                    {can('POST /qhse/mock-ups/:id/status') && (m.status === 'proposed' || m.status === 'under_review') && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(m, 'approved')}>{t('qhse.system.approve2')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(m, 'rejected')}>{t('qhse.system.reject')}</button>
                       </>
                     )}
-                    {m.status === 'rework' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(m, 'under_review')}>{t('qhse.system.reReview')}</button>}
+                    {can('POST /qhse/mock-ups/:id/status') && m.status === 'rework' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(m, 'under_review')}>{t('qhse.system.reReview')}</button>}
                   </td>
                 </tr>
               ))}
@@ -664,9 +685,11 @@ export function MockUpsTab({ projectId, locale, t }) {
 // ============ CALIBRATION ============
 
 export function CalibrationTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [items, setItems] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = items.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -674,11 +697,12 @@ export function CalibrationTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const r = await fetchApi(`${API_URL}/qhse/calibration-records?${params}`);
       if (r.success) { setItems(current => append ? [...current, ...(r.data || [])] : (r.data || [])); setTotalCount(r.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setItems([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -693,13 +717,13 @@ export function CalibrationTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ instrument_name: '', serial_no: '', next_calibration_date: '', certificate_ref: '', result: 'pass' });
       load();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.recordCalibration')}</button>
+        {can('POST /qhse/calibration-records') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('qhse.system.recordCalibration')}</button>}
       </div>
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
@@ -720,9 +744,10 @@ export function CalibrationTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <Gauge size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noCalibrationRecords')}</p>

@@ -1,6 +1,9 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProjectCalendars from './ProjectCalendars';
+import { signInAs } from '../../testUtils/session';
+
+jest.mock('../../hooks/useLocale', () => ({ useLocale: () => ({ locale: 'en', t: (key) => key }) }));
 
 const t = (key) => key;
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,6 +16,7 @@ const CALENDARS = [
 describe('ProjectCalendars', () => {
   let container; let root; let previousFetch;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch;
     global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, data: CALENDARS }) }));
     window.localStorage.setItem('token', 'test-token');
@@ -23,7 +27,7 @@ describe('ProjectCalendars', () => {
   const mount = async (props = {}, response) => {
     if (response) global.fetch = jest.fn(() => Promise.resolve(response));
     await act(async () => {
-      root.render(<ProjectCalendars projectId={9} locale="en" t={t} canManage {...props} />);
+      root.render(<ProjectCalendars projectId={9} locale="en" t={t} {...props} />);
     });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   };
@@ -60,7 +64,7 @@ describe('ProjectCalendars', () => {
 
   test('load failure is announced with an alert', async () => {
     await mount({}, Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ success: false, error: 'boom' }) }));
-    expect(container.querySelector('.alert-danger').textContent).toBe('boom');
+    expect(container.querySelector('.alert-danger').textContent).toContain('errors.serverError');
   });
 
   test('creates a calendar: name, timezone, off days, holidays and default flag in the POST body', async () => {
@@ -142,7 +146,8 @@ describe('ProjectCalendars', () => {
   });
 
   test('without the manage grant, add and row actions are hidden but the list shows', async () => {
-    await mount({ canManage: false });
+    signInAs('site_manager');
+    await mount();
     expect(container.textContent).toContain('Site 6-day');
     expect([...container.querySelectorAll('button')]).toHaveLength(0);
   });

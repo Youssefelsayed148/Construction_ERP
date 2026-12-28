@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import QHSE from './QHSE';
+import { signInAs } from '../testUtils/session';
 
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ locale: 'en', t: (key) => key }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,6 +13,7 @@ describe('NCR closure rules on the quality screen', () => {
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const button = (text) => [...container.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
   beforeEach(async () => {
+    signInAs();
     decisions = [];
     refuse = (body) => (body.override_reason ? null : json(400, { success: false, error: 'server English', error_code: 'override_reason_required' }));
     previousFetch = global.fetch;
@@ -28,7 +30,7 @@ describe('NCR closure rules on the quality screen', () => {
     await flush();
     await flush();
   });
-  afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.restoreAllMocks(); });
+  afterEach(() => { window.localStorage.clear(); act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.restoreAllMocks(); });
 
   test('an override asks for a reason and closes the NCR with it', async () => {
     await act(async () => { button('Close').click(); });

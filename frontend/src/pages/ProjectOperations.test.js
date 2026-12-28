@@ -30,13 +30,14 @@ describe('project operations localization', () => {
 
   test('renders translated project operations labels and materials fields', async () => {
     global.fetch = jest.fn(async (url) => ({ ok: true, json: async () => ({ data: String(url).includes('/materials/requirements') ? [{
-      id: 1, material_code: 'C35', material_name_en: 'Concrete', required_quantity: 100, issued_quantity: 20, source_activity_date: '2027-02-20', required_date: '2027-02-10',
+      id: 1, material_code: 'C35', material_name_en: 'Concrete', gross_requirement: 100, already_consumed: 20, source_activity_date: '2027-02-20', required_date: '2027-02-10',
     }] : String(url).includes('/warehouses') ? [{ id: 2, name_en: 'Main warehouse', name_ar: 'المخزن الرئيسي', project_name_en: 'Tower', project_name_ar: 'البرج' }] : [] }) }));
     await renderPage();
 
     expect(container.textContent).toContain('projects.operations.fields.material');
     expect(container.textContent).toContain('projects.operations.fields.needDate');
     expect(container.textContent).toContain('Concrete');
+    expect([...container.querySelectorAll('tbody tr td')].map((cell) => cell.textContent)).toEqual(expect.arrayContaining(['100', '20']));
     // the need date is the activity start less the supplier lead time
     expect(container.querySelector('tbody tr td:last-child').textContent).toContain('10');
     expect(container.querySelector('tbody tr td:last-child').textContent).not.toContain('20/');
@@ -68,5 +69,6 @@ describe('project operations localization', () => {
 
     expect(container.textContent).toContain('projects.operations.loadError');
     expect(container.textContent).not.toContain('raw database detail');
+    expect(container.querySelector('[role="alert"] button')).toBeTruthy();
   });
 });

@@ -10,6 +10,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
 import useProjectSection from '../components/project/useProjectSection';
 import { openProtectedFile } from '../components/ProtectedMedia';
 import DocumentUpload from '../components/DocumentUpload';
@@ -18,18 +20,16 @@ import { Plus, GitBranch, KeyRound, PackageCheck, CheckCircle, FileText } from '
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const API_URL = `${API_BASE_URL}/api`;
+const showError = (error) => alert(error.message);
 
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options, translate = (key) => key) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error_code ? translate(`handover.errors.${e.error_code}`) : (e.error || translate('common.states.error'))); });
+const fetchApi = (url, options, translate = (key) => key) => apiFetch(url, options).then(r => {
+  if (!r.ok) return r.json().catch(() => ({})).then(e => {
+    throw new Error(e.error_code ? translate(`handover.errors.${e.error_code}`) : r.status === 403 ? translate('errors.forbidden') : (e.error || translate('common.states.error')));
+  });
   return apiResponseJson(r);
 });
 
-const downloadPdf = (path, filename) => openProtectedFile(path);
+const downloadPdf = (path) => openProtectedFile(path).catch((error) => showError(error));
 
 const fmtDate = sharedDate;
 
@@ -49,6 +49,8 @@ export default function Handover() {
   const { id } = useParams();
   const { t } = useLocale();
   const tab = useProjectSection(id, 'handover');
+  const can = projectCan(id);
+  const canFile = can('POST /documents/upload') && can('POST /docs/documents');
   const [data, setData] = useState(null);
   const [assets, setAssets] = useState([]);
   const [claims, setClaims] = useState([]);
@@ -67,12 +69,12 @@ export default function Handover() {
   const [warrantyForm, setWarrantyForm] = useState({ title: '', issuer: '', asset_id: '', coverage_description: '', start_date: '', end_date: '', notes: '' });
   const [warrantyDocumentId, setWarrantyDocumentId] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const apiCall = useCallback((url, options) => fetchApi(url, options, t), [t]);
 
   const load = useCallback(async () => {
     setLoading(true);
-    setLoadError('');
+    setLoadFailed(false);
     try {
       const [p, packageResult, a, c, w] = await Promise.all([
         apiCall(`${API_URL}/handover/process/${id}`),
@@ -87,7 +89,7 @@ export default function Handover() {
       setClaims(c.data || []);
       setWarranties(w.data || []);
       setListCounts({ assets: a.totalCount ?? null, claims: c.totalCount ?? null, warranties: w.totalCount ?? null });
-    } catch (e) { setLoadError(e.message); }
+    } catch (e) { setData(null); setLoadFailed(true); }
     finally { setLoading(false); }
   }, [apiCall, id]);
 
@@ -104,7 +106,7 @@ export default function Handover() {
       if (kind === 'claims') setClaims(current => [...current, ...rows]);
       if (kind === 'warranties') setWarranties(current => [...current, ...rows]);
       setListCounts(current => ({ ...current, [kind]: result.totalCount ?? null }));
-    } catch (error) { setLoadError(error.message); }
+    } catch (error) { showError(error); }
     finally { setLoadingMore(false); }
   };
 
@@ -114,7 +116,7 @@ export default function Handover() {
     try {
       await apiCall(`${API_URL}/handover/process/${id}/start`, { method: 'POST', body: '{}' });
       load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { showError(e); }
   };
 
   const advance = async () => {
@@ -126,7 +128,7 @@ export default function Handover() {
     try {
       await apiCall(`${API_URL}/handover/process/${process.id}/transition`, { method: 'POST', body: JSON.stringify({ status: next }) });
       load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { showError(e); }
   };
 
   const createProjectDocument = async (file, projectId, title) => {
@@ -147,7 +149,7 @@ export default function Handover() {
     } catch (e) { setUploadError(e.message); }
   };
   const openAssetDocuments = async (asset) => {
-    setAssetDocumentAsset(asset); setAssetDocumentError('');
+    setAssetDocumentAsset(asset); setAssetDocumentError(''); setAssetDocuments([]);
     try { const result = await apiCall(`${API_URL}/handover/assets/${asset.id}/documents`); setAssetDocuments(result.data || []); }
     catch (e) { setAssetDocumentError(e.message); }
   };
@@ -170,7 +172,7 @@ export default function Handover() {
       await apiCall(`${API_URL}/handover/assets`, { method: 'POST', body: JSON.stringify({ project_id: Number(id), ...assetForm,
         commissioning_date: assetForm.commissioning_date || null, warranty_start: assetForm.warranty_start || null, warranty_end: assetForm.warranty_end || null }) });
       setShowAssetForm(false); setAssetForm({ asset_code: '', name: '', model: '', serial_no: '', commissioning_date: '', warranty_start: '', warranty_end: '' }); await load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { showError(e); }
   };
   const submitWarranty = async (event) => {
     event.preventDefault(); setUploadError('');
@@ -183,7 +185,7 @@ export default function Handover() {
   };
   const updateWarrantyStatus = async (warranty, status) => {
     try { await apiCall(`${API_URL}/handover/warranties/${warranty.id}/status`, { method: 'PUT', body: JSON.stringify({ status }) }); await load(); }
-    catch (e) { alert(e.message); }
+    catch (e) { showError(e); }
   };
   const warrantyStatusLabel = (status) => ({
     active: t('handover.warrantyStatuses.active'), expired: t('handover.warrantyStatuses.expired'), void: t('handover.warrantyStatuses.void'),
@@ -193,7 +195,7 @@ export default function Handover() {
     try {
       await apiCall(`${API_URL}/handover/package/items/${item.id}/verify`, { method: 'POST', body: JSON.stringify({ status }) });
       load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { showError(e); }
   };
 
   const raiseAsset = () => { setShowAssetForm(true); };
@@ -214,20 +216,20 @@ export default function Handover() {
     <div className="page-container">
       <div className="stats-grid">
         <div className="stat-card"><div className="stat-label">{t('handover.system.handoverReadiness')}</div>
-          <div className="stat-value" style={{ color: readiness.percent === 100 ? 'var(--color-success)' : 'var(--color-accent)' }}>{readiness.percent}%</div></div>
+          <div className="stat-value" style={{ color: readiness.percent === 100 ? 'var(--color-success)' : 'var(--color-accent)' }}>{data ? `${readiness.percent}%` : '—'}</div></div>
         <div className="stat-card"><div className="stat-label">{t('handover.system.packageItems')}</div>
           <div className="stat-value">{readiness.items_total ? `${readiness.items_complete}/${readiness.items_total}` : '—'}</div></div>
         <div className="stat-card"><div className="stat-label">{t('handover.system.openPunchItems')}</div>
-          <div className="stat-value" style={{ color: readiness.open_punch_items > 0 ? 'var(--color-danger, #e5534b)' : 'var(--color-success)' }}>{readiness.open_punch_items}</div></div>
+          <div className="stat-value" style={{ color: readiness.open_punch_items > 0 ? 'var(--color-danger, #e5534b)' : 'var(--color-success)' }}>{data ? readiness.open_punch_items : '—'}</div></div>
         <div className="stat-card"><div className="stat-label">{t('handover.system.warrantyClaims')}</div>
           <div className="stat-value">{claims.length || '—'}</div></div>
       </div>
 
       {loading && <p role="status">{t('common.states.loading')}</p>}
-      {loadError && <div role="alert" className="alert alert-danger">{loadError} <button className="btn" onClick={load}>{t('common.states.retry')}</button></div>}
+      {loadFailed && <ErrorState onRetry={load} />}
 
-      {tab === 'lifecycle' && (
-        !data?.process ? (
+      {data && tab === 'lifecycle' && (
+        !data.process ? (
           <EmptyState icon={GitBranch} text={t('handover.system.noHandoverProcessStartedYet')} />
         ) : (
           <div className="card" style={{ padding: 16 }}>
@@ -247,16 +249,16 @@ export default function Handover() {
                 );
               })}
             </div>
-            <button className="btn btn-primary" style={{ marginTop: 12 }} onClick={advance}>{t('handover.system.advance')}</button>
+            {can('POST /handover/process/:id/transition') && <button className="btn btn-primary" style={{ marginTop: 12 }} onClick={advance}>{t('handover.system.advance')}</button>}
           </div>
         )
       )}
 
-      {tab === 'lifecycle' && !data?.process && (
+      {data && !data.process && tab === 'lifecycle' && can('POST /handover/process/:projectId/start') && (
         <button className="btn btn-primary" style={{ marginTop: 12 }} onClick={start}>{t('handover.system.startHandoverProcess')}</button>
       )}
 
-      {tab === 'package' && (
+      {data && tab === 'package' && (
         packageItems.length === 0 ? (
           <EmptyState icon={PackageCheck} text={t('handover.system.theHandoverPackageIsEmpty0Complete')} />
         ) : (
@@ -267,11 +269,11 @@ export default function Handover() {
                 {packageItems.map((item, idx) => (
                   <tr key={item.id} data-item-id={item.id}>
                     <td>{idx + 1}</td>
-                    <td style={{ fontWeight: 500 }}>{item.title}{item.project_document_title ? <div><button className="btn" onClick={() => openProtectedFile(item.project_document_url).catch((error) => alert(error.message))}>{item.project_document_title}</button></div> : item.document_url ? <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{t('handover.legacyDocumentUrl')}</div> : null}</td>
+                    <td style={{ fontWeight: 500 }}>{item.title}{item.project_document_title ? <div><button className="btn" onClick={() => openProtectedFile(item.project_document_url).catch((error) => showError(error))}>{item.project_document_title}</button></div> : item.document_url ? <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{t('handover.legacyDocumentUrl')}</div> : null}</td>
                     <td><span className={`badge ${STATUS_BADGE[item.status] || 'badge-info'}`}>{translateEnum(t, 'status', item.status)}</span></td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      <button className="btn" style={{ padding: '4px 10px' }} onClick={() => { setUploadTarget(item); setUploadError(''); }}>{t('handover.uploadEvidence')}</button>{' '}
-                      {item.status !== 'complete' && (
+                      {can('PUT /handover/package/items/:id') && canFile && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => { setUploadTarget(item); setUploadError(''); }}>{t('handover.uploadEvidence')}</button>}{' '}
+                      {can('POST /handover/package/items/:id/verify') && item.status !== 'complete' && (
                         <>
                           <button className="btn" style={{ padding: '4px 10px' }} onClick={() => verifyItem(item, 'approved')}>{t('handover.system.approve')}</button>{' '}
                           <button className="btn" style={{ padding: '4px 10px' }} onClick={() => verifyItem(item, 'complete')}>{t('handover.system.complete')}</button>
@@ -286,9 +288,9 @@ export default function Handover() {
         )
       )}
 
-      {tab === 'assets' && (
+      {data && tab === 'assets' && (
         <>
-          <button className="btn btn-primary" style={{ marginBottom: 16 }} onClick={raiseAsset}><Plus size={16} />{t('handover.system.newAsset')}</button>
+          {can('POST /handover/assets') && <button className="btn btn-primary" style={{ marginBottom: 16 }} onClick={raiseAsset}><Plus size={16} />{t('handover.system.newAsset')}</button>}
           {assets.length === 0 ? (
             <EmptyState icon={KeyRound} text={t('handover.system.noAssetsRegisteredYet')} />
           ) : (
@@ -313,9 +315,9 @@ export default function Handover() {
         </>
       )}
 
-      {tab === 'claims' && (
+      {data && tab === 'claims' && (
         <>
-          <button className="btn btn-primary" style={{ marginBottom: 16 }} onClick={raiseClaim}><Plus size={16} />{t('handover.system.newClaim')}</button>
+          {can('POST /handover/claims') && <button className="btn btn-primary" style={{ marginBottom: 16 }} onClick={raiseClaim}><Plus size={16} />{t('handover.system.newClaim')}</button>}
           {claims.length === 0 ? (
             <EmptyState icon={CheckCircle} text={t('handover.system.noWarrantyClaimsTheDlpRegisterIsClean')} />
           ) : (
@@ -338,9 +340,9 @@ export default function Handover() {
         </>
       )}
 
-      {tab === 'warranties' && (
+      {data && tab === 'warranties' && (
         <>
-          <button className="btn btn-primary" style={{ marginBottom: 16 }} onClick={() => { setShowWarrantyForm(true); setUploadError(''); }}><Plus size={16} />{t('handover.newWarranty')}</button>
+          {can('POST /handover/warranties') && <button className="btn btn-primary" style={{ marginBottom: 16 }} onClick={() => { setShowWarrantyForm(true); setUploadError(''); }}><Plus size={16} />{t('handover.newWarranty')}</button>}
           {showWarrantyForm && <form className="card" onSubmit={submitWarranty} style={{ display: 'grid', gap: 10, maxWidth: 700, marginBottom: 16 }}>
             <label>{t('handover.warrantyTitle')}<input className="input" required value={warrantyForm.title} onChange={(event) => setWarrantyForm({ ...warrantyForm, title: event.target.value })} /></label>
             <label>{t('handover.warrantyIssuer')}<input className="input" required value={warrantyForm.issuer} onChange={(event) => setWarrantyForm({ ...warrantyForm, issuer: event.target.value })} /></label>
@@ -351,12 +353,12 @@ export default function Handover() {
               <label>{t('handover.endDate')}<input className="input" type="date" min={warrantyForm.start_date || undefined} required value={warrantyForm.end_date} onChange={(event) => setWarrantyForm({ ...warrantyForm, end_date: event.target.value })} /></label>
             </div>
             <label>{t('handover.notes')}<input className="input" value={warrantyForm.notes} onChange={(event) => setWarrantyForm({ ...warrantyForm, notes: event.target.value })} /></label>
-            <DocumentUpload multiple={false} label={t('handover.warrantyDocument')} onUploaded={(file) => file && uploadedWarrantyDocument(file)} />
+            {canFile && <DocumentUpload multiple={false} label={t('handover.warrantyDocument')} onUploaded={(file) => file && uploadedWarrantyDocument(file)} />}
             {warrantyDocumentId && <p role="status">{t('handover.documentAttached')}</p>}{uploadError && <p role="alert" className="alert alert-danger">{uploadError}</p>}
             <div><button className="btn btn-primary" type="submit">{t('common.save')}</button> <button className="btn" type="button" onClick={() => { setShowWarrantyForm(false); setWarrantyDocumentId(null); }}>{t('common.cancel')}</button></div>
           </form>}
           {warranties.length === 0 ? <EmptyState icon={FileText} text={t('handover.noWarranties')} /> : <div className="table-container"><table className="table"><thead><tr><th>{t('handover.warrantyNumber')}</th><th>{t('handover.warrantyTitle')}</th><th>{t('handover.asset')}</th><th>{t('handover.warrantyIssuer')}</th><th>{t('handover.startDate')}</th><th>{t('handover.endDate')}</th><th>{t('handover.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-            {warranties.map((warranty) => <tr key={warranty.id} data-item-id={warranty.id}><td>{warranty.warranty_number}</td><td>{warranty.title}{warranty.project_document_title && <div><button className="btn" onClick={() => openProtectedFile(warranty.project_document_url).catch((error) => alert(error.message))}>{warranty.project_document_title}</button></div>}</td><td>{warranty.asset_code ? `${warranty.asset_code} · ${warranty.asset_name}` : '-'}</td><td>{warranty.issuer}</td><td>{fmtDate(warranty.start_date)}</td><td>{fmtDate(warranty.end_date)}</td><td>{warrantyStatusLabel(warranty.effective_status || warranty.status)}</td><td>{warranty.status !== 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'void')}>{t('handover.voidWarranty')}</button>}{warranty.status === 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'active')}>{t('handover.reactivateWarranty')}</button>}</td></tr>)}
+            {warranties.map((warranty) => <tr key={warranty.id} data-item-id={warranty.id}><td>{warranty.warranty_number}</td><td>{warranty.title}{warranty.project_document_title && <div><button className="btn" onClick={() => openProtectedFile(warranty.project_document_url).catch((error) => showError(error))}>{warranty.project_document_title}</button></div>}</td><td>{warranty.asset_code ? `${warranty.asset_code} · ${warranty.asset_name}` : '-'}</td><td>{warranty.issuer}</td><td>{fmtDate(warranty.start_date)}</td><td>{fmtDate(warranty.end_date)}</td><td>{warrantyStatusLabel(warranty.effective_status || warranty.status)}</td><td>{can('PUT /handover/warranties/:id/status') && warranty.status !== 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'void')}>{t('handover.voidWarranty')}</button>}{can('PUT /handover/warranties/:id/status') && warranty.status === 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'active')}>{t('handover.reactivateWarranty')}</button>}</td></tr>)}
           </tbody></table></div>}
         </>
       )}
@@ -388,19 +390,19 @@ export default function Handover() {
         <button className="btn" onClick={() => setUploadTarget(null)}>{t('common.cancel')}</button>
       </div>}
       {assetDocumentAsset && <div className="card" role="dialog" aria-label={t('handover.assetDocuments')} style={{ marginTop: 16, maxWidth: 720 }}>
-        <h3>{assetDocumentAsset.asset_code} · {t('handover.assetDocuments')}</h3><DocumentUpload multiple={false} label={t('handover.uploadAssetDocument')} onUploaded={(file) => file && uploadedAssetDocument(assetDocumentAsset, file)} />
+        <h3>{assetDocumentAsset.asset_code} · {t('handover.assetDocuments')}</h3>{canFile && can('POST /handover/assets/:id/documents') && <DocumentUpload multiple={false} label={t('handover.uploadAssetDocument')} onUploaded={(file) => file && uploadedAssetDocument(assetDocumentAsset, file)} />}
         {assetDocumentError && <p role="alert" className="alert alert-danger">{assetDocumentError}</p>}
-        {assetDocuments.map((doc) => <div key={doc.id}><button className="btn" onClick={() => openProtectedFile(doc.file_url).catch((error) => alert(error.message))}>{doc.title}</button></div>)}
+        {assetDocuments.map((doc) => <div key={doc.id}><button className="btn" onClick={() => openProtectedFile(doc.file_url).catch((error) => showError(error))}>{doc.title}</button></div>)}
         <button className="btn" onClick={() => setAssetDocumentAsset(null)}>{t('common.cancel')}</button>
       </div>}
       <TextEntryDialog open={showClaimForm} title={t('common.dialogs.handoverClaimTitle')} label={t('common.dialogs.handoverClaimLabel')} onSubmit={createClaim} onCancel={() => setShowClaimForm(false)} />
       <div className="card" style={{ padding: 12, marginTop: 20 }}>
         <h4 style={{ fontSize: 13, marginBottom: 8 }}>{t('handover.system.documents')}</h4>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn" onClick={() => downloadPdf(`/api/handover/checklist/${id}/pdf`, 'checklist.pdf')}>{t('handover.system.checklistPdf')}</button>
-          <button className="btn" onClick={() => downloadPdf(`/api/handover/assets/${id}/pdf`, 'assets.pdf')}>{t('handover.system.assetRegisterPdf')}</button>
-          <button className="btn" onClick={() => downloadPdf(`/api/handover/warranty-register/${id}/pdf`, 'warranty.pdf')}>{t('handover.system.warrantyRegisterPdf')}</button>
-          <button className="btn" onClick={() => downloadPdf(`/api/handover/certificate/${id}/pdf`, 'certificate.pdf')}>{t('handover.system.handoverCertificate')}</button>
+          <button className="btn" onClick={() => downloadPdf(`/api/handover/checklist/${id}/pdf`)}>{t('handover.system.checklistPdf')}</button>
+          <button className="btn" onClick={() => downloadPdf(`/api/handover/assets/${id}/pdf`)}>{t('handover.system.assetRegisterPdf')}</button>
+          <button className="btn" onClick={() => downloadPdf(`/api/handover/warranty-register/${id}/pdf`)}>{t('handover.system.warrantyRegisterPdf')}</button>
+          <button className="btn" onClick={() => downloadPdf(`/api/handover/certificate/${id}/pdf`)}>{t('handover.system.handoverCertificate')}</button>
         </div>
       </div>
     </div>

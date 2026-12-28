@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProjectFinanceWorkbench from './ProjectFinanceWorkbench';
+import { signInAs } from '../../testUtils/session';
 
 jest.mock('../../hooks/useLocale', () => ({ useLocale: () => ({ t: (key) => key, locale: 'en' }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -16,6 +17,7 @@ const COMMERCIAL_USER = { id: 5, name: 'Demo Commercial', role: 'commercial_mana
 describe('ProjectFinanceWorkbench', () => {
   let container; let root; let previousFetch;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch;
     global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ success: true, data: [] }) }));
     window.localStorage.setItem('token', 'test-token');
@@ -70,7 +72,7 @@ describe('ProjectFinanceWorkbench', () => {
   });
 
   test('requests a retention release against a named certificate and lets an approver approve it', async () => {
-    window.localStorage.setItem('user', JSON.stringify({ id: 6, role: 'finance_manager', policy_permissions: [{ module: 'finance-ledger', action: 'approve' }] }));
+    signInAs('finance_manager');
     global.fetch = jest.fn(async (url, options = {}) => {
       const rows = String(url).includes('/retention/releases?') && (options.method || 'GET') === 'GET'
         ? [{ id: 9, party_type: 'client', amount: 10, direction: 'release_requested' }, { id: 8, party_type: 'client', amount: 5, direction: 'released' }] : [];
@@ -170,6 +172,30 @@ describe('ProjectFinanceWorkbench', () => {
     const adjustCall = global.fetch.mock.calls.find(([url, options]) => String(url).includes('/commitments/2/adjust') && options.method === 'POST');
     expect(adjustCall).toBeTruthy();
     expect(JSON.parse(adjustCall[1].body)).toEqual({ cancelled_amount: 150.5, reason: 'Scope reduction requested by the owner' });
+  });
+
+  test('a forecast is approved from draft only; a submitted one offers no button', async () => {
+    global.fetch = jest.fn(async (url) => ({ ok: true, json: async () => ({ success: true, data: String(url).includes('/forecast-versions')
+      ? [{ id: 1, version_number: 1, name: 'Draft one', status: 'draft' }, { id: 2, version_number: 2, name: 'Sent one', status: 'submitted' }] : [] }) }));
+    await act(async () => { root.render(<ProjectFinanceWorkbench projectId="42" invoices={[]} />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => { [...container.querySelectorAll('[role="tab"]')].find((b) => b.textContent.includes('tabs.versions')).click(); });
+    const rows = [...container.querySelectorAll('tbody tr')];
+    expect(rows.find((row) => row.textContent.includes('Draft one')).querySelectorAll('button')).toHaveLength(1);
+    expect(rows.find((row) => row.textContent.includes('Sent one')).querySelectorAll('button')).toHaveLength(0);
+  });
+
+  test('a list that does not load says so and loads again on request', async () => {
+    let broken = true;
+    global.fetch = jest.fn(async (url) => (broken && String(url).includes('/payment-applications')
+      ? { ok: false, status: 500, json: async () => ({ error: 'raw database detail' }) } : { ok: true, json: async () => ({ success: true, data: [] }) }));
+    await act(async () => { root.render(<ProjectFinanceWorkbench projectId="42" invoices={[]} />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('[role="alert"]')).toBeTruthy();
+    expect(container.textContent).not.toContain('raw database detail');
+    broken = false;
+    await act(async () => { container.querySelector('[role="alert"] button').click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   test('a create button stays disabled while its request is running', async () => {

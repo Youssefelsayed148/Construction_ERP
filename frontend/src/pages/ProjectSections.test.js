@@ -87,7 +87,7 @@ describe('project sections by address', () => {
     global.fetch = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     jest.spyOn(console, 'error').mockImplementation(() => {});
     await open('/projects/7/site?tab=today');
-    await act(async () => { container.querySelector('[role="alert"] a').click(); });
+    await act(async () => { container.querySelector('a[href="/projects/7/site?tab=reports"]').click(); });
     await flush();
     expect(address).toBe('/projects/7/site?tab=reports');
     expect(button('File Today') || button('site.system.')).toBeTruthy();

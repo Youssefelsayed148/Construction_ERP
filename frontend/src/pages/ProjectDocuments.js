@@ -1,6 +1,9 @@
 import { formatDate as sharedDate } from '../utils/formatters';
+import { errorMessage } from '../utils/errorMessage';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
 import { translateEnum } from '../i18n/enums';
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
@@ -14,16 +17,6 @@ import WorkPackageSelect from '../components/project/WorkPackageSelect';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const API_URL = `${API_BASE_URL}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
 
 const formatDate = sharedDate;
 
@@ -84,10 +77,14 @@ function ProjectDocuments() {
 // ============ DOCUMENT LIBRARY ============
 
 function LibraryTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [documents, setDocuments] = useState([]);
   const documentsLength = useRef(0); documentsLength.current = documents.length;
+  const canFile = can('POST /documents/upload');
   const [categories, setCategories] = useState([]);
+  const [categoriesFailed, setCategoriesFailed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -98,6 +95,7 @@ function LibraryTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId });
       params.set('limit', '200'); params.set('offset', String(append ? documentsLength.current : 0));
@@ -105,27 +103,27 @@ function LibraryTab({ projectId, locale, t }) {
       if (searchQuery) params.append('search', searchQuery);
       const res = await fetchApi(`${API_URL}/docs/documents?${params}`);
       if (res.success) { setDocuments(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setDocuments([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId, categoryFilter, searchQuery]);
 
   const loadCategories = useCallback(async () => {
     try {
       const res = await fetchApi(`${API_URL}/docs/categories`);
-      if (res.success) setCategories(res.data || []);
-    } catch (e) { console.error(e); }
+      setCategories(res.data || []); setCategoriesFailed(false);
+    } catch (e) { setCategoriesFailed(true); }
   }, []);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { loadCategories(); }, [loadCategories]);
 
-  const openFile = (url) => openProtectedFile(url).catch(error => window.alert(error.message));
+  const openFile = (url) => openProtectedFile(url).catch(error => window.alert(errorMessage(error, t)));
 
   const act = async (docId, action) => {
     try {
       await fetchApi(`${API_URL}/docs/documents/${docId}/${action}`, { method: 'POST' });
       load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { alert(errorMessage(e, t)); }
   };
 
   return (
@@ -143,15 +141,17 @@ function LibraryTab({ projectId, locale, t }) {
           {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <div style={{ flex: 1 }} />
-        <button className="btn btn-primary" onClick={() => setShowUpload(true)}>
+        {can('POST /docs/documents') && canFile && <button className="btn btn-primary" onClick={() => setShowUpload(true)}>
           <Plus size={16} />
           {t('documentControl.system.uploadDocument')}
-        </button>
+        </button>}
       </div>
 
+      {categoriesFailed && !loadFailed && <ErrorState message={t('documentControl.system.categoriesFailed')} onRetry={loadCategories} />}
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : documents.length === 0 ? (
+      ) : documents.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <FolderOpen size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('documentControl.system.noDocuments')}</p>
@@ -211,17 +211,17 @@ function LibraryTab({ projectId, locale, t }) {
                     <div style={{ display: 'flex', gap: '6px' }}>
                       {(doc.status === 'draft' || doc.status === 'review' || (doc.status === 'approved' && doc.pending_file_url)) && (
                         <>
-                          <button className="btn btn-success" style={{ padding: '6px 10px' }} title={t('documentControl.system.approve')} onClick={() => act(doc.id, 'approve')}>
+                          {can('POST /docs/documents/:id/approve') && <button className="btn btn-success" style={{ padding: '6px 10px' }} title={t('documentControl.system.approve')} onClick={() => act(doc.id, 'approve')}>
                             <CheckCircle size={14} />
-                          </button>
-                          <button className="btn btn-danger" style={{ padding: '6px 10px' }} title={t('documentControl.system.reject')} onClick={() => act(doc.id, 'reject')}>
+                          </button>}
+                          {can('POST /docs/documents/:id/reject') && <button className="btn btn-danger" style={{ padding: '6px 10px' }} title={t('documentControl.system.reject')} onClick={() => act(doc.id, 'reject')}>
                             <XCircle size={14} />
-                          </button>
+                          </button>}
                         </>
                       )}
-                      <button className="btn" style={{ padding: '6px 10px' }} title={t('documentControl.system.newVersion')} onClick={() => setVersionDoc(doc)}>
+                      {can('POST /docs/documents/:id/versions') && canFile && <button className="btn" style={{ padding: '6px 10px' }} title={t('documentControl.system.newVersion')} onClick={() => setVersionDoc(doc)}>
                         <Upload size={14} />
-                      </button>
+                      </button>}
                       <button className="btn" style={{ padding: '6px 10px' }} title={t('documentControl.system.versionHistory')} onClick={() => setHistoryDoc(doc)}>
                         <History size={14} />
                       </button>
@@ -283,7 +283,7 @@ function UploadDocModal({ projectId, categories, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/docs/documents`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -390,7 +390,7 @@ function NewVersionModal({ doc, locale, t, onClose, onSave }) {
       });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -430,13 +430,16 @@ function NewVersionModal({ doc, locale, t, onClose, onSave }) {
 function VersionHistoryModal({ doc, locale, t, onClose }) {
   const [versions, setVersions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true); setLoadFailed(false);
     fetchApi(`${API_URL}/docs/documents/${doc.id}`)
-      .then(res => { if (res.success) setVersions(res.data.versions || []); })
-      .catch(console.error)
+      .then(res => setVersions(res.data.versions || []))
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   }, [doc.id]);
+  useEffect(() => { load(); }, [load]);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -448,7 +451,7 @@ function VersionHistoryModal({ doc, locale, t, onClose }) {
         <div className="modal-body">
           {loading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '20px' }}><span className="spinner" /></div>
-          ) : (
+          ) : loadFailed ? <ErrorState onRetry={load} /> : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {versions.map(v => (
                 <div key={v.id} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px', background: 'var(--color-surface)', borderRadius: 'var(--radius-md)', fontSize: '13px' }}>
@@ -459,7 +462,7 @@ function VersionHistoryModal({ doc, locale, t, onClose }) {
                       {v.uploaded_by_name || ''} — {formatDate(v.created_at)}
                     </div>
                   </div>
-                  <a className="btn" style={{ padding: '6px 10px' }} href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(v.file_url).catch(error => window.alert(error.message)); }} title={t('documentControl.system.download')}>
+                  <a className="btn" style={{ padding: '6px 10px' }} href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(v.file_url).catch(error => window.alert(errorMessage(error, t))); }} title={t('documentControl.system.download')}>
                     <Download size={14} />
                   </a>
                 </div>
@@ -475,9 +478,11 @@ function VersionHistoryModal({ doc, locale, t, onClose }) {
 // ============ RFIs ============
 
 function RfisTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [rfis, setRfis] = useState([]);
   const rfisLength = useRef(0); rfisLength.current = rfis.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -485,11 +490,12 @@ function RfisTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rfisLength.current : 0) });
       const res = await fetchApi(`${API_URL}/docs/rfis?${params}`);
       if (res.success) { setRfis(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setRfis([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -501,21 +507,22 @@ function RfisTab({ projectId, locale, t }) {
       const base = rfi.status === 'acknowledged' ? 'consultant' : 'docs';
       await fetchApi(`${API_URL}/${base}/rfis/${rfi.id}/close`, { method: 'POST' });
       load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { alert(errorMessage(e, t)); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+        {can('POST /docs/rfis') && <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={16} />
           {t('documentControl.system.raiseRfi')}
-        </button>
+        </button>}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rfis.length === 0 ? (
+      ) : rfis.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <MessageSquare size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('documentControl.system.noRfis')}</p>
@@ -556,12 +563,12 @@ function RfisTab({ projectId, locale, t }) {
                   <td style={{ fontSize: '13px' }}>{r.raised_by_name || '-'}</td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {RFI_NEXT_STAGES[r.status] && (
+                      {can('POST /consultant/rfis/:id/response') && RFI_NEXT_STAGES[r.status] && (
                         <button className="btn btn-success" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => setRespondTo(r)}>
                           {r.status === 'answered' ? t('portals.quickActions.stages.acknowledgement') : t('documentControl.system.answer')}
                         </button>
                       )}
-                      {(r.status === 'answered' || r.status === 'acknowledged') && (
+                      {((r.status === 'answered' && can('POST /docs/rfis/:id/close')) || (r.status === 'acknowledged' && can('POST /consultant/rfis/:id/close'))) && (
                         <button className="btn" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => closeRfi(r)}>
                           {t('documentControl.system.close')}
                         </button>
@@ -588,14 +595,15 @@ function RfiModal({ projectId, locale, t, onClose, onSave }) {
   const [error, setError] = useState('');
   const [locationOptions, setLocationOptions] = useState({ loading: true, failed: false, rows: [] });
 
-  useEffect(() => {
-    let cancelled = false;
+  const pickLocation = projectCan(projectId)('GET /locations/project/:projectId');
+  const loadLocations = useCallback(() => {
+    if (!pickLocation) return;
     setLocationOptions({ loading: true, failed: false, rows: [] });
     fetchApi(`${API_URL}/locations/project/${projectId}`)
-      .then((res) => { if (!cancelled) setLocationOptions({ loading: false, failed: false, rows: res.data || [] }); })
-      .catch(() => { if (!cancelled) setLocationOptions({ loading: false, failed: true, rows: [] }); });
-    return () => { cancelled = true; };
-  }, [projectId]);
+      .then((res) => setLocationOptions({ loading: false, failed: false, rows: res.data || [] }))
+      .catch(() => setLocationOptions({ loading: false, failed: true, rows: [] }));
+  }, [projectId, pickLocation]);
+  useEffect(() => { loadLocations(); }, [loadLocations]);
 
   const handleChange = (field, value) => setForm(f => ({ ...f, [field]: value }));
 
@@ -613,7 +621,7 @@ function RfiModal({ projectId, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/docs/rfis`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -651,15 +659,15 @@ function RfiModal({ projectId, locale, t, onClose, onSave }) {
                   <input className="form-input" type="date" value={form.due_date} onChange={e => handleChange('due_date', e.target.value)} />
                 </div>
               </div>
-              <div className="form-group">
+              {pickLocation && <div className="form-group">
                 <label className="form-label">{t('documentControl.rfiImpacts.location')}</label>
                 <select className="form-select" value={form.project_location_id} disabled={locationOptions.loading || locationOptions.failed} onChange={e => handleChange('project_location_id', e.target.value)}>
                   <option value="">{t('documentControl.rfiImpacts.none')}</option>
                   {locationOptions.rows.map((location) => <option key={location.id} value={location.id}>{location.code ? `${location.code} · ` : ''}{location.name || location.name_en || location.name_ar}</option>)}
                 </select>
                 {locationOptions.loading && <small role="status">{t('documentControl.rfiImpacts.loading')}</small>}
-                {locationOptions.failed && <small role="alert">{t('documentControl.rfiImpacts.locationsUnavailable')}</small>}
-              </div>
+                {locationOptions.failed && <ErrorState message={t('documentControl.rfiImpacts.locationsUnavailable')} onRetry={loadLocations} />}
+              </div>}
               <div className="form-group">
                 <label className="form-label">{t('documentControl.rfiImpacts.workPackage')}</label>
                 <WorkPackageSelect projectId={projectId} value={form.work_package_id} onChange={(value) => handleChange('work_package_id', value)} className="form-select" />
@@ -697,7 +705,7 @@ function RfiRespondModal({ rfi, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/consultant/rfis/${rfi.id}/response`, { method: 'POST', body: JSON.stringify({ stage, body: answer.trim(), revision: Number(rfi.revision || 1) }) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -738,9 +746,11 @@ function RfiRespondModal({ rfi, locale, t, onClose, onSave }) {
 // ============ SUBMITTALS ============
 
 function SubmittalsTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [submittals, setSubmittals] = useState([]);
   const submittalsLength = useRef(0); submittalsLength.current = submittals.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -748,11 +758,12 @@ function SubmittalsTab({ projectId, locale, t }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? submittalsLength.current : 0) });
       const res = await fetchApi(`${API_URL}/docs/submittals?${params}`);
       if (res.success) { setSubmittals(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setSubmittals([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -761,15 +772,16 @@ function SubmittalsTab({ projectId, locale, t }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+        {can('POST /docs/submittals') && <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={16} />
           {t('documentControl.system.newSubmittal')}
-        </button>
+        </button>}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : submittals.length === 0 ? (
+      ) : submittals.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <PackageCheck size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('documentControl.system.noSubmittals')}</p>
@@ -799,7 +811,7 @@ function SubmittalsTab({ projectId, locale, t }) {
                   <td><span className={`badge ${SUBMITTAL_STATUS_BADGE[s.status]}`}>{SUBMITTAL_STATUS_LABELS[locale]?.[s.status] || s.status}</span></td>
                   <td style={{ fontSize: '13px' }}>{s.submitted_to || '-'}</td>
                   <td>
-                    {SUBMITTAL_NEXT_STAGES[s.status] && (
+                    {can('POST /consultant/submittals/:id/response') && SUBMITTAL_NEXT_STAGES[s.status] && (
                       <button className="btn" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => setResponseTarget(s)}>
                         {t('documentControl.system.review')}
                       </button>
@@ -837,7 +849,7 @@ function SubmittalResponseModal({ submittal, t, onClose, onSave }) {
       });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -896,7 +908,7 @@ function SubmittalModal({ projectId, locale, t, onClose, onSave }) {
       });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 

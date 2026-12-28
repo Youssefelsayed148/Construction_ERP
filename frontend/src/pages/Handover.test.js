@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import Handover from './Handover';
+import { signInAs } from '../testUtils/session';
 
 jest.mock('../hooks/useLocale', () => {
   const t = require('../testUtils/systemText').systemText;
@@ -16,6 +17,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 describe('Handover documents and warranty register', () => {
   let container; let root; let previousFetch;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch;
     global.fetch = jest.fn(async (url, options = {}) => {
       const path = String(url);

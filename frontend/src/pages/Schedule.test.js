@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActivitiesTab } from './Schedule';
+import { signInAs } from '../testUtils/session';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -19,7 +20,7 @@ describe('schedule progress and resource assignment forms', () => {
       return { ok: true, json: async () => ({ success: true, data: [] }) };
     });
     window.localStorage.setItem('token', 'test-token');
-    window.localStorage.setItem('user', JSON.stringify({ policy_permissions: [{ module: 'schedule', action: 'edit', project_id: 7 }] }));
+    signInAs('owner', { projectId: 7 });
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   });
   afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; window.localStorage.clear(); });

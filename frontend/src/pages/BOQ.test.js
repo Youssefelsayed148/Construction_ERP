@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import BOQ from './BOQ';
+import { signInAs } from '../testUtils/session';
 
 // Closeout: BOQ.js used to swallow loadData/loadMasterItems failures with only
 // console.error, leaving the user with no visible feedback. This covers the
@@ -15,6 +16,7 @@ describe('BOQ load-error visibility', () => {
   let container; let root; let previousFetch;
 
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch;
     window.localStorage.setItem('token', 'test-token');
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
@@ -59,7 +61,7 @@ describe('BOQ load-error visibility', () => {
     // The dialog opened and stayed open despite the master-items fetch failing.
     expect(container.textContent).toContain('boq.system.addNewItem');
     // The failure is visible to the user, not just logged.
-    expect(container.textContent).toContain('Master item catalog failed to load');
+    expect(container.textContent).toContain('errors.serverError');
   });
 });
 
@@ -69,6 +71,7 @@ describe('BOQ form payloads', () => {
   const item = { id: 5, section_id: 1, code: 'BOQ-0001', description_en: 'Concrete', description_ar: 'خرسانة', unit: 'm3', quantity: '10.000', unit_rate: '0.00', item_master_id: null, type: 'material' };
 
   beforeEach(async () => {
+    signInAs();
     previousFetch = global.fetch;
     window.localStorage.setItem('token', 'test-token');
     global.fetch = jest.fn(async (url) => ({
