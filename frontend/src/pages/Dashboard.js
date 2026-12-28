@@ -22,32 +22,43 @@ function Dashboard() {
   const [roleDash, setRoleDash] = useState(null);
   const [loading, setLoading] = useState(true);
   const [noAccess, setNoAccess] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let current = true;
+    // A refusal (4xx) hides a section the role may not see. Anything else is a failure the user must be told about:
+    // the cards would otherwise show zeros as if they were real.
+    let anyFailed = false;
+    const failure = () => { anyFailed = true; return null; };
+    setLoading(true);
     const token = localStorage.getItem('token');
     const authGet = (path) =>
       apiFetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${token}` } })
-        .then((r) => r.json())
-        .catch(() => null);
+        .then((r) => (r.status >= 500 ? failure() : r.json()))
+        .catch(failure);
 
     Promise.all([
-      dashboardApi.getStats().catch(() => null),
+      dashboardApi.getStats().catch((e) => (e?.status >= 400 && e.status < 500 ? null : failure())),
       authGet('/dashboard/alerts'),
       mayLoad(authService.getCurrentUser(), 'finance') ? authGet('/finance/summary') : null,
       authGet('/dashboard/overview'),
       authGet('/dashboard/role'),
     ])
       .then(([statsRes, alertsRes, financeRes, overviewRes, roleRes]) => {
+        if (!current) return;
+        setFailed(anyFailed);
         if (statsRes?.success) setStats(statsRes.data || statsRes);
         if (alertsRes?.success) setAlerts(alertsRes.data);
         if (financeRes?.success) setFinanceSummary(financeRes.data);
         if (overviewRes?.success) setOverview(overviewRes.data);
         if (roleRes?.success) setRoleDash(roleRes.data);
         // every dashboard call refused (no assignment): show an empty state, not zeroed cards
-        setNoAccess(![statsRes?.success, alertsRes?.success, financeRes?.success, overviewRes?.success, roleRes?.success].some(Boolean));
+        setNoAccess(!anyFailed && ![statsRes?.success, alertsRes?.success, financeRes?.success, overviewRes?.success, roleRes?.success].some(Boolean));
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [attempt]);
 
   const user = authService.getCurrentUser();
   const showMoney = canSeeProjectMoney(user);
@@ -196,6 +207,10 @@ function Dashboard() {
       </div>
 
       <div className="level-line" />
+
+      {!loading && failed && <div className="alert alert-danger" role="alert">
+        {t('dashboard.partlyFailed')} <button type="button" className="btn btn-sm" onClick={() => setAttempt((n) => n + 1)}>{t('common.states.retry')}</button>
+      </div>}
 
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>

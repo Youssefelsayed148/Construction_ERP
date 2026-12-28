@@ -74,4 +74,12 @@ describe('NotificationPreferences', () => {
     expect(container.textContent).not.toContain('Raw server English failure');
     expect(container.querySelector('[data-testid="prefs-defaults-note"]')).toBeNull();
   });
+
+  test('a role without the edit grant sees its settings but cannot flip a switch the API would refuse', async () => {
+    localStorage.setItem('user', JSON.stringify({ role: 'viewer', policy_modules: ['notifications'], policy_permissions: [{ module: 'notifications', action: 'view' }] }));
+    global.fetch = jest.fn(async () => okJson(PREFS_BODY));
+    await renderPage(root, container);
+    expect([...container.querySelectorAll('tbody input[type="checkbox"]')].every((box) => box.disabled)).toBe(true);
+    expect(container.textContent).toContain('notifications.preferences.readOnly');
+  });
 });
