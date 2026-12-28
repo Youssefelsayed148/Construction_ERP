@@ -67,6 +67,14 @@ describePg('form round trips (real PostgreSQL)', () => {
     expect((await call('PUT', `/docs/numbering/${projectId}`, { rev_prefix: 'REV', doc_prefix: 'P-1' })).status).toBe(200);
   });
 
+  test('a maintenance interval that is not a whole number is refused, not a failure', async () => {
+    const asset = await row("INSERT INTO assets (code,name,name_en,asset_type,status) VALUES ($1,'m','m','equipment','active') RETURNING id", [`M${tag}`]);
+    const body = { asset_id: asset.id, project_id: projectId, title: 'Oil', scheduled_date: '2027-03-10' };
+    const refused = await call('POST', '/maintenance', { ...body, interval_value: 1.5 });
+    expect(refused.status).toBe(400);
+    expect((await call('POST', '/maintenance', { ...body, interval_value: 2 })).status).toBe(201);
+  });
+
   test('a delegation covers its first and its last day', async () => {
     const other = await row("INSERT INTO users (name,email,password,role,is_active) VALUES ('Delegate',$1,'x','coo',true) RETURNING id", [`delegate-${tag}@test.invalid`]);
     await db.query("INSERT INTO delegations (delegate_from_user_id,delegate_user_id,module_scope,valid_from,valid_to,is_active) VALUES ($1,$2,'*','2027-03-10','2027-03-12',true)", [userId, other.id]);
