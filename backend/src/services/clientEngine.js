@@ -27,7 +27,19 @@ const INTERNAL_ONLY_FIELDS = [
   'accrued_cost', 'etc', 'eac', 'internal_profit', 'forecast_profit',
   'unit_cost', 'cost_rate', 'supplier_price', 'subcontract_price',
   'purchase_orders', 'commitments', 'payroll', 'expenses',
+  'internal_cost', 'estimated_cost', 'margin', 'recommended_amount',
 ];
+
+// What a client sees of a variation. The internal steps before theirs (estimate, commercial review, authority
+// approval, consultant recommendation) stay internal: only one waiting for the client or already incorporated shows.
+const clientVariation = (v) => ({
+  id: v.id, project_id: toNum(v.project_id), variation_number: v.variation_number, title: v.title,
+  description: v.description ?? null, amount: toNum(v.amount), time_impact_days: v.time_impact_days ?? null,
+  status: v.status, created_at: v.created_at, decided_at: v.decided_at ?? null,
+});
+
+// Quality and safety evidence is stored with the progress photos but is not published to the client.
+const INTERNAL_PHOTO_LINK = /^(observation|ncr|incident|hse|safety)/i;
 
 function toNum(v) {
   if (v == null) return 0;
@@ -143,7 +155,9 @@ async function decideClientVariation(q, variationId, user, decision, comment = n
     throw Object.assign(new Error('Variation workflow is not awaiting client response'), { status: 409, error_code: 'invalid_workflow_transition' });
   }
   try {
-    return await require('./commercialEngine').decideVariation(q, variationId, user, decision, comment);
+    // The workflow detail (internal reviewers, their comments, context) is not the client's to see.
+    const { workflow, ...outcome } = await require('./commercialEngine').decideVariation(q, variationId, user, decision, comment);
+    return { id: variation.id, ...outcome };
   } catch (error) {
     throw Object.assign(error, { status: error.status || 409, error_code: error.error_code || 'invalid_workflow_transition' });
   }
@@ -185,7 +199,9 @@ async function acknowledgeClientDocument(q, documentId, user, comment = null) {
 async function clientFinancials(q, projectId) {
   const invoices = (await safeAll(q, 'SELECT * FROM invoices WHERE project_id = $1', [projectId]))
     .filter((i) => !['cancelled', 'void'].includes(i.status));
-  const billed = invoices.reduce((s, i) => s + toNum(i.net_amount != null && toNum(i.net_amount) > 0 ? i.net_amount : i.amount), 0);
+  // A draft is not billed yet: it counts as certified work, never as an amount the client owes.
+  const issued = invoices.filter((i) => i.status !== 'draft');
+  const billed = issued.reduce((s, i) => s + toNum(i.net_amount != null && toNum(i.net_amount) > 0 ? i.net_amount : i.amount), 0);
   let paid = 0;
   let certified = 0;
   try {
@@ -194,11 +210,8 @@ async function clientFinancials(q, projectId) {
     for (const a of allocs) {
       byInvoice.set(toNum(a.invoice_id), (byInvoice.get(toNum(a.invoice_id)) || 0) + toNum(a.amount));
     }
-    for (const inv of invoices) {
-      const net = toNum(inv.net_amount != null && toNum(inv.net_amount) > 0 ? inv.net_amount : inv.amount);
-      certified += toNum(inv.certified_gross);
-      paid += toNum(byInvoice.get(toNum(inv.id)) || 0);
-    }
+    for (const inv of invoices) certified += toNum(inv.certified_gross);
+    for (const inv of issued) paid += toNum(byInvoice.get(toNum(inv.id)) || 0);
   } catch (e) { /* allocations absent — zeros */ }
   const outstanding = Math.round((billed - paid) * 100) / 100;
   return { certified: Math.round(certified * 100) / 100, billed: Math.round(billed * 100) / 100, paid: Math.round(paid * 100) / 100, outstanding };
@@ -278,7 +291,8 @@ async function clientDashboard(q, user, { project_id = null, preview_project_id 
   };
 
   // Latest progress photos (Phase 15 model).
-  const photos = forProjects((await safeAll(q, 'SELECT * FROM photos ORDER BY uploaded_at DESC', [])));
+  const photos = forProjects((await safeAll(q, 'SELECT * FROM photos ORDER BY uploaded_at DESC', [])))
+    .filter((p) => !INTERNAL_PHOTO_LINK.test(p.linked_entity_type || ''));
   dashboard.latest_photos = {
     items: photos.slice(0, 8).map((p) => ({ id: p.id, caption: p.caption, file_url: p.file_url, uploaded_at: p.uploaded_at })),
     count: photos.length,
@@ -287,11 +301,13 @@ async function clientDashboard(q, user, { project_id = null, preview_project_id 
 
   // Variations: approved vs pending (client-facing values only).
   const variations = forProjects(await safeAll(q, "SELECT * FROM variations WHERE variation_type = 'client'", []));
+  const approvedVariations = variations.filter((v) => v.status === 'incorporated').map(clientVariation);
+  const pendingVariations = variations.filter((v) => v.status === 'client_approval_reject').map(clientVariation);
   dashboard.variations = {
-    approved: variations.filter((v) => v.status === 'incorporated'),
-    pending: variations.filter((v) => ['change_event', 'estimate', 'internal_commercial_review', 'authority_approval', 'consultant_recommendation', 'client_approval_reject'].includes(v.status)),
-    approved_count: variations.filter((v) => v.status === 'incorporated').length,
-    pending_count: variations.filter((v) => !['incorporated', 'rejected'].includes(v.status)).length,
+    approved: approvedVariations,
+    pending: pendingVariations,
+    approved_count: approvedVariations.length,
+    pending_count: pendingVariations.length,
     empty_label: 'No variations raised yet',
   };
 

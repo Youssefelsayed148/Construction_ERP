@@ -121,6 +121,10 @@ describePg('canonical portal roles act in their own portal (real PostgreSQL, rea
     }
     const res = await call('POST', `/api/client-portal/variations/${id}/response`, users.executive, { decision: 'reject', comment: 'no' });
     expect([res.status, res.body.error]).toEqual([200, undefined]);
+    // The answer confirms the outcome without the internal workflow history, and the audit row names the variation.
+    expect(res.body.data).toMatchObject({ id, status: 'rejected', outcome: 'rejected' });
+    expect(res.body.data.workflow).toBeUndefined();
+    expect((await one("SELECT count(*)::int AS n FROM activity_log WHERE module = 'client-portal' AND entity_type = 'variation' AND entity_id = $1", [id])).n).toBe(1);
     expect((await one('SELECT status FROM variations WHERE id = $1', [id])).status).toBe('rejected');
   });
 

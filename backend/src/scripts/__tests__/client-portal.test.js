@@ -125,7 +125,7 @@ describe('dashboard with full data', () => {
     await q(`INSERT INTO variations (id, variation_number, project_id, title, variation_type, amount, status) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [1, 'VAR-0001', 1, 'Add canopy', 'client', 15000, 'incorporated']);
     await q(`INSERT INTO variations (id, variation_number, project_id, title, variation_type, amount, status) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [2, 'VAR-0002', 1, 'Change facade', 'client', 8000, 'client_approval_reject']);
     await q(`INSERT INTO approval_requests (id, module_name, request_type, request_id, project_id, status, due_date) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [1, 'variation', 'client_approval', 1, 1, 'pending', '2026-09-01']);
-    await q(`INSERT INTO invoices (id, invoice_number, project_id, client_id, amount, certified_gross, net_amount) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [1, 'INV-00001', 1, 7, 40000, 42000, 40000]);
+    await q(`INSERT INTO invoices (id, invoice_number, project_id, client_id, amount, certified_gross, net_amount, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [1, 'INV-00001', 1, 7, 40000, 42000, 40000, 'sent']);
     await q(`INSERT INTO payment_allocations (id, target_type, invoice_id, amount) VALUES ($1,$2,$3,$4)`, [1, 'client_invoice', 1, 25000]);
     await q(`INSERT INTO project_documents (id, project_id, title, status, portal_visibility) VALUES ($1,$2,$3,$4,$5)`, [1, 1, 'Owner handover checklist', 'approved', 'client']);
     // Internal-cost data that MUST NOT leak:

@@ -538,7 +538,9 @@ async function decideConsultantVariation(q, variationId, user, decision, comment
     throw Object.assign(new Error('Variation is not awaiting consultant recommendation'), { status: 409, error_code: 'invalid_workflow_transition' });
   }
   try {
-    return await require('./commercialEngine').decideVariation(q, variationId, user, decision, comment);
+    // The workflow detail (internal reviewers, their comments, context) stays internal.
+    const { workflow, ...outcome } = await require('./commercialEngine').decideVariation(q, variationId, user, decision, comment);
+    return { id: row.id, ...outcome };
   } catch (error) {
     throw Object.assign(error, { status: error.status || 409, error_code: error.error_code || 'invalid_workflow_transition' });
   }
