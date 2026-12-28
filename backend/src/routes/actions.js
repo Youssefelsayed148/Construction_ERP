@@ -93,7 +93,7 @@ router.post('/:id/acknowledge', authenticate, authorize(), async (req, res) => {
       table: 'action_items', id: itemId, run: (q) => actionService.acknowledge(itemId, req.user.id, { query: q }),
       describe: (row) => `Acknowledged action item #${itemId}`,
     });
-    if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error });
+    if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error, ...(r.error_code ? { error_code: r.error_code, error_params: r.error_params } : {}) });
     res.json({ success: true });
   } catch (e) {
     routeFail(res, e, 'actions.POST /:id/acknowledge', req);

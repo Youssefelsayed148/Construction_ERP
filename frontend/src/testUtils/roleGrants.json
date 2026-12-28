@@ -9,6 +9,7 @@
   "accountant_ap": [
    "*:see_supplier_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:create",
    "approvals:edit",
@@ -44,6 +45,7 @@
   "accountant_ar": [
    "*:see_client_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:create",
    "approvals:edit",
@@ -79,6 +81,7 @@
   "business_development": [
    "*:see_client_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "clients:create",
    "clients:edit",
@@ -127,6 +130,7 @@
    "*:see_internal_cost",
    "*:see_subcontract_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:create",
    "approvals:edit",
@@ -168,6 +172,7 @@
    "*:see_client_value",
    "*:see_subcontract_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:view",
    "boq:view",
@@ -260,6 +265,7 @@
   ],
   "contracts_manager": [
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:approve",
    "approvals:create",
@@ -297,6 +303,7 @@
    "*:see_subcontract_value",
    "*:see_supplier_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "activity:view",
    "agent:view",
@@ -420,6 +427,7 @@
    "work-orders:view"
   ],
   "document_controller": [
+   "actions:respond",
    "actions:view",
    "docs:create",
    "docs:edit",
@@ -442,6 +450,7 @@
   "equipment_manager": [
    "*:see_supplier_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:approve",
    "approvals:create",
@@ -474,6 +483,7 @@
    "*:see_subcontract_value",
    "*:see_supplier_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:approve",
    "approvals:create",
@@ -546,6 +556,7 @@
   ],
   "hr_manager": [
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:create",
    "approvals:edit",
@@ -574,6 +585,7 @@
   ],
   "hse_manager": [
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:view",
    "dashboard:view",
@@ -621,6 +633,7 @@
    "*:see_subcontract_value",
    "*:see_supplier_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "activity:view",
    "agent:view",
@@ -745,6 +758,7 @@
   ],
   "planning_engineer": [
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:view",
    "boq:view",
@@ -784,6 +798,7 @@
   "procurement_manager": [
    "*:see_supplier_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:create",
    "approvals:edit",
@@ -827,6 +842,7 @@
   "procurement_officer": [
    "*:see_supplier_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "documents:view",
    "inventory:view",
@@ -850,6 +866,7 @@
    "*:see_internal_cost",
    "*:see_subcontract_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:approve",
    "approvals:create",
@@ -943,6 +960,7 @@
    "*:see_client_value",
    "*:see_subcontract_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:create",
    "approvals:edit",
@@ -993,6 +1011,7 @@
   ],
   "qa_qc_manager": [
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:view",
    "consultant:respond",
@@ -1027,6 +1046,7 @@
    "*:see_client_value",
    "*:see_subcontract_value",
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:view",
    "boq:create",
@@ -1065,6 +1085,7 @@
   "site_engineer": [
    "actions:create",
    "actions:edit",
+   "actions:respond",
    "actions:view",
    "boq:view",
    "consultant:respond",
@@ -1099,6 +1120,7 @@
   ],
   "site_manager": [
    "actions:create",
+   "actions:respond",
    "actions:view",
    "approvals:view",
    "boq:view",
@@ -1146,6 +1168,7 @@
    "*:see_subcontract_value"
   ],
   "storekeeper": [
+   "actions:respond",
    "actions:view",
    "inventory:create",
    "inventory:edit",
@@ -1203,6 +1226,7 @@
   ],
   "technical_office_engineer": [
    "actions:create",
+   "actions:respond",
    "actions:view",
    "boq:create",
    "boq:edit",
