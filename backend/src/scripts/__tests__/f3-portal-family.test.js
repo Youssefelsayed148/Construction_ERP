@@ -1,7 +1,7 @@
 'use strict';
 
-// F3.1: canonical external roles share the portal data access of their legacy alias family; the path cage stays
-// on the four legacy roles only (canonical roles keep the project-scoped internal reads migration 0031 grants).
+// F3.1: canonical external roles share the portal data access of their legacy alias family, and are confined to
+// that family's portal path exactly like the legacy key.
 jest.mock('dotenv', () => ({ config: jest.fn() }));
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'f3-fixture-only-secret-longer-than-32';
 jest.mock('../../config/database', () => ({ query: jest.fn(), pool: { query: jest.fn(), on: jest.fn() } }));
@@ -39,10 +39,18 @@ describe('portal cage decision', () => {
     expect(externalPortalAllowed(req('client', '/api/client-portal/projects'))).toBe(true);
     expect(externalPortalAllowed(req('client', '/api/projects/1'))).toBe(false);
   });
-  test('canonical external roles are not path-caged: policy grants decide, so their internal reads survive', () => {
-    expect(externalPortalAllowed(req('client_executive', '/api/projects/1'))).toBe(true);
-    expect(externalPortalAllowed(req('client_executive', '/api/client-portal/projects'))).toBe(true);
-    expect(externalPortalAllowed(req('pmc_manager', '/api/boq/items/1'))).toBe(true);
+  const PORTAL_PATH = { client: '/api/client-portal', consultant: '/api/consultant', subcontractor: '/api/portal/subcontractor', supplier: '/api/portal/supplier' };
+  test.each(Object.entries(FAMILIES).flatMap(([family, roles]) => roles.map((role) => [role, family])))('%s reaches only the %s portal and the shared upload', (role, family) => {
+    for (const [other, prefix] of Object.entries(PORTAL_PATH)) {
+      expect([other, externalPortalAllowed(req(role, `${prefix}/dashboard?project_id=1`))]).toEqual([other, other === family]);
+    }
+    expect(externalPortalAllowed(req(role, '/api/documents/upload', 'POST'))).toBe(true);
+    for (const url of ['/api/projects/1', '/api/boq/items/1', '/api/docs/documents', '/api/qhse/ncrs', '/api/warehouses', '/api/v1/projects', `${PORTAL_PATH[family]}-other`]) {
+      expect([url, externalPortalAllowed(req(role, url))]).toEqual([url, false]);
+    }
+  });
+  test('policy treats every portal-family role as external', () => {
+    expect([...require('../../services/policy').EXTERNAL_ROLES].sort()).toEqual(Object.values(FAMILIES).flat().sort());
   });
 });
 

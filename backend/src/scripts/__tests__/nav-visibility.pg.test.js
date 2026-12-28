@@ -164,9 +164,9 @@ const C5_MATRIX = {
     denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/warehouses/reservations'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
   client_executive: {
-    // F3: migration 0072 gives the client family its portal module (client-portal.view).
-    allowed: [['GET', '/api/projects/:projectId/calendars'], ['GET', '/api/client-portal/projects']],
-    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences'], ['GET', '/api/commercial/project/:projectId/commitments']],
+    // Portal roles are confined to their family's portal path, whatever internal reads their grants name.
+    allowed: [['GET', '/api/client-portal/projects']],
+    denied: [['GET', '/api/projects/:projectId/calendars'], ['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/warehouses/reservations'], ['GET', '/api/notifications/preferences'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
   client_reviewer: {
     allowed: [['GET', '/api/client-portal/projects']],
@@ -177,8 +177,8 @@ const C5_MATRIX = {
     denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/warehouses/reservations'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
   supplier_sales: {
-    allowed: [['GET', '/api/warehouses/reservations']],
-    denied: [['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/projects/:projectId/calendars'], ['GET', '/api/notifications/preferences'], ['GET', '/api/commercial/project/:projectId/commitments']],
+    allowed: [['GET', '/api/portal/supplier/dashboard']],
+    denied: [['GET', '/api/warehouses/reservations'], ['GET', '/api/finance-ledger/cash-flow'], ['GET', '/api/projects/:projectId/calendars'], ['GET', '/api/notifications/preferences'], ['GET', '/api/commercial/project/:projectId/commitments']],
   },
 };
 

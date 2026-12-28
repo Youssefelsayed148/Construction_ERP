@@ -79,7 +79,7 @@ const CANONICAL_EXTERNAL_ROLES = [
 const CANONICAL_ROLES = [...CANONICAL_INTERNAL_ROLES, ...CANONICAL_EXTERNAL_ROLES];
 
 describePg('T3 role coverage: generated sidebar-vs-API sweep, list-endpoint project scope, portal id-guessing', () => {
-  let app; let server; let base; let db; let policy;
+  let app; let server; let base; let db; let policy; let externalPortalAllowed;
   const tag = String(Date.now()).slice(-7);
   const createdEmails = [];
   const createdProjects = [];
@@ -135,6 +135,7 @@ describePg('T3 role coverage: generated sidebar-vs-API sweep, list-endpoint proj
     ({ app } = require('../../../server'));
     db = require('../../config/database');
     policy = require('../../services/policy');
+    ({ externalPortalAllowed } = require('../../middleware/auth'));
     await new Promise((resolve) => { server = app.listen(0, resolve); });
     base = `http://127.0.0.1:${server.address().port}`;
   });
@@ -174,7 +175,9 @@ describePg('T3 role coverage: generated sidebar-vs-API sweep, list-endpoint proj
         for (const [module, action, pathFor] of SIDEBAR_MODULES) {
           const expected = await policy.evaluateForRole(roleKey, { module, action, projectId: project.id });
           const res = await call('GET', pathFor(project.id), actor.token);
-          const isVisible = Boolean(expected && expected.allowed);
+          // A portal role also has to be on its own portal path (middleware/auth.js).
+          const onPortalPath = externalPortalAllowed({ user: { role: roleKey }, originalUrl: pathFor(project.id), method: 'GET' });
+          const isVisible = Boolean(expected && expected.allowed) && onPortalPath;
           const gotVisible = res.status < 400;
           if (isVisible !== gotVisible) {
             mismatches.push(`${module}/${action}: policy says allowed=${isVisible}, API returned ${res.status}`);

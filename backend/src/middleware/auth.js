@@ -3,9 +3,11 @@ const policy = require('../services/policy');
 const tokens = require('../services/tokens');
 const projectReadScope = require('../services/projectReadScope');
 const { roleMatches } = require('../services/roles');
+const { portalFamily } = require('../services/portalFamily');
 const { databaseErrorDiagnostic } = require('../utils/databaseResilience');
 
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+// Portal path per family (services/portalFamily.js), so legacy and canonical external roles are confined alike.
 const EXTERNAL_PORTAL_PATHS = {
   consultant: '/api/consultant',
   client: '/api/client-portal',
@@ -14,8 +16,9 @@ const EXTERNAL_PORTAL_PATHS = {
 };
 
 function externalPortalAllowed(req) {
-  const prefix = EXTERNAL_PORTAL_PATHS[req.user?.role];
-  if (!prefix) return true;
+  const family = portalFamily(req.user?.role);
+  if (!family) return true;
+  const prefix = EXTERNAL_PORTAL_PATHS[family];
   const path = String(req.originalUrl || '').split('?')[0];
   if (path === prefix || path.startsWith(prefix + '/')) return true;
   return path === '/api/documents/upload' && req.method === 'POST';
