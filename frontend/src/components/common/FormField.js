@@ -18,7 +18,7 @@ export default function FormField({ id, label, error, required = false, hint, as
     if (props.type === 'number' && props.step == null) fieldProps.step = 'any';
   }
   const controlProps = {
-    id, className: as === 'textarea' ? 'form-textarea' : 'form-input', 'aria-required': required,
+    id, className: as === 'textarea' ? 'form-textarea' : 'form-input', required, 'aria-required': required,
     'aria-invalid': error ? 'true' : undefined,
     'aria-describedby': [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined,
     ...fieldProps,

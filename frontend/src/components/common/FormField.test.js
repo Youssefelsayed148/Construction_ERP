@@ -21,4 +21,8 @@ describe('FormField', () => {
     expect(container.querySelector('#start').value).toBe('2027-03-10');
     expect(container.querySelector('#value').checkValidity()).toBe(true);
   });
+  test('a required field is required for the browser too, so an empty save is stopped on the page', () => {
+    act(() => root.render(<FormField id="title" label="Title" required value="" onChange={() => {}} />));
+    expect(container.querySelector('input').required).toBe(true);
+  });
 });
