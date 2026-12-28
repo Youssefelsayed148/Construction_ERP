@@ -31,9 +31,9 @@ export const ADMIN_AREAS = {
     columns: ['code', 'name_en', 'org_type', 'status'],
   },
   users: {
-    title: 'users', module: 'users', roles: ['owner', 'admin', 'owner_ceo', 'coo'], list: '/users', update: id => `/users/${id}`, deactivate: id => `/users/${id}`, deactivateMethod: 'DELETE', deactivateAction: 'delete',
+    title: 'users', module: 'users', roles: ['owner', 'admin', 'owner_ceo', 'coo'], list: '/users', create: '/auth/register', createModule: 'auth', update: id => `/users/${id}`, deactivate: id => `/users/${id}`, deactivateMethod: 'DELETE', deactivateAction: 'delete',
     resetPassword: id => `/users/${id}/reset-password`,
-    fields: [field('name', 'text', true), field('role', 'select', true, CANONICAL_ROLES), field('department'), field('is_active', 'checkbox')],
+    fields: [field('name', 'text', true), createOnly(field('email', 'email', true)), createOnly(field('password', 'password', true)), field('role', 'select', true, CANONICAL_ROLES), field('department'), editOnly(field('is_active', 'checkbox'))],
     columns: ['name', 'email', 'role', 'is_active'],
   },
   delegations: {
@@ -114,7 +114,8 @@ export const ADMIN_AREAS = {
   'subcontractor-verifications': {
     title: 'subcontractorVerifications', module: 'subcontractors', roles: ['owner', 'admin', 'project_manager', 'engineer'], manage: ['create', 'edit', 'approve'],
     list: '/subcontractors/verifications', create: '/subcontractors/verifications', update: id => `/subcontractors/verifications/${id}`,
-    fields: [field('sub_contract_id', 'number', true), field('boq_item_id', 'number', true), field('period_from', 'date', true), field('period_to', 'date', true), field('quantity_claimed', 'number'), field('quantity_verified', 'number'), field('notes', 'textarea'), editOnly(field('status', 'select', false, ['approved', 'rejected']))],
+    // The update route records the decision only.
+    fields: [...[field('sub_contract_id', 'number', true), field('boq_item_id', 'number', true), field('period_from', 'date', true), field('period_to', 'date', true), field('quantity_claimed', 'number'), field('quantity_verified', 'number'), field('notes', 'textarea')].map(createOnly), editOnly(field('status', 'select', false, ['approved', 'rejected']))],
     columns: ['contract_number', 'period_from', 'period_to', 'quantity_verified', 'status'], projectScoped: true,
   },
   'notification-rules': {
@@ -281,7 +282,7 @@ export default function AdminWorkspace() {
   }, [area, config, editing, location.search, refresh, request, t]);
 
   const initialFormValues = useMemo(() => editing ? Object.fromEntries(config?.fields?.map(item => [item.name, editing[item.name] ?? '']) || []) : emptyValues(config || { fields: [] }), [config, editing]);
-  const validationRules = useMemo(() => Object.fromEntries(config?.fields?.map(item => [item.name, { required: item.required }]) || []), [config]);
+  const validationRules = useMemo(() => Object.fromEntries(config?.fields?.map(item => [item.name, { required: item.required && !(editing && item.createOnly) }]) || []), [config, editing]);
   const form = useManagedForm({ initialValues: initialFormValues, rules: validationRules, onSubmit: save });
   const resetForm = form.reset;
 
@@ -412,7 +413,8 @@ export default function AdminWorkspace() {
     navigate({ search: params.toString() ? `?${params.toString()}` : '' });
   };
   // Read-only holders of an area see its list without a form or an edit button their role cannot submit.
-  const mayWrite = method => !grantsKnown(user) || can(user, config.module, method === 'POST' ? 'create' : 'edit');
+  const may = (action, module = config.module) => !grantsKnown(user) || can(user, module, action);
+  const mayWrite = method => (method === 'POST' ? may('create', config.createModule) : may('edit'));
   if (!config) return <ErrorState message={t('admin.messages.unknownArea')} />;
   if (!canAccessAdminArea(user, area)) return <ErrorState message={t('admin.messages.permissionDenied')} />;
 
@@ -460,7 +462,7 @@ export default function AdminWorkspace() {
                 : <input aria-label={t('admin.fields.resolver_value')} value={resolverValue} onChange={event => changeStepEdit(step.id, 'resolver_value', event.target.value)} />}
               </td>
               <td><input aria-label={t('admin.fields.sla_hours')} type="number" min="0" value={slaValue} onChange={event => changeStepEdit(step.id, 'sla_hours', event.target.value)} /></td>
-              <td><button type="button" className="btn btn-sm" onClick={() => saveStep(step)}>{t('common.save')}</button></td>
+              <td>{may('edit') && <button type="button" className="btn btn-sm" onClick={() => saveStep(step)}>{t('common.save')}</button>}</td>
             </tr>;
           })}
         </tbody></table></div>
@@ -477,27 +479,27 @@ export default function AdminWorkspace() {
       </form>}
       {config.fields.length > 0 && !showingAlerts && (editing ? config.update : config.create && mayWrite(config.createMethod || 'POST')) && <form onSubmit={form.submit} className="card admin-form">
         <h2>{t(formTitleKey)}</h2>
-        {config.fields.filter(item => editing || !item.editOnly).map(item => {
+        {config.fields.filter(item => (editing ? item.type !== 'password' : !item.editOnly)).map(item => {
           const options = item.name === 'role' ? selectableRoles(availableRoles, area === 'approval-limits' ? rows.map(row => row.role) : [editing?.role]) : (item.options || []);
-          return <FormField key={item.name} disabled={Boolean(editing && item.createOnly)} id={`admin-${item.name}`} label={t(`admin.fields.${item.name}`)} required={item.required} as={item.type === 'textarea' ? 'textarea' : item.type === 'select' ? 'select' : 'input'} type={item.type === 'checkbox' ? 'checkbox' : ['textarea', 'select'].includes(item.type) ? undefined : item.type} checked={item.type === 'checkbox' ? !!form.values[item.name] : undefined} value={item.type === 'checkbox' ? undefined : form.values[item.name]} error={form.errors[item.name]} onChange={event => form.change(item.name, item.type === 'checkbox' ? event.target.checked : event.target.value)}>
+          return <FormField key={item.name} disabled={Boolean(editing && item.createOnly)} id={`admin-${item.name}`} label={t(`admin.fields.${item.name}`)} hint={item.type === 'password' ? t('admin.users.passwordHint') : undefined} minLength={item.type === 'password' ? 12 : undefined} autoComplete={item.type === 'password' ? 'new-password' : undefined} required={item.required} as={item.type === 'textarea' ? 'textarea' : item.type === 'select' ? 'select' : 'input'} type={item.type === 'checkbox' ? 'checkbox' : ['textarea', 'select'].includes(item.type) ? undefined : item.type} checked={item.type === 'checkbox' ? !!form.values[item.name] : undefined} value={item.type === 'checkbox' ? undefined : form.values[item.name]} error={form.errors[item.name]} onChange={event => form.change(item.name, item.type === 'checkbox' ? event.target.checked : event.target.value)}>
             {item.type === 'select' && <><option key="empty" value="">{t('common.select', 'Select')}</option>{options.map(option => <option key={option} value={option}>{item.name === 'role' ? translateEnum(t, 'role', option) : t(`admin.options.${option}`, option)}</option>)}</>}
           </FormField>;
         })}
         <FormActions saving={form.saving} error={form.submitError} onCancel={editing ? () => setEditing(null) : undefined} submitLabel={t('common.save')} />
       </form>}
       {loadError && <ErrorState message={t(loadError.translationKey || 'common.states.error')} onRetry={() => refresh()} />}
-      {config.sweep && <button type="button" className="btn" onClick={runSweep} disabled={loading}>{t('admin.actions.runSweep')}</button>}
+      {config.sweep && may('approve') && <button type="button" className="btn" onClick={runSweep} disabled={loading}>{t('admin.actions.runSweep')}</button>}
       {loading && rows.length === 0 ? <LoadingState /> : rows.length === 0 ? <EmptyState /> : <div className="table-responsive"><table className="data-table"><thead><tr>{columns.map(key => <th key={key}>{t(`admin.fields.${key}`)}</th>)}<th>{t('common.actions')}</th></tr></thead><tbody>
         {rows.map(row => <tr key={row.id}>{columns.map(key => <td key={key}>{row[key] == null ? '—' : ['status', 'role'].includes(key) ? translateEnum(t, key, row[key]) : typeof row[key] === 'object' ? JSON.stringify(row[key]) : String(row[key])}</td>)}<td className="admin-row-actions">
           {config.detail && <button type="button" className="btn btn-sm" onClick={() => showSla(row)}>{t('admin.actions.viewSla')}</button>}
           {config.update && !showingAlerts && mayWrite(config.updateMethod || 'PUT') && <button type="button" className="btn btn-sm" onClick={() => editRow(row)}>{t('common.edit')}</button>}
-          {config.post && row.status === 'draft' && <button type="button" className="btn btn-sm" disabled={actingDocument} onClick={() => documentAction(row, 'post')}>{t('admin.actions.post')}</button>}
-          {config.void && row.status !== 'voided' && row.status !== 'posted' && <button type="button" className="btn btn-sm" onClick={() => setVoidTarget(row)}>{t('admin.actions.void')}</button>}
-          {config.rotate && <button type="button" className="btn btn-sm" onClick={() => rotateSecret(row)}>{t('admin.actions.rotateSecret')}</button>}
-          {config.resetPassword && row.id !== user?.id && <button type="button" className="btn btn-sm" onClick={() => { setTemporaryPassword(''); setResetTarget(row); }}>{t('admin.actions.resetPassword')}</button>}
+          {config.post && may('create') && row.status === 'draft' && <button type="button" className="btn btn-sm" disabled={actingDocument} onClick={() => documentAction(row, 'post')}>{t('admin.actions.post')}</button>}
+          {config.void && may('void') && row.status !== 'voided' && row.status !== 'posted' && <button type="button" className="btn btn-sm" onClick={() => setVoidTarget(row)}>{t('admin.actions.void')}</button>}
+          {config.rotate && may('create') && <button type="button" className="btn btn-sm" onClick={() => rotateSecret(row)}>{t('admin.actions.rotateSecret')}</button>}
+          {config.resetPassword && may('create') && row.id !== user?.id && <button type="button" className="btn btn-sm" onClick={() => { setTemporaryPassword(''); setResetTarget(row); }}>{t('admin.actions.resetPassword')}</button>}
           {config.deactivate && mayDeactivate(user, config) && !showingAlerts && !(area === 'replenishment' && row.rule_key === 'replenishment_policy:default') && row.is_active !== false && row.status !== 'inactive' && !row.revoked_at && <button type="button" className="btn btn-sm" onClick={() => deactivate(row)}>{t('admin.actions.deactivate')}</button>}
           {config.stepsDetail && <button type="button" className="btn btn-sm" onClick={() => showSteps(row)}>{t('admin.actions.viewSteps')}</button>}
-          {config.toggleActive && <button type="button" className="btn btn-sm" onClick={() => toggleTemplate(row)}>{t(row.is_active === false ? 'admin.actions.activate' : 'admin.actions.deactivate')}</button>}
+          {config.toggleActive && may('edit') && <button type="button" className="btn btn-sm" onClick={() => toggleTemplate(row)}>{t(row.is_active === false ? 'admin.actions.activate' : 'admin.actions.deactivate')}</button>}
         </td></tr>)}
       </tbody></table></div>}
       <LoadMore loadedCount={rows.length} totalCount={totalCount} loading={loading} t={t} onLoadMore={() => refresh({ append: true })} />

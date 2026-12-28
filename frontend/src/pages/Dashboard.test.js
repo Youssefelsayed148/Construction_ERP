@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { RoleDashboardSection } from './Dashboard';
+import Dashboard, { RoleDashboardSection } from './Dashboard';
 import { translate as mockTranslate } from '../i18n/translate';
 import mockEn from '../locales/en/dashboard.json';
 import mockAr from '../locales/ar/dashboard.json';
@@ -42,5 +42,28 @@ describe('role dashboard system language', () => {
     act(() => root.render(<RoleDashboardSection dash={{ role: 'project_manager', widgets: [{ key: 'progress', title: 'Progress', data: { avg_percent: 25, source: 'quantities', pending: { measurements: 2, quantity: -12 } } }] }} />));
     expect(container.textContent).not.toMatch(/[A-Za-z_]|⟦|\[object/);
     expect(container.textContent).toContain(mockAr.widgets.fields.measurements);
+  });
+});
+
+describe('dashboard that could not be loaded completely', () => {
+  let container; let root; let previousFetch;
+  beforeEach(() => { previousFetch = global.fetch; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); });
+  afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; });
+  const show = async (overviewStatus) => {
+    global.fetch = jest.fn(async (url) => new Response(JSON.stringify({ success: !String(url).endsWith('/overview'), data: {} }), { status: String(url).endsWith('/overview') ? overviewStatus : 200, headers: { 'Content-Type': 'application/json' } }));
+    await act(async () => root.render(<Dashboard />));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  };
+  test('a server failure is announced with a retry instead of passing as zeros', async () => {
+    await show(500);
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert.textContent).toContain(mockAr.partlyFailed);
+    const before = global.fetch.mock.calls.length;
+    await act(async () => { alert.querySelector('button').click(); });
+    expect(global.fetch.mock.calls.length).toBeGreaterThan(before);
+  });
+  test('a section the role may not see is not an error', async () => {
+    await show(403);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });

@@ -4,6 +4,8 @@ import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
 import { translateEnum } from '../i18n/enums';
 import { BellRing, RefreshCw } from 'lucide-react';
+import { authService } from '../services/api';
+import { mayLoad } from '../utils/access';
 
 // GET/PUT /api/notifications/preferences (routes/notifications.js) — the
 // signed-in user's per event/channel switches. The backend policy (module
@@ -41,6 +43,7 @@ const defaultEnabled = (channel) => channel === 'in_app';
 
 function NotificationPreferences() {
   const { t } = useLocale();
+  const mayEdit = mayLoad(authService.getCurrentUser(), 'notifications', 'edit');
   const [rows, setRows] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -109,6 +112,7 @@ function NotificationPreferences() {
         <div className="card" style={{ padding: 40, textAlign: 'center' }} role="status" aria-busy="true"><span className="spinner" /><span className="sr-only">{t('common.loading')}</span></div>
       ) : !error ? (
         <>
+          {!mayEdit && <p className="alert alert-info" role="note">{t('notifications.preferences.readOnly')}</p>}
           {(rows || []).length === 0 && (
             <p className="alert alert-info" role="note" data-testid="prefs-defaults-note">
               {t('notifications.preferences.defaultsNote')}
@@ -139,7 +143,7 @@ function NotificationPreferences() {
                               <input
                                 type="checkbox"
                                 checked={checked}
-                                disabled={busy === key || busy.startsWith(`${eventType}:`)}
+                                disabled={!mayEdit || busy === key || busy.startsWith(`${eventType}:`)}
                                 onChange={() => toggle(eventType, channel)}
                                 aria-label={`${label} · ${translateEnum(t, 'channel', channel)}`}
                               />

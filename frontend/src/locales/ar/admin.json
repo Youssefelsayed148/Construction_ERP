@@ -9,7 +9,7 @@
     "passwordReset": "تم تعيين كلمة مرور مؤقتة. سلّمها للمستخدم بشكل خاص، وعليه اختيار كلمة مروره عند تسجيل الدخول التالي."
   },
   "organizations": { "title": "المؤسسات" },
-  "users": { "title": "المستخدمون والأدوار", "resetTitle": "إعادة تعيين كلمة مرور {name}", "resetHint": "12 حرفًا على الأقل. لن تظهر مرة أخرى، وستُنهي جميع جلسات هذا المستخدم المفتوحة." },
+  "users": { "title": "المستخدمون والأدوار", "resetTitle": "إعادة تعيين كلمة مرور {name}", "passwordHint": "١٢ حرفاً على الأقل. سلّمها للمستخدم بشكل خاص، ويمكنه تغييرها بعد تسجيل الدخول.", "resetHint": "12 حرفًا على الأقل. لن تظهر مرة أخرى، وستُنهي جميع جلسات هذا المستخدم المفتوحة." },
   "delegations": { "title": "التفويضات" },
   "approvalLimits": { "title": "حدود الموافقات" },
   "inventoryDocuments": { "title": "مستندات المخزون", "types": "نوع مستند المخزون" },
@@ -38,7 +38,7 @@
     "cause": "\u0627\u0644\u0633\u0628\u0628", "responsibility": "\u0627\u0644\u0645\u0633\u0624\u0648\u0644\u064a\u0629", "time_impact_days": "\u062a\u0623\u062b\u064a\u0631 \u0627\u0644\u0648\u0642\u062a (\u0623\u064a\u0627\u0645)", "recommended_amount": "\u0627\u0644\u0645\u0628\u0644\u063a \u0627\u0644\u0645\u0648\u0635\u0649 \u0628\u0647", "expires_in_days": "\u064a\u0646\u062a\u0647\u064a \u062e\u0644\u0627\u0644 (\u0623\u064a\u0627\u0645)", "doc_number": "\u0631\u0642\u0645 \u0627\u0644\u0645\u0633\u062a\u0646\u062f", "doc_type": "\u0646\u0648\u0639 \u0627\u0644\u0645\u0633\u062a\u0646\u062f", "id": "\u0627\u0644\u0645\u0639\u0631\u0651\u0641", "updated_at": "\u0622\u062e\u0631 \u062a\u062d\u062f\u064a\u062b",
     "code": "الرمز", "org_type": "نوع المؤسسة", "name_en": "الاسم بالإنجليزية", "name_ar": "الاسم بالعربية",
     "contact_person": "الشخص المسؤول", "email": "البريد الإلكتروني", "phone": "الهاتف", "city": "المدينة", "status": "الحالة",
-    "name": "الاسم", "role": "الدور", "temporary_password": "كلمة المرور المؤقتة", "department": "القسم", "job_title": "المسمى الوظيفي", "is_active": "نشط",
+    "name": "الاسم", "role": "الدور", "password": "كلمة المرور", "temporary_password": "كلمة المرور المؤقتة", "department": "القسم", "job_title": "المسمى الوظيفي", "is_active": "نشط",
     "delegate_from_name": "المفوِّض", "delegate_name": "المفوَّض إليه", "delegate_user_id": "معرّف المستخدم المفوَّض إليه",
     "module_scope": "نطاق الوحدة", "max_amount": "الحد الأقصى للمبلغ", "valid_from": "ساري من", "valid_to": "ساري حتى", "notes": "ملاحظات",
     "action": "الإجراء", "currency": "العملة", "enabled": "مفعّل", "project_id": "معرّف المشروع", "warehouse_id": "معرّف المخزن", "reason": "السبب", "type": "النوع", "lines_json": "بنود المستند (JSON)", "variation_number": "التغيير", "title": "العنوان", "amount": "المبلغ", "description": "الوصف", "created_at": "تاريخ الإنشاء", "claim_number": "المطالبة", "sla_days": "أيام الاستجابة", "due_date": "تاريخ الاستحقاق", "url": "عنوان إشعار الويب", "events_json": "الأحداث (JSON)", "project_ids_json": "معرّفات المشاريع (JSON)", "events": "الأحداث", "token_prefix": "بادئة الرمز", "scopes": "النطاقات", "scopes_text": "النطاقات (مفصولة بفواصل)", "expires_at": "تاريخ الانتهاء", "revoked_at": "تاريخ الإلغاء", "doc_prefix": "بادئة المستند", "include_discipline": "تضمين التخصص", "include_type": "تضمين نوع المستند", "seq_pad": "طول الرقم التسلسلي", "rev_prefix": "بادئة المراجعة", "rule_key": "مفتاح السياسة", "rule_value": "السياسة", "scope": "النطاق", "ref": "مرجع النطاق", "mode": "وضع السياسة",

@@ -46,7 +46,7 @@ async function fillRequiredFields(container, config) {
 }
 
 function adminRow(config) {
-  const row = { id: 41, key: 'owner', is_active: true, status: 'draft', rule_key: 'replenishment_policy:material:cement' };
+  const row = { id: 41, key: 'storekeeper', is_active: true, status: 'draft', rule_key: 'replenishment_policy:material:cement' };
   for (const field of config.fields) row[field.name] = field.type === 'checkbox' ? true : field.required ? (field.type === 'number' ? 1 : 'existing') : '';
   return row;
 }
@@ -61,7 +61,7 @@ async function executeWrite(area, action) {
       : response(200, { success: true, data: { id: row.id, secret: 'rotated-secret', token: 'new-token' } }, '1');
   });
   ({ container, root } = mount(`/admin/${area}${['variations', 'inventory-documents', 'numbering', 'sla', 'commercial-contracts', 'subcontractor-contracts'].includes(area) ? '?project_id=7' : ''}`));
-  await act(async () => Promise.resolve());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   if (action === 'create') {
     await fillRequiredFields(container, config);
     await act(async () => container.querySelector('form.admin-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
@@ -107,7 +107,7 @@ async function submitWithFailure(area, status) {
     return response(200, { success: true, data: area === 'inventory-documents' && String(url).includes('/41') ? row : [row] }, '1');
   });
   ({ container, root } = mount(`/admin/${area}${['variations', 'inventory-documents', 'numbering', 'commercial-contracts', 'subcontractor-contracts'].includes(area) ? '?project_id=7' : ''}`));
-  await act(async () => Promise.resolve());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   if (!config.create) {
     const edit = [...container.querySelectorAll('button')].find(button => button.textContent === 'common.edit');
     await act(async () => edit.dispatchEvent(new MouseEvent('click', { bubbles: true })));
@@ -141,7 +141,7 @@ describe('R5 administrative workspaces', () => {
   });
 
   test('users: sets a temporary password for another account and never offers it for your own', async () => {
-    localStorage.setItem('user', JSON.stringify({ id: 7, role: 'coo', policy_modules: ['users'], policy_permissions: [{ module: 'users', action: 'view' }, { module: 'users', action: 'edit' }] }));
+    localStorage.setItem('user', JSON.stringify({ id: 7, role: 'coo', policy_modules: ['users'], policy_permissions: [{ module: 'users', action: 'view' }, { module: 'users', action: 'edit' }, { module: 'users', action: 'create' }] }));
     window.fetch.mockImplementation(async (url, options = {}) => (options.method === 'POST'
       ? response(200, { success: true, data: { id: 41, must_change_password: true } })
       : response(200, { success: true, data: String(url).includes('preview') ? [{ key: 'staff' }] : [
@@ -449,5 +449,26 @@ describe('R5 administrative workspaces', () => {
     const post = [...container.querySelectorAll('button')].find(button => button.textContent === 'admin.actions.post');
     await act(async () => post.dispatchEvent(new MouseEvent('click', { bubbles: true })));
     expect(post.disabled).toBe(true);
+  });
+
+  test('users: an administrator creates an account; the CEO, whom the API refuses, gets no form', async () => {
+    const { calls } = await executeWrite('users', 'create');
+    expect(calls).toHaveLength(1);
+    expect(String(calls[0][0])).toMatch(/\/api\/auth\/register$/);
+    const body = JSON.parse(calls[0][1].body);
+    expect(Object.keys(body).sort()).toEqual(['email', 'name', 'password', 'role']);
+    act(() => root.unmount()); container.remove();
+
+    localStorage.setItem('user', JSON.stringify({ id: 1, role: 'owner_ceo', policy_modules: ['users'], policy_permissions: ['view', 'create', 'edit', 'delete'].map(action => ({ module: 'users', action })) }));
+    ({ container, root } = mount('/admin/users'));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(container.querySelector('form.admin-form')).toBeNull();
+  });
+  test('users: editing shows the email read-only and no password', async () => {
+    const { calls } = await executeWrite('users', 'update');
+    expect(calls).toHaveLength(1);
+    const body = JSON.parse(calls[0][1].body);
+    expect(body).not.toHaveProperty('password');
+    expect(body).not.toHaveProperty('email');
   });
 });

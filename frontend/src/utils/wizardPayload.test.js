@@ -2,7 +2,7 @@ import { buildWizardPayload } from './wizardPayload';
 
 const base = { name_ar: 'م', name_en: 'P', client_id: '', project_manager_id: '', contract_value: 0, budget: 0,
   retention_cap_amount: '', advance_payment_percentage: '', liquidated_damages_rate: '', gps_latitude: '', gps_longitude: '',
-  sla_hours: 48, template_key: '' };
+  template_key: '' };
 
 describe('buildWizardPayload', () => {
   test('the advance percentage goes out as a percentage, never as an amount', () => {
@@ -20,7 +20,6 @@ describe('buildWizardPayload', () => {
     expect(p.project_manager_id).toBeNull();
     expect(p.advance_payment_percentage).toBeNull();
     expect(p.template_key).toBeNull();
-    expect(p.sla_hours).toBe(48);
   });
 
   test('blank dates and periods go out as null, which the route accepts', () => {
