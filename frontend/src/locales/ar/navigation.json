@@ -33,7 +33,8 @@
   },
   "actions": {
     "switchLanguage": "تغيير اللغة",
-    "logout": "تسجيل الخروج"
+    "logout": "تسجيل الخروج",
+    "changePassword": "تغيير كلمة المرور"
   },
   "user": {
     "fallbackName": "مستخدم"

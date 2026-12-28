@@ -278,7 +278,7 @@ describe('DoD sweep: external roles get 403 (not empty data) on routes they must
 
   test.each(allRoutes)('$file $methods / $path', async (route) => {
     if (route.file === 'auth' && route.path === '/login') return;
-    if (route.file === 'auth' && route.path === '/logout-all') {
+    if (route.file === 'auth' && ['/logout-all', '/change-password'].includes(route.path)) {
       for (const user of Object.values(EXTERNAL_USERS)) {
         const { res, next } = await runAuthorize(route.authorizeMws[0], user, { method: 'POST', baseUrl: FILE_MOUNT.auth });
         expect(res.status).not.toHaveBeenCalled();

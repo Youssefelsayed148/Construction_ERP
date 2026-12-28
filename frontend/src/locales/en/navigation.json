@@ -33,7 +33,8 @@
   },
   "actions": {
     "switchLanguage": "Switch language",
-    "logout": "Log out"
+    "logout": "Log out",
+    "changePassword": "Change password"
   },
   "user": {
     "fallbackName": "User"

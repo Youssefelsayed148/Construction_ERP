@@ -784,6 +784,19 @@ html[dir='rtl'] .table td {
   color: white;
 }
 
+.account-password-link {
+  display: flex;
+  align-items: center;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+}
+
+.account-password-link:hover,
+.account-password-link.active {
+  color: var(--color-accent);
+}
+
 /* ==============================
    RESPONSIVE / FIELD SHELL
    ============================== */

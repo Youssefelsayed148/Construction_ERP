@@ -140,6 +140,32 @@ describe('R5 administrative workspaces', () => {
     expect(window.fetch).toHaveBeenCalled();
   });
 
+  test('users: sets a temporary password for another account and never offers it for your own', async () => {
+    localStorage.setItem('user', JSON.stringify({ id: 7, role: 'coo', policy_modules: ['users'], policy_permissions: [{ module: 'users', action: 'view' }, { module: 'users', action: 'edit' }] }));
+    window.fetch.mockImplementation(async (url, options = {}) => (options.method === 'POST'
+      ? response(200, { success: true, data: { id: 41, must_change_password: true } })
+      : response(200, { success: true, data: String(url).includes('preview') ? [{ key: 'staff' }] : [
+        { id: 41, name: 'Storekeeper', email: 's@test.io', role: 'staff', is_active: true },
+        { id: 7, name: 'Me', email: 'm@test.io', role: 'coo', is_active: true }] }, '2')));
+    ({ container, root } = mount('/admin/users'));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    const buttons = text => [...container.querySelectorAll('button')].filter(button => button.textContent === text);
+    expect(buttons('admin.actions.resetPassword')).toHaveLength(1);
+    expect(buttons('admin.actions.deactivate')).toHaveLength(0); // this session holds no users.delete grant
+    act(() => buttons('admin.actions.resetPassword')[0].click());
+    const input = container.querySelector('#admin-temporary-password');
+    act(() => setValue(input, 'short'));
+    expect(buttons('admin.actions.confirmReset')[0].disabled).toBe(true);
+    act(() => setValue(input, 'temporary-pass-9'));
+    await act(async () => { buttons('admin.actions.confirmReset')[0].click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    const [url, options] = window.fetch.mock.calls.find(([, request]) => request?.method === 'POST');
+    expect(String(url)).toContain('/users/41/reset-password');
+    expect(JSON.parse(options.body)).toEqual({ temporary_password: 'temporary-pass-9' });
+    expect(container.textContent).toContain('admin.messages.passwordReset');
+    expect(container.querySelector('#admin-temporary-password')).toBeNull();
+    expect(container.innerHTML).not.toContain('temporary-pass-9');
+  });
+
   test('denies users without the route role or module grant', () => {
     expect(canAccessAdminArea({ role: 'staff', policy_modules: ['*'] }, 'users')).toBe(false);
     expect(canAccessAdminArea({ role: 'owner', policy_modules: ['inventory'] }, 'organizations')).toBe(false);

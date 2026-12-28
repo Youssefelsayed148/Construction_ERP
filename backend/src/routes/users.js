@@ -4,6 +4,8 @@ const Joi = require('joi');
 const { query, transaction } = require('../config/database');
 const { authenticate, authorize, createPreviewToken } = require('../middleware/auth');
 const policy = require('../services/policy');
+const passwords = require('../services/passwords');
+const authLockout = require('../services/authLockout');
 const { logActivity } = require('../utils/activity');
 const { queryPaginated } = require('../utils/pagination');
 const { routeFail } = require('../utils/typedRoute');
@@ -197,6 +199,46 @@ router.delete('/:id', authenticate, authorize('owner', 'admin'), async (req, res
     res.json({ success: true, message: 'User deactivated' });
   } catch (error) {
     routeFail(res, error, 'users.DELETE /:id', req);
+  }
+});
+
+// POST /api/users/:id/reset-password — an administrator sets a temporary password for someone who lost theirs.
+// In one transaction: every session and delegated token of the account ends (token_version), a login lock is lifted,
+// and the account must choose its own password at the next sign-in. The password is never logged or returned.
+router.post('/:id/reset-password', authenticate, authorize('owner', 'admin', 'owner_ceo', 'coo'), async (req, res) => {
+  const refuse = (status, error_code, error, error_params = {}) => res.status(status).json({ success: false, error, error_code, error_params });
+  try {
+    const requested = Number(req.params.id);
+    const id = Number.isInteger(requested) && requested > 0 && requested <= 2147483647 ? requested : null;
+    if (id === Number(req.user.id)) return refuse(400, 'user_self_password_reset', 'Change your own password with your current one');
+    const temporary = (req.body || {}).temporary_password;
+    if (!passwords.isAcceptable(temporary)) {
+      return refuse(400, 'password_too_short', `A temporary password of at least ${passwords.MIN_LENGTH} characters is required`, { min: passwords.MIN_LENGTH });
+    }
+    const hashed = await passwords.hashPassword(temporary);
+    const outcome = await transaction(async (client) => {
+      const q = (text, params) => client.query(text, params);
+      const target = id && (await q('SELECT id, name, email, role FROM users WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!target) return [404, 'user_not_found', 'User not found'];
+      if (!mayAdministerRole(req.user.role, target.role)) {
+        return [403, 'user_owner_level_required', 'Only an owner or the CEO can reset the password of an owner, CEO, admin or COO account'];
+      }
+      await q('UPDATE users SET password = $1, must_change_password = true, token_version = token_version + 1, updated_at = NOW() WHERE id = $2', [hashed, id]);
+      await authLockout.clearAttempt(q, target.email.trim().toLowerCase());
+      await policy.recordAuditEvent({
+        entity: 'user', entityId: id, action: 'password_reset', before: null, after: { must_change_password: true }, userId: req.user.id,
+      }, { query: q });
+      await logActivity({
+        userId: req.user.id, userName: req.user.name, userRole: req.user.role,
+        action: 'password_reset', module: 'users', description: `Set a temporary password for user ${target.name}`,
+        entityId: id, entityType: 'user',
+      }, { query: q });
+      return null;
+    });
+    if (outcome) return refuse(...outcome);
+    res.json({ success: true, data: { id, must_change_password: true } });
+  } catch (error) {
+    routeFail(res, error, 'users.POST /:id/reset-password', req);
   }
 });
 

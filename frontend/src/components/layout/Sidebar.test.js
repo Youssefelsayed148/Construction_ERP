@@ -101,6 +101,12 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
       unmount() { act(() => r.unmount()); c.remove(); } };
   };
 
+  test.each(['owner_ceo', 'storekeeper', 'client_executive', 'consultant_reviewer', 'supplier_sales'])('%s: the change-password screen is reachable', (role) => {
+    const view = renderFor(role);
+    expect(document.querySelector('.sidebar-footer a[href="/account/password"]')).not.toBeNull();
+    view.unmount();
+  });
+
   test('owner_ceo: full internal menu plus admin workspaces; settings and agent activity stay owner/admin', () => {
     const view = renderFor('owner_ceo');
     expect(view.links).toEqual(expect.arrayContaining(['/dashboard', '/projects', '/inventory', '/hr', '/invoices', '/my-actions', '/cash-flow', '/reservations', '/notification-preferences', '/admin/organizations']));

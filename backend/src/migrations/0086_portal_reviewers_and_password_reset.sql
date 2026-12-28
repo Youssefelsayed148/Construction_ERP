@@ -8,3 +8,6 @@ SELECT r.id, p.id
   JOIN permissions p ON p.module = 'consultant' AND p.action IN ('approve', 'reject')
  WHERE r.key = 'consultant_reviewer'
 ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+-- 2. An administrator may set a temporary password; the account can then do nothing but choose its own.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;
