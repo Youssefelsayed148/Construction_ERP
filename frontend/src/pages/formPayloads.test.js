@@ -6,6 +6,7 @@ import Assets from './Assets';
 import AgentActivity from './AgentActivity';
 import ProjectDetail from './ProjectDetail';
 import QHSE from './QHSE';
+import Clients from './Clients';
 
 // Create/edit bodies must match the route schemas, which refuse empty strings and nulls for unset fields.
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ t: (key) => key, locale: 'en' }) }));
@@ -81,5 +82,15 @@ describe('form payloads', () => {
     await save();
     expect(posted()).not.toHaveProperty('test_date');
     expect(posted()).toMatchObject({ test_type: 'Slump', result: 'pending' });
+  });
+
+  test('a client with a cleared credit limit sends zero', async () => {
+    await render(<Clients />);
+    await click(container.querySelector('button.btn-primary'));
+    await type(container.querySelector('.modal input[type="number"]'), '');
+    const form = container.querySelector('.modal form');
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    await flush();
+    expect(posted().credit_limit).toBe(0);
   });
 });

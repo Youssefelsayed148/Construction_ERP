@@ -266,7 +266,9 @@ function ClientModal({ client, locale, t, onClose, onSave }) {
     try {
       const url = isEdit ? `${API_URL}/clients/${client.id}` : `${API_URL}/clients`;
       const method = isEdit ? 'PUT' : 'POST';
-      const res = await fetchApi(url, { method, body: JSON.stringify(form) });
+      // The route refuses a blank number; a cleared credit limit means none.
+      const body = { ...form, credit_limit: form.credit_limit === '' ? 0 : form.credit_limit };
+      const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
     } catch (e) { setError(e.message); }
