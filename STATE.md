@@ -1,3 +1,47 @@
+# 2026-12-28 - Hardening: roles, approvals, notifications, tabs, finance, stock, launch (Claude Code) - CODE COMPLETE, NOT PUSHED, NOT DEPLOYED
+
+Branch `closeout/batch-a-to-6`, local commits only (origin is still at 3f3ca62; backup branch `backup/pre-hardening-2026-12-28`).
+Owner approved phases 0-8 on 2026-12-28. Role table and approval chains: `docs/ROLES_AND_APPROVALS.md`. Launch steps: `docs/LAUNCH_CHECKLIST.md`.
+
+## Done
+- [x] Phase 1: permit bypass, old drawing files, self-granted owner role, outside parties confined to their portals, two people for a retention payout, API token limits.
+- [x] Phase 2: one shared role list, project limits on every action, limits on who may grant roles.
+- [x] Phase 3: approved chains, no self-approval, working delegation, written reason when the owner, admin, CEO or COO steps in. The amount-limit mechanism exists; no limits are set.
+- [x] Phase 4: next approver and requester are told once; alerts limited to project members; stuck alerts retried.
+- [x] Phase 5: missing tabs, direct links blocked, access refreshed without a new login; Operations shows only the tabs a role can open.
+- [x] Phase 6: broken screens repaired; decisions are taken in My Actions.
+- [x] Phase 7: invoice status, payment matching, supplier invoice checks, payroll order (draft, approved, paid, posted), stock controls, price-free Deliveries screen.
+- [x] Phase 8 (code and rehearsal): preflight, first owner, temporary passwords, backup and restore, rehearsal on throwaway databases.
+- [x] Migrations 0085-0091 (7, consecutive). 0086 must run before the new backend serves traffic (the `migrate` service already runs first).
+
+## Not done
+- Not pushed, so GitHub checks have not run. Not deployed. Not run in Docker, nor on PostgreSQL 16 (production); all runs here used PostgreSQL 17.
+- Users are still on the old roles, which open almost everything including payroll. Moving them needs explicit authorization and a list of who gets which role.
+
+## Decisions needed from the owner
+1. Approval limits in EGP per role.
+2. The new role of each current user.
+3. Finance owner: stock costing and labour posting.
+4. Supplier invoices for services have no goods receipt, so finance must write a reason at the last step. Exempt them?
+5. `accountant_ap` cannot list projects, so an expense entered by that role has no project to choose. Give a names-only list?
+6. May a storekeeper post a goods receipt without the separate inspection (`mir_accepted: true`)?
+7. Off-server backup location; `TRUST_PROXY=2` on the VPS; remove the test accounts seeded there.
+
+## Known smaller gaps
+- Notification titles are stored in English only; the My Actions list itself is translated.
+- `POST /api/payments` has no idempotency key; a v1 idempotency key stays "in progress" after a 5xx.
+- Corrective actions may be verified by the person who did them; "submitted" documents have no approve button; subcontractor contracts stay draft.
+- Client dashboard handover readiness always shows 0%; payroll allowances and deductions have no screen; deliveries have no lot or expiry field.
+- Voiding an invoice or certificate with released retention or a partial credit note is not guarded; reversing one leg of a stock transfer is possible.
+- Personal API tokens that use webhooks must be issued again with `webhooks:*`.
+
+## Next
+Owner decisions above, then push (with approval) so the GitHub checks run, then follow `docs/LAUNCH_CHECKLIST.md`.
+
+## Last session
+2026-12-28, Claude Code. Stopped after the final checks and the launch rehearsal; exact commands and results are in `docs/CLOSEOUT_LOG.md`.
+
+
 G-SESSION COMPLETE f5d8d38 - every G1/G2/G3 item integrated, built, and verified; all four static
 checks plus the screen-connectivity script run once green (see the 2026-10-28 Session G continuation entry
 below). ONE CAVEAT: the final `git push` could not run from this sandbox (no GitHub credentials available -

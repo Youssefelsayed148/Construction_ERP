@@ -193,6 +193,11 @@ router.post('/ncrs/:id/status', authenticate, authorize(), async (req, res) => {
       if (!NCR_TRANSITIONS[current] || !NCR_TRANSITIONS[current].includes(value.status)) {
         throw svcError(400, 'invalid_state', `Cannot transition from '${current}' to '${value.status}'`);
       }
+      // Closing is the verification decision: it needs the same right as POST /ncrs/:id/verify.
+      if (value.status === 'closed') {
+        const may = await require('../services/policy').evaluate({ user: req.user, module: 'qhse', action: 'approve', projectId: existing.project_id }, { query: q });
+        if (!may.allowed) throw svcError(403, 'not_authorized_for_action', 'Closing an NCR needs the right to approve quality records');
+      }
       const override = value.status === 'closed' ? await ncrClosureOverride(q, existing, req.user, value.override_reason) : null;
       const updated = value.status === 'resolved'
       ? await q(

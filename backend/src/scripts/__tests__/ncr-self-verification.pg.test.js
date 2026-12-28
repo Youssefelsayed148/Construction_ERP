@@ -41,6 +41,7 @@ describePg('NCR verification is not done by its corrector (real PostgreSQL)', ()
     await makeUser('qa2', 'qa_qc_manager', project.id);
     await makeUser('foreign', 'qa_qc_manager', otherProject.id);
     await makeUser('owner', 'owner');
+    await makeUser('site', 'site_engineer', project.id);
   });
   afterAll(async () => { if (server) await new Promise((resolve) => server.close(resolve)); if (db) await db.pool.end(); });
 
@@ -56,6 +57,15 @@ describePg('NCR verification is not done by its corrector (real PostgreSQL)', ()
     expect([ok.status, ok.body.data.status, ok.body.data.verified_by, ok.body.data.resolved_by]).toEqual([200, 'closed', users.qa2.id, users.qa.id]);
     const other = await ncr('resolved', 'qa');
     expect((await call('qa2', `/ncrs/${other}/status`, { status: 'closed' })).status).toBe(200);
+  });
+
+  test('closing needs the approve right, not only the right to record quality data', async () => {
+    const id = await ncr('in_progress');
+    expect((await call('site', `/ncrs/${id}/status`, { status: 'resolved', resolution_notes: 'Recast' })).status).toBe(200);
+    const other = await ncr('resolved', 'qa2');
+    const refused = await call('site', `/ncrs/${other}/status`, { status: 'closed' });
+    expect([refused.status, refused.body.error_code]).toEqual([403, 'not_authorized_for_action']);
+    expect(await statusOf(other)).toBe('resolved');
   });
 
   test.each(['assigned_user_id', 'completed_by'])('the corrective action %s counts as the corrector', async (column) => {

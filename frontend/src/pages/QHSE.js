@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
+import { mayLoad } from '../utils/access';
+import { authService } from '../services/api';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
 import { ArrowLeft, Plus, FlaskConical, AlertOctagon, ShieldCheck, Siren, X, CheckCircle, ClipboardCheck, ListChecks, Wrench, PackageCheck, Gauge } from 'lucide-react';
@@ -429,7 +431,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
                   <td><span className={`badge ${NCR_STATUS_BADGE[n.status]}`}>{NCR_STATUS_LABELS[locale]?.[n.status] || n.status}</span></td>
                   <td style={{ fontSize: '13px' }}>{n.raised_by_name || '-'}</td>
                   <td>
-                    {NCR_NEXT[n.status] && (
+                    {NCR_NEXT[n.status] && (NCR_NEXT[n.status] !== 'closed' || mayLoad(authService.getCurrentUser(), 'qhse', 'approve', n.project_id)) && (
                       <button className="btn btn-success" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => advance(n)}>
                         <CheckCircle size={12} />
                         {NCR_NEXT_LABELS[locale]?.[NCR_NEXT[n.status]]}

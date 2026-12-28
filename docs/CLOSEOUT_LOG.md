@@ -3222,3 +3222,21 @@ needs `procurement.approve` (not held by finance_manager). The smoke step now us
 supplier invoices is an owner decision (below). `.env.docker.example` now lists APP_ENV and WEBHOOK_ENCRYPTION_KEY, which compose requires.
 OPEN DECISION: who approves supplier invoices? Today procurement_manager / owner_ceo / coo / project_manager. Giving finance_manager the same
 `procurement.approve` would also let it approve PRs and POs (same action), so a finer split needs a code change, not just a grant.
+
+# 2026-12-28 - Hardening phases 0-8: final checks (Claude Code)
+
+Private throwaway PostgreSQL 17 on 127.0.0.1 (no Docker), one fresh migrated database per suite.
+
+| Check | Result |
+|---|---|
+| Real-database suites (`jest --config jest.pg.config.js --runInBand --forceExit <file>`, all 129 files) | 129 passed, 0 failed (mutation-audit 1210/1210) |
+| Backend mock suite (`npx jest`) | 1370/1370 |
+| Frontend suite (`react-scripts test --watchAll=false`) | 655/655 |
+| `lint:guards`, `i18n:check`, `i18n:parity`, `lint:api` | all pass |
+| Production build (`CI=true react-scripts build`) | compiled |
+| Access comparison (`access-snapshot.js --compare`) | no internal role lost access; outside parties lost the internal pages |
+| Browser walk, 48 roles, every tab (Chrome, headless) | no crash. Fixed: raw keys in portals, false zeros on Invoices, tabs a role cannot open, stray braces in 15 messages |
+| Browser workflows (payroll, expense, delivery, password change, Arabic layout) | all pass. Fixed: COO did not see the final approval; My Actions opened on an empty tab |
+| Launch rehearsal from 3f3ca62 with staging and pilot data | preflight 0 problems; 7 migrations applied, second run 0; row counts unchanged; reconcile ok; `smoke:staging` passes before and after; second first-owner refused; restored copy equal in every table |
+
+NOT RUN: Docker images, GitHub checks, PostgreSQL 16, real e-mail or WhatsApp sending, the preflight against the VPS data.
