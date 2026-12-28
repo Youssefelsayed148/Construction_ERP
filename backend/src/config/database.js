@@ -1,6 +1,11 @@
-const { Pool, Client } = require('pg');
+const { Pool, Client, types } = require('pg');
 const { storage: projectReadScope } = require('../services/projectReadScope');
 const { pgPoolOptions, decorateDatabaseError } = require('../utils/databaseResilience');
+
+// A DATE names a calendar day. The driver's default reads it as local midnight, which becomes the day before in JSON
+// on any server east of UTC (an edit form then shows, and saves, the wrong day). Read it as UTC midnight everywhere.
+const readDate = types.getTypeParser(types.builtins.DATE);
+types.setTypeParser(types.builtins.DATE, (value) => (/^\d{4}-\d\d-\d\d$/.test(value) ? new Date(`${value}T00:00:00.000Z`) : readDate(value)));
 
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',

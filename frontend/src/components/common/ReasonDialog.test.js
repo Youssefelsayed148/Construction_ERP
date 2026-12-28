@@ -53,6 +53,14 @@ describe('ReasonDialog', () => {
     expect([...container.querySelectorAll('button')].every((b) => b.disabled)).toBe(true);
   });
 
+  test('the typed reason survives a refused request and a new render of the page', () => {
+    render({ onConfirm: () => {} });
+    type('wrong amount');
+    render({ onConfirm: () => {}, onCancel: () => {}, busy: true });
+    render({ onConfirm: () => {}, onCancel: () => {}, error: 'Refused' });
+    expect(container.querySelector('textarea').value).toBe('wrong amount');
+  });
+
   test('Escape cancels', () => {
     const onCancel = jest.fn();
     render({ onConfirm: () => {}, onCancel });

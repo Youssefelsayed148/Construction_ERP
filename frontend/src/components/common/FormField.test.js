@@ -16,4 +16,9 @@ describe('FormField', () => {
     expect(container.querySelector('input').getAttribute('aria-describedby')).toBe('title-hint title-error');
     expect(container.querySelector('[role="alert"]').textContent).toBe('common.validation.required');
   });
+  test('shows a date the API returned as an instant, and lets amounts have decimals', () => {
+    act(() => root.render(<><FormField id="start" label="Start" type="date" value="2027-03-10T00:00:00.000Z" onChange={() => {}} /><FormField id="value" label="Value" type="number" value="1500.75" onChange={() => {}} /></>));
+    expect(container.querySelector('#start').value).toBe('2027-03-10');
+    expect(container.querySelector('#value').checkValidity()).toBe(true);
+  });
 });

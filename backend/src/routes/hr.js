@@ -85,7 +85,7 @@ router.put('/employees/:id', authenticate, authorize('owner', 'admin', 'hr_manag
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
 
     if (value.name_ar) value.name = value.name_ar;
-    if (value.salary === null) value.salary = 0;
+    if (value.salary === null) value.salary = 0; // a cleared amount is stored as on create
 
     const sets = []; const p = []; let i = 1;
     for (const [k, v] of Object.entries(value)) {

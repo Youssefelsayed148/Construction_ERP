@@ -931,11 +931,11 @@ router.get('/numbering/:project_id', authenticate, authorize(), async (req, res)
 router.put('/numbering/:project_id', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
-      doc_prefix: Joi.string().allow('', null),
+      doc_prefix: Joi.string().max(30).allow('', null),
       include_discipline: Joi.boolean(),
       include_type: Joi.boolean(),
       seq_pad: Joi.number().integer().min(1).max(10),
-      rev_prefix: Joi.string().allow('', null),
+      rev_prefix: Joi.string().max(5).allow('', null),
     }).min(1);
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });

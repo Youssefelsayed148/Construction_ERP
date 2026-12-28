@@ -38,7 +38,7 @@ router.post('/', authenticate, authorize(), async (req, res) => {
       project_id: Joi.number().integer().required(),
       description: Joi.string().allow(''), maintenance_type: Joi.string(),
       priority: Joi.string(), scheduled_date: Joi.date().iso().required(),
-      next_due_date: Joi.date().iso(), interval_value: Joi.number(),
+      next_due_date: Joi.date().iso(), interval_value: Joi.number().integer(),
       interval_unit: Joi.string(), estimated_hours: Joi.number(),
       estimated_cost: Joi.number(), assigned_tech: Joi.string().allow(''),
     });
@@ -66,7 +66,7 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
 
     const schema = Joi.object({
       title: Joi.string(), description: Joi.string().allow(''), priority: Joi.string(),
-      maintenance_type: Joi.string().allow(''), interval_value: Joi.number().allow(null),
+      maintenance_type: Joi.string().allow(''), interval_value: Joi.number().integer().allow(null),
       interval_unit: Joi.string().allow(''),
       scheduled_date: Joi.date().iso(), next_due_date: Joi.date().iso(),
       estimated_hours: Joi.number(), estimated_cost: Joi.number(),
