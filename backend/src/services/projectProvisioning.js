@@ -265,8 +265,11 @@ async function provisionRoleAssignments(client, project, teamMembers, grantedBy)
     const roleKey = TEAM_ROLE_TEMPLATES[str(member.role) || 'site_engineer'];
     if (!roleKey) continue;
     let userId = member.user_id != null ? num(member.user_id) : null;
-    if (userId == null && member.email) {
-      const u = await q('SELECT id FROM users WHERE email = $1', [member.email]);
+    // The wizard names employees by id only (their contact details stay in HR), so the login is found here.
+    const email = member.email || (member.employee_id == null ? null
+      : (await q('SELECT email FROM employees WHERE id = $1', [num(member.employee_id)])).rows[0]?.email);
+    if (userId == null && email) {
+      const u = await q('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [email]);
       if (u.rows[0]) userId = u.rows[0].id;
     }
     if (userId == null) continue;

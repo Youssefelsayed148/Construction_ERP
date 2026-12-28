@@ -889,6 +889,12 @@ function evalPredicate(expr, row, params) {
       return ok;
     }
   }
+  // LOWER(column) = LOWER($n)
+  const lower = expr.match(/^LOWER\((\w+(?:\.\w+)?)\)\s*=\s*LOWER\(\$(\d+)\)$/i);
+  if (lower) {
+    const lv = resolveRef(lower[1], row, {}); const rv = params[Number(lower[2]) - 1];
+    return lv != null && rv != null && String(lv).toLowerCase() === String(rv).toLowerCase();
+  }
   throw new Error(`MockDb: unsupported predicate: ${expr}`);
 }
 

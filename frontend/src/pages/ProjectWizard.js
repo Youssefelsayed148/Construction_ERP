@@ -7,8 +7,6 @@ import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
 import { ArrowRight, ArrowLeft, Check, X, Building2, Layers, Network, Users, Globe, ShieldCheck, FileCheck, FolderTree } from 'lucide-react';
 import { localizedName, pickByLocale } from '../utils/formatters';
-import { authService } from '../services/api';
-import { mayLoad } from '../utils/access';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -86,8 +84,6 @@ function ProjectWizard() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [lookupsFailed, setLookupsFailed] = useState(false);
-  // The manager and team lists come from the employee list, which some roles that create projects cannot read.
-  const mayReadEmployees = mayLoad(authService.getCurrentUser(), 'hr');
 
   const loadLookups = useCallback(async () => {
     const load = async (kind, path, setRows) => {
@@ -98,19 +94,17 @@ function ProjectWizard() {
     const results = await Promise.allSettled([
       load(null, '/projects/templates', setTemplates),
       load('clients', '/clients?limit=200&offset=0', setClients),
-      ...(mayReadEmployees ? [
-        load('managers', '/hr/employees?is_manager=true&limit=200&offset=0', setManagers),
-        load('employees', '/hr/employees?limit=200&offset=0', setEmployees),
-      ] : []),
+      load('managers', '/projects/assignable-people?is_manager=true&limit=200&offset=0', setManagers),
+      load('employees', '/projects/assignable-people?limit=200&offset=0', setEmployees),
     ]);
     setLookupsFailed(results.some(result => result.status === 'rejected'));
-  }, [mayReadEmployees]);
+  }, []);
 
   const loadMoreLookup = async (kind) => {
     setLoadingLookup(current => ({ ...current, [kind]: true }));
     const rows = lookupRowsRef.current[kind] || [];
     const params = new URLSearchParams({ limit: '200', offset: String(rows.length) });
-    const path = kind === 'clients' ? '/clients' : '/hr/employees';
+    const path = kind === 'clients' ? '/clients' : '/projects/assignable-people';
     if (kind === 'managers') params.set('is_manager', 'true');
     try {
       const result = await fetchApi(`${API_URL}${path}?${params}`);
@@ -144,8 +138,7 @@ function ProjectWizard() {
     const emp = employees.find(e => e.id === Number(employeeId));
     if (!emp) return;
     if (form.team.some(m => m.employee_id === emp.id)) return;
-    const email = emp.email || null;
-    setForm(f => ({ ...f, team: [...f.team, { employee_id: emp.id, email, role: 'site_engineer' }] }));
+    setForm(f => ({ ...f, team: [...f.team, { employee_id: emp.id, role: 'site_engineer' }] }));
   };
 
   const addParticipant = (clientId, type) => {
@@ -302,7 +295,6 @@ function ProjectWizard() {
                   {managers.map(m => <option key={m.id} value={m.id}>{localizedName(m, locale)}</option>)}
                 </select>
                 <LoadMore loadedCount={managers.length} totalCount={lookupCounts.managers} loading={loadingLookup.managers} onLoadMore={() => loadMoreLookup('managers')} t={t} />
-                {!mayReadEmployees && <small className="form-hint">{t('projectWizard.system.employeesNotReadable')}</small>}
               </div>
             </div>
             <div className="responsive-grid responsive-grid--three" style={{ gap: '16px' }}>
@@ -402,11 +394,10 @@ function ProjectWizard() {
               <select className="form-select" value="" onChange={e => addTeamMember(e.target.value)}>
                 <option value="">{t('projectWizard.system.selectEmployee')}</option>
                 {employees.filter(e => !form.team.some(m => m.employee_id === e.id)).map(e => (
-                  <option key={e.id} value={e.id}>{localizedName(e, locale)} {e.email ? `(${e.email})` : ''}</option>
+                  <option key={e.id} value={e.id}>{localizedName(e, locale)} {e.designation ? `(${e.designation})` : ''}</option>
                 ))}
               </select>
               <LoadMore loadedCount={employees.length} totalCount={lookupCounts.employees} loading={loadingLookup.employees} onLoadMore={() => loadMoreLookup('employees')} t={t} />
-              {!mayReadEmployees && <small className="form-hint">{t('projectWizard.system.employeesNotReadable')}</small>}
             </div>
             {form.team.length === 0 && (
               <p style={{ color: 'var(--color-text-secondary)' }}>{t('projectWizard.system.noTeamMembersYetOptional')}</p>

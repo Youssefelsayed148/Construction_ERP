@@ -300,6 +300,7 @@ const ACTION_OVERRIDES = Object.freeze([
   ['subcontractors', 'PUT', /^\/certificates\/:id$/, 'approve'],
   ['work-orders', 'PUT', /^\/:woId\/completions\/:compId\/verify$/, 'approve'],
   ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
+  ['projects', 'GET', /^\/assignable-people$/, 'edit'],
   ['reports', 'GET', /^\/export\//, 'export'],
   ['reports', 'GET', /^\/scheduled\/:id\/latest$/, 'view'],
   // Reviewing (approving / rejecting) a measurement is not the same permission as recording one.

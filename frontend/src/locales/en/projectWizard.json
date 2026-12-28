@@ -58,7 +58,6 @@
     "back": "Back",
     "next": "Next",
     "finishProvisionProject": "Finish — provision project",
-    "lookupsFailed": "Some lists (templates, clients or employees) could not be loaded.",
-    "employeesNotReadable": "Your role cannot open the employee list. Someone with access to it can set the manager and team after the project is created."
+    "lookupsFailed": "Some lists (templates, clients or employees) could not be loaded."
   }
 }
