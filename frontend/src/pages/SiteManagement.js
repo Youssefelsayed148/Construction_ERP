@@ -1,13 +1,15 @@
 import { formatDate as sharedDate, localizedName } from '../utils/formatters';
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import DocumentUpload from '../components/DocumentUpload';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Plus, CalendarDays, ClipboardList, Users, Sun, CheckCircle, X, Trash2, RefreshCw, WifiOff } from 'lucide-react';
+import useProjectSection from '../components/project/useProjectSection';
+import SiteWorkspace from './SiteWorkspace';
+import { Plus, CalendarDays, ClipboardList, Users, Sun, CheckCircle, X, Trash2, RefreshCw, WifiOff } from 'lucide-react';
 import { openProtectedFile, ProtectedImage } from '../components/ProtectedMedia';
 import { currentQueueOwnerId, isRetryableSyncError, notifySiteReportQueueChanged, siteReportQueueStore, syncQueuedSiteReports } from '../services/siteReportQueue';
 
@@ -68,42 +70,21 @@ const formatDate = sharedDate;
 
 function SiteManagement() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
-  const [tab, setTab] = useState('reports');
+  const tab = useProjectSection(id, 'site');
+  const { pathname, search } = useLocation();
 
-  const TABS = [
-    { key: 'reports', icon: CalendarDays, label: t('site.system.dailyReports') },
-    { key: 'instructions', icon: ClipboardList, label: t('site.system.engineerInstructions') },
-    { key: 'visits', icon: Users, label: t('site.system.siteVisits') },
-  ];
+  // The start section depends on the connection (utils/projectNav.js). Putting it in the address settles it once, so a
+  // connection that drops or returns never moves the user away from what they are typing.
+  const params = new URLSearchParams(search);
+  if (params.get('tab') !== tab) {
+    params.set('tab', tab);
+    return <Navigate to={`${pathname}?${params}`} replace />;
+  }
 
   return (
     <div className="page-container site-management">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}>
-          <ArrowLeft size={16} />
-        </button>
-        <div>
-          <h1>{t('site.system.siteManagement')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('site.system.dailyReportsInstructionsVisits')}
-          </p>
-        </div>
-      </div>
-
-      <div className="level-line" />
-
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        {TABS.map(tb => (
-          <button key={tb.key} className={`btn ${tab === tb.key ? 'btn-primary' : ''}`}
-            style={{ padding: '6px 16px', fontSize: '13px' }} onClick={() => setTab(tb.key)}>
-            <tb.icon size={14} />
-            {tb.label}
-          </button>
-        ))}
-      </div>
-
+      {tab === 'today' && <SiteWorkspace />}
       {tab === 'reports' && <DailyReportsTab projectId={id} locale={locale} t={t} />}
       {tab === 'instructions' && <InstructionsTab projectId={id} locale={locale} t={t} />}
       {tab === 'visits' && <VisitsTab projectId={id} locale={locale} t={t} />}
@@ -231,7 +212,7 @@ function DailyReportsTab({ projectId, locale, t }) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {reports.map(r => (
-            <div className="card" key={r.id}>
+            <div className="card" key={r.id} data-item-id={r.id}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--color-accent)' }}>{formatDate(r.report_date)}</span>
@@ -564,7 +545,7 @@ function InstructionsTab({ projectId, locale, t }) {
             </thead>
             <tbody>
               {instructions.map(inst => (
-                <tr key={inst.id}>
+                <tr key={inst.id} data-item-id={inst.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{inst.instruction_number}</td>
                   <td style={{ fontWeight: 500 }}>
                     {inst.title}
@@ -703,7 +684,7 @@ function VisitsTab({ projectId, locale, t }) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {visits.map(v => (
-            <div className="card" key={v.id}>
+            <div className="card" key={v.id} data-item-id={v.id}>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                 <div>
                   <span style={{ fontWeight: 600 }}>{v.visitor_name}</span>

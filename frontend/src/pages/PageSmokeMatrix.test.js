@@ -54,7 +54,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const pages = [
   ['AgentActivity', AgentActivity, '/agent-activity'], ['Approvals', Approvals, '/approvals'],
   ['Assets', Assets, '/assets'], ['BOQ', BOQ, '/projects/1/boq'], ['Dashboard', Dashboard, '/dashboard'],
-  ['HR', HR, '/hr'], ['HSE', HSE, '/projects/1/hse'], ['Invoices', Invoices, '/invoices'],
+  ['HR', HR, '/hr'], ['HSE', HSE, '/projects/1/hse?tab=incidents'], ['Invoices', Invoices, '/invoices'],
   ['Items', Items, '/inventory'], ['Legal', Legal, '/legal'], ['LocationDashboard', LocationDashboard, '/projects/1/locations'],
   ['Login', Login, '/login'], ['ProjectDetail', ProjectDetail, '/projects/1'], ['Projects', Projects, '/projects'],
   ['ProjectWizard', ProjectWizard, '/projects/new'], ['QHSE', QHSE, '/projects/1/qhse'],
@@ -69,12 +69,12 @@ const additionalPagedPages = [
   ['DocControlExtended.RegisterTab', () => <RegisterTab projectId="1" locale="en" t={key => key} />, '/projects/1/documents'],
   ['DocControlExtended.TransmittalsTab', () => <TransmittalsTab projectId="1" locale="en" t={key => key} />, '/projects/1/documents'],
   ['Expenses', Expenses, '/expenses'],
-  ['Payroll', Payroll, '/payroll'], ['Handover', Handover, '/projects/1/handover'],
+  ['Payroll', Payroll, '/payroll'], ['Handover', Handover, '/projects/1/handover?tab=assets'],
   ['PortalDashboard', () => <PortalDashboard kind="client" />, '/portal'],
   ['ProcurementReview', ProcurementReview, '/procurement/comparison'],
   ['ProjectDocuments', ProjectDocuments, '/projects/1/documents'],
   ['QHSECertificatesTab', () => <QHSECertificatesTab projectId="1" t={key => key} />, '/projects/1/qhse'],
-  ['ProjectOperations', ProjectOperations, '/projects/1/operations'],
+  ['ProjectOperations', ProjectOperations, '/projects/1/operations?tab=materials'],
   ['Schedule', Schedule, '/projects/1/schedule'], ['Suppliers', Suppliers, '/suppliers'],
   ['WorkOrders', WorkOrders, '/projects/1/work-orders'],
 ];
@@ -174,11 +174,6 @@ describe('R45 uncovered page smoke matrix', () => {
     });
     ({ container, root } = mount(Component, path));
     await settle();
-    if (_name === 'HSE') {
-      const incidents = [...container.querySelectorAll('button')].find(button => button.textContent.includes('Incidents'));
-      await act(async () => incidents.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-      await settle();
-    }
     if (_name === 'ProjectDetail') {
       const addMember = [...container.querySelectorAll('button')].find(button => button.textContent.includes('Add Member'));
       await act(async () => addMember.dispatchEvent(new MouseEvent('click', { bubbles: true })));
@@ -210,11 +205,6 @@ describe('R45 uncovered page smoke matrix', () => {
     });
     ({ container, root } = mount(Component, path));
     await settle();
-    if (_name === 'Handover') {
-      const assetsTab = [...container.querySelectorAll('button')].find(button => button.textContent.includes('Asset register'));
-      await act(async () => assetsTab.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-      await settle();
-    }
     if (_name === 'ProcurementReview') {
       const input = container.querySelector('#rfq-id');
       const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;

@@ -9,10 +9,11 @@ import TextEntryDialog from '../components/common/TextEntryDialog';
 // empty state (the zero-records requirement), never a blank screen.
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
-import { ArrowLeft, Plus, HardHat, Flame, AlertTriangle, ShieldAlert, Users, Download, Activity } from 'lucide-react';
+import { Plus, Flame, AlertTriangle, ShieldAlert, Users, Download, Activity } from 'lucide-react';
 import LoadMore from '../components/common/LoadMore';
+import useProjectSection from '../components/project/useProjectSection';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -210,7 +211,7 @@ function PermitsTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(p => (
-                <tr key={p.id}>
+                <tr key={p.id} data-item-id={p.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{p.permit_number}</td>
                   <td><span className={`badge ${PERMIT_TYPE_BADGE[p.permit_type]}`}>{PERMIT_TYPE_LABELS[locale]?.[p.permit_type] || p.permit_type}</span></td>
                   <td>{p.title}</td>
@@ -253,10 +254,12 @@ function PermitsTab({ projectId, locale, t }) {
 
 // ============ INCIDENTS ============
 
+const EMPTY_INCIDENT = { incident_date: '', incident_type: '', description: '', incident_category: 'injury', severity: 'minor', is_lti: false, lost_days: 0, injured_party: '', corrective_action: '' };
+
 function IncidentsTab({ projectId, locale, t }) {
   const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/incidents?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState({ description: '', incident_category: 'injury', severity: 'minor', is_lti: false, lost_days: 0, injured_party: '' });
+  const [form, setForm] = useState(EMPTY_INCIDENT);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -264,8 +267,9 @@ function IncidentsTab({ projectId, locale, t }) {
       await fetchApi(`${API_URL}/hse/incidents`, { method: 'POST', body: JSON.stringify({
         project_id: Number(projectId), description: form.description, incident_category: form.incident_category,
         severity: form.severity, is_lti: form.is_lti, lost_days: Number(form.lost_days) || 0, injured_party: form.injured_party,
+        incident_date: form.incident_date || undefined, incident_type: form.incident_type, corrective_action: form.corrective_action,
       }) });
-      setShowModal(false); setForm({ description: '', incident_category: 'injury', severity: 'minor', is_lti: false, lost_days: 0, injured_party: '' });
+      setShowModal(false); setForm(EMPTY_INCIDENT);
       reload();
     } catch (err) { alert(err.message); }
   };
@@ -295,6 +299,11 @@ function IncidentsTab({ projectId, locale, t }) {
             </select>
             <input className="input" placeholder={t('hse.system.injuredParty')} value={form.injured_party} onChange={e => setForm({ ...form, injured_party: e.target.value })} />
           </div>
+          <div className="responsive-grid responsive-grid--three" style={{ gap: '10px' }}>
+            <input className="input" type="date" aria-label={t('hse.system.date')} title={t('hse.system.date')} value={form.incident_date} onChange={e => setForm({ ...form, incident_date: e.target.value })} />
+            <input className="input" placeholder={t('hse.system.incidentType')} value={form.incident_type} onChange={e => setForm({ ...form, incident_type: e.target.value })} />
+            <input className="input" placeholder={t('hse.system.correctiveAction')} value={form.corrective_action} onChange={e => setForm({ ...form, corrective_action: e.target.value })} />
+          </div>
           <div className="responsive-grid responsive-grid--two" style={{ gap: '10px', alignItems: 'center' }}>
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
               <input type="checkbox" checked={form.is_lti} onChange={e => setForm({ ...form, is_lti: e.target.checked })} />
@@ -322,10 +331,14 @@ function IncidentsTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(i => (
-                <tr key={i.id}>
+                <tr key={i.id} data-item-id={i.id}>
                   <td>{fmtDate(i.incident_date)}</td>
-                  <td>{i.incident_category || '-'}</td>
-                  <td>{i.description}</td>
+                  <td>{i.incident_category || '-'}{i.incident_type && <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>{i.incident_type}</div>}</td>
+                  <td>
+                    {i.description}
+                    {i.injured_party && <div style={{ fontSize: '12px', color: 'var(--color-danger, #e5534b)' }}>{t('hse.system.injuredParty')}: {i.injured_party}</div>}
+                    {i.corrective_action && <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>{t('hse.system.correctiveAction')}: {i.corrective_action}</div>}
+                  </td>
                   <td><span className={`badge ${SEVERITY_BADGE[i.severity]}`}>{translateEnum(t, 'severity', i.severity)}</span></td>
                   <td>{i.is_lti ? <span className="badge badge-danger">{t('hse.system.lti')}</span> : '-'}</td>
                   <td><span className="badge badge-info">{translateEnum(t, 'status', i.status)}</span></td>
@@ -398,7 +411,7 @@ function NearMissesTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(n => (
-                <tr key={n.id}>
+                <tr key={n.id} data-item-id={n.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{n.near_miss_number}</td>
                   <td>{fmtDate(n.incident_date)}</td>
                   <td>{n.description}</td>
@@ -487,7 +500,7 @@ function JsaTab({ projectId, locale, t }) {
             <thead><tr><th>{t('hse.system.title')}</th><th>{t('hse.system.activity')}</th><th>{t('hse.system.hazards')}</th><th>{t('hse.system.status')}</th><th>{t('common.actions')}</th></tr></thead>
             <tbody>
               {rows.map(j => (
-                <tr key={j.id}>
+                <tr key={j.id} data-item-id={j.id}>
                   <td style={{ fontWeight: 500 }}>{j.title}</td>
                   <td>{j.activity || '-'}</td>
                   <td>{(j.hazards || []).length}</td>
@@ -508,7 +521,7 @@ function JsaTab({ projectId, locale, t }) {
             <thead><tr><th>{t('hse.system.title')}</th><th>{t('hse.system.activity')}</th><th>{t('hse.system.likelihood')}</th><th>{t('hse.system.severity')}</th><th>{t('hse.system.risk')}</th></tr></thead>
             <tbody>
               {rows.map(ra => (
-                <tr key={ra.id}>
+                <tr key={ra.id} data-item-id={ra.id}>
                   <td style={{ fontWeight: 500 }}>{ra.title}</td>
                   <td>{ra.activity || '-'}</td>
                   <td>{ra.likelihood}</td>
@@ -614,7 +627,7 @@ function RegistersTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(r => (
-                <tr key={r.id}>
+                <tr key={r.id} data-item-id={r.id}>
                   {kind === 'inspections' && <><td>{fmtDate(r.inspection_date)}</td><td>{r.inspection_type || t('hse.system.site')}</td><td><span className="badge badge-info">{translateEnum(t, 'status', r.status)}</span></td><td>{r.findings || '-'}</td></>}
                   {kind === 'inductions' && <><td>{r.person_name}</td><td>{r.organization_name || '-'}</td><td>{fmtDate(r.induction_date)}</td><td>{r.induction_type}</td></>}
                   {kind === 'toolbox-talks' && <><td>{r.title}</td><td>{r.topic || '-'}</td><td>{r.attendees_count}</td><td>{fmtDate(r.held_at)}</td></>}
@@ -636,43 +649,11 @@ function RegistersTab({ projectId, locale, t }) {
 
 export default function HSE() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
-  const [tab, setTab] = useState('dashboard');
-
-  const TABS = [
-    { key: 'dashboard', icon: Activity, label: t('hse.system.hseDashboard') },
-    { key: 'permits', icon: Flame, label: t('hse.system.permits') },
-    { key: 'incidents', icon: ShieldAlert, label: t('hse.incidents') },
-    { key: 'nearmisses', icon: AlertTriangle, label: t('hse.system.nearMisses') },
-    { key: 'jsa', icon: HardHat, label: t('hse.system.jsaRisk') },
-    { key: 'registers', icon: Users, label: t('hse.system.registers') },
-  ];
+  const tab = useProjectSection(id, 'hse');
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}><ArrowLeft size={16} /></button>
-        <div>
-          <h1>{t('hse.system.hse')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('hse.system.permitsIncidentsSafetyRegisters')}
-          </p>
-        </div>
-      </div>
-
-      <div className="level-line" />
-
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        {TABS.map(tb => (
-          <button key={tb.key} className={`btn ${tab === tb.key ? 'btn-primary' : ''}`}
-            style={{ padding: '6px 16px', fontSize: '13px' }} onClick={() => setTab(tb.key)}>
-            <tb.icon size={14} />
-            {tb.label}
-          </button>
-        ))}
-      </div>
-
       {tab === 'dashboard' && <HseDashboardTab projectId={id} locale={locale} t={t} />}
       {tab === 'permits' && <PermitsTab projectId={id} locale={locale} t={t} />}
       {tab === 'incidents' && <IncidentsTab projectId={id} locale={locale} t={t} />}

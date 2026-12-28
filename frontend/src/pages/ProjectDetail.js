@@ -1,6 +1,6 @@
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
 import LoadMore from '../components/common/LoadMore';
@@ -59,6 +59,7 @@ const ALL_TYPES = ['residential', 'commercial', 'industrial', 'infrastructure', 
 function ProjectDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const onProjectLoaded = useOutletContext()?.onProjectLoaded;
   const { t, locale } = useLocale();
   const [project, setProject] = useState(null);
   const [phases, setPhases] = useState([]);
@@ -85,6 +86,7 @@ function ProjectDetail() {
       const res = await fetchApi(`${API_URL}/projects/${id}`);
       if (res.success) {
         setProject(res.data || res);
+        onProjectLoaded?.(res.data || res);
         setPhases(res.data?.phases || res.phases || []);
         setTeam(res.data?.team || res.team || []);
         setMilestones(res.data?.milestones || res.milestones || []);
@@ -96,7 +98,7 @@ function ProjectDetail() {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, onProjectLoaded]);
 
   const loadEmployees = useCallback(async () => {
     try {
@@ -146,11 +148,6 @@ function ProjectDetail() {
     };
     loadFinance();
   }, [id, loadProject]);
-
-  const projectName = () => {
-    if (!project) return '';
-    return localizedName(project, locale);
-  };
 
   const statusLabel = (s) => STATUS_LABELS[locale]?.[s] || s;
   const typeLabel = (tp) => TYPE_LABELS[locale]?.[tp] || tp;
@@ -214,31 +211,14 @@ function ProjectDetail() {
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate('/projects')}>
-          <ArrowLeft size={16} />
-        </button>
-        <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <span style={{ fontFamily: 'monospace', color: 'var(--color-accent)', fontSize: '14px', fontWeight: 600 }}>
-              {project.code}
-            </span>
-            <h1 style={{ fontSize: '1.4rem', fontWeight: 600 }}>{projectName()}</h1>
-            <span className={`badge ${STATUS_BADGE[project.status] || 'badge-info'}`}>
-              {statusLabel(project.status)}
-            </span>
-            <span className={`badge badge-info`}>
-              {typeLabel(project.project_type)}
-            </span>
-          </div>
-        </div>
+      <div className="project-page-actions">
+        <span className={`badge ${STATUS_BADGE[project.status] || 'badge-info'}`}>{statusLabel(project.status)}</span>
+        <span className="badge badge-info" style={{ marginInlineEnd: 'auto' }}>{typeLabel(project.project_type)}</span>
         <button className="btn btn-primary" onClick={() => { loadClients(); loadManagers(); setEditModal(true); }}>
           <Edit size={16} />
           {t('projects.system.edit')}
         </button>
       </div>
-
-      <div className="level-line" />
 
       {/* Info cards row */}
       <div className="stats-grid">
@@ -406,7 +386,7 @@ function ProjectDetail() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
             {milestones.map((m, idx) => (
-              <div key={m.id} style={{ display: 'flex', gap: '16px', position: 'relative' }}>
+              <div key={m.id} data-item-id={m.id} style={{ display: 'flex', gap: '16px', position: 'relative' }}>
                 <div style={{
                   display: 'flex', flexDirection: 'column', alignItems: 'center', width: '24px', flexShrink: 0
                 }}>

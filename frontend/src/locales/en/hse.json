@@ -101,6 +101,8 @@
     "permitsIncidentsSafetyRegisters": "Permits, incidents & safety registers",
     "save": "Save",
     "site": "site",
-    "personalProtectiveEquipment": "Personal protective equipment"
+    "personalProtectiveEquipment": "Personal protective equipment",
+    "incidentType": "Type (fall, cut...)",
+    "correctiveAction": "Corrective action"
   }
 }

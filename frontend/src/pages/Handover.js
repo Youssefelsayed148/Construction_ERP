@@ -7,13 +7,14 @@ import { apiFetch, apiResponseJson } from '../services/apiClient';
 // Zero punch items render a correct 0%/clean state, never an error.
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
+import useProjectSection from '../components/project/useProjectSection';
 import { openProtectedFile } from '../components/ProtectedMedia';
 import DocumentUpload from '../components/DocumentUpload';
 import TextEntryDialog from '../components/common/TextEntryDialog';
-import { ArrowLeft, Plus, KeyRound, PackageCheck, CheckCircle, FileText } from 'lucide-react';
+import { Plus, GitBranch, KeyRound, PackageCheck, CheckCircle, FileText } from 'lucide-react';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const API_URL = `${API_BASE_URL}/api`;
@@ -46,9 +47,8 @@ const CLAIM_STATUS_BADGE = { raised: 'badge-danger', assigned: 'badge-warning', 
 
 export default function Handover() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t } = useLocale();
-  const [tab, setTab] = useState('lifecycle');
+  const tab = useProjectSection(id, 'handover');
   const [data, setData] = useState(null);
   const [assets, setAssets] = useState([]);
   const [claims, setClaims] = useState([]);
@@ -208,28 +208,10 @@ export default function Handover() {
     } catch (e) { throw e; }
   };
 
-  const TABS = [
-    { key: 'lifecycle', icon: ArrowLeft, label: t('handover.system.lifecycle') },
-    { key: 'package', icon: PackageCheck, label: t('handover.system.handoverPackage') },
-    { key: 'assets', icon: KeyRound, label: t('handover.system.assetRegister') },
-    { key: 'warranties', icon: FileText, label: t('handover.warranties') },
-    { key: 'claims', icon: CheckCircle, label: t('handover.system.warrantyClaims') },
-  ];
-
   const readiness = data?.readiness || { percent: 0, items_total: 0, open_punch_items: 0 };
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: 20 }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}><ArrowLeft size={16} /></button>
-        <div>
-          <h1>{t('handover.system.handoverCloseout')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('handover.system.lifecyclePackageChecklistAssetRegisterWarrantyClaims')}
-          </p>
-        </div>
-      </div>
-
       <div className="stats-grid">
         <div className="stat-card"><div className="stat-label">{t('handover.system.handoverReadiness')}</div>
           <div className="stat-value" style={{ color: readiness.percent === 100 ? 'var(--color-success)' : 'var(--color-accent)' }}>{readiness.percent}%</div></div>
@@ -241,22 +223,12 @@ export default function Handover() {
           <div className="stat-value">{claims.length || '—'}</div></div>
       </div>
 
-      <div className="level-line" />
-
       {loading && <p role="status">{t('common.states.loading')}</p>}
       {loadError && <div role="alert" className="alert alert-danger">{loadError} <button className="btn" onClick={load}>{t('common.states.retry')}</button></div>}
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
-        {TABS.map(tb => (
-          <button key={tb.key} className={`btn ${tab === tb.key ? 'btn-primary' : ''}`} style={{ padding: '6px 16px', fontSize: 13 }} onClick={() => setTab(tb.key)}>
-            <tb.icon size={14} />{tb.label}
-          </button>
-        ))}
-      </div>
-
       {tab === 'lifecycle' && (
         !data?.process ? (
-          <EmptyState icon={ArrowLeft} text={t('handover.system.noHandoverProcessStartedYet')} />
+          <EmptyState icon={GitBranch} text={t('handover.system.noHandoverProcessStartedYet')} />
         ) : (
           <div className="card" style={{ padding: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -293,7 +265,7 @@ export default function Handover() {
               <thead><tr><th>#</th><th>{t('handover.system.item')}</th><th>{t('handover.system.status')}</th><th>{t('common.actions')}</th></tr></thead>
               <tbody>
                 {packageItems.map((item, idx) => (
-                  <tr key={item.id}>
+                  <tr key={item.id} data-item-id={item.id}>
                     <td>{idx + 1}</td>
                     <td style={{ fontWeight: 500 }}>{item.title}{item.project_document_title ? <div><button className="btn" onClick={() => openProtectedFile(item.project_document_url).catch((error) => alert(error.message))}>{item.project_document_title}</button></div> : item.document_url ? <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{t('handover.legacyDocumentUrl')}</div> : null}</td>
                     <td><span className={`badge ${STATUS_BADGE[item.status] || 'badge-info'}`}>{translateEnum(t, 'status', item.status)}</span></td>
@@ -325,7 +297,7 @@ export default function Handover() {
                 <thead><tr><th>{t('handover.system.code')}</th><th>{t('handover.system.name')}</th><th>{t('handover.system.serial')}</th><th>{t('handover.system.commissioned')}</th><th>{t('handover.system.warrantyEnd')}</th><th>{t('common.actions')}</th></tr></thead>
                 <tbody>
                   {assets.map(a => (
-                    <tr key={a.id}>
+                    <tr key={a.id} data-item-id={a.id}>
                       <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{a.asset_code}</td>
                       <td>{a.name}</td>
                       <td>{a.serial_no || '-'}</td>
@@ -352,7 +324,7 @@ export default function Handover() {
                 <thead><tr><th>{t('handover.system.claim')}</th><th>{t('handover.system.title')}</th><th>{t('handover.system.status')}</th><th>{t('handover.system.due')}</th></tr></thead>
                 <tbody>
                   {claims.map(c => (
-                    <tr key={c.id}>
+                    <tr key={c.id} data-item-id={c.id}>
                       <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{c.claim_number}</td>
                       <td style={{ fontWeight: 500 }}>{c.title}</td>
                       <td><span className={`badge ${CLAIM_STATUS_BADGE[c.status]}`}>{translateEnum(t, 'status', c.status)}</span></td>
@@ -384,7 +356,7 @@ export default function Handover() {
             <div><button className="btn btn-primary" type="submit">{t('common.save')}</button> <button className="btn" type="button" onClick={() => { setShowWarrantyForm(false); setWarrantyDocumentId(null); }}>{t('common.cancel')}</button></div>
           </form>}
           {warranties.length === 0 ? <EmptyState icon={FileText} text={t('handover.noWarranties')} /> : <div className="table-container"><table className="table"><thead><tr><th>{t('handover.warrantyNumber')}</th><th>{t('handover.warrantyTitle')}</th><th>{t('handover.asset')}</th><th>{t('handover.warrantyIssuer')}</th><th>{t('handover.startDate')}</th><th>{t('handover.endDate')}</th><th>{t('handover.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-            {warranties.map((warranty) => <tr key={warranty.id}><td>{warranty.warranty_number}</td><td>{warranty.title}{warranty.project_document_title && <div><button className="btn" onClick={() => openProtectedFile(warranty.project_document_url).catch((error) => alert(error.message))}>{warranty.project_document_title}</button></div>}</td><td>{warranty.asset_code ? `${warranty.asset_code} · ${warranty.asset_name}` : '-'}</td><td>{warranty.issuer}</td><td>{fmtDate(warranty.start_date)}</td><td>{fmtDate(warranty.end_date)}</td><td>{warrantyStatusLabel(warranty.effective_status || warranty.status)}</td><td>{warranty.status !== 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'void')}>{t('handover.voidWarranty')}</button>}{warranty.status === 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'active')}>{t('handover.reactivateWarranty')}</button>}</td></tr>)}
+            {warranties.map((warranty) => <tr key={warranty.id} data-item-id={warranty.id}><td>{warranty.warranty_number}</td><td>{warranty.title}{warranty.project_document_title && <div><button className="btn" onClick={() => openProtectedFile(warranty.project_document_url).catch((error) => alert(error.message))}>{warranty.project_document_title}</button></div>}</td><td>{warranty.asset_code ? `${warranty.asset_code} · ${warranty.asset_name}` : '-'}</td><td>{warranty.issuer}</td><td>{fmtDate(warranty.start_date)}</td><td>{fmtDate(warranty.end_date)}</td><td>{warrantyStatusLabel(warranty.effective_status || warranty.status)}</td><td>{warranty.status !== 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'void')}>{t('handover.voidWarranty')}</button>}{warranty.status === 'void' && <button className="btn" onClick={() => updateWarrantyStatus(warranty, 'active')}>{t('handover.reactivateWarranty')}</button>}</td></tr>)}
           </tbody></table></div>}
         </>
       )}

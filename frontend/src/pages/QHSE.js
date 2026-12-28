@@ -1,14 +1,16 @@
 import { formatDate as sharedDate } from '../utils/formatters';
 import { ApiError, apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
 import { mayLoad } from '../utils/access';
+import { canOpenProjectPage } from '../utils/projectNav';
+import useProjectSection from '../components/project/useProjectSection';
 import { authService } from '../services/api';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Plus, FlaskConical, AlertOctagon, ShieldCheck, Siren, X, CheckCircle, ClipboardCheck, ListChecks, Wrench, PackageCheck, Gauge } from 'lucide-react';
+import { Plus, FlaskConical, AlertOctagon, ShieldCheck, Siren, X, CheckCircle } from 'lucide-react';
 import { ItpTab, WirTab, PunchTab, CapaTab, MockUpsTab, CalibrationTab } from './QHSEExtended';
 import QHSECertificatesTab from './QHSECertificatesTab';
 
@@ -67,9 +69,9 @@ const INCIDENT_STATUS_BADGE = { open: 'badge-danger', investigating: 'badge-warn
 
 function QHSE() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
-  const [tab, setTab] = useState('tests');
+  const tab = useProjectSection(id, 'qhse');
+  const location = useLocation();
   const [summary, setSummary] = useState({ openNcrs: 0, failedTests: 0, openIncidents: 0, inspections: 0 });
 
   const loadSummary = useCallback(async () => {
@@ -91,20 +93,6 @@ function QHSE() {
 
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
-  const TABS = [
-    { key: 'tests', icon: FlaskConical, label: t('qhse.system.qualityTests') },
-    { key: 'ncrs', icon: AlertOctagon, label: t('qhse.system.ncrs') },
-    { key: 'itp', icon: ClipboardCheck, label: t('qhse.system.itp') },
-    { key: 'wirs', icon: ShieldCheck, label: t('qhse.system.wirs') },
-    { key: 'punch', icon: ListChecks, label: t('qhse.system.punchItems') },
-    { key: 'capa', icon: Wrench, label: t('qhse.system.capa') },
-    { key: 'mockups', icon: PackageCheck, label: t('qhse.system.mockUps') },
-    { key: 'calibration', icon: Gauge, label: t('qhse.system.calibration') },
-    { key: 'certificates', icon: ClipboardCheck, label: t('qhse.certificates.title') },
-    { key: 'inspections', icon: ShieldCheck, label: t('qhse.system.safetyInspections') },
-    { key: 'incidents', icon: Siren, label: t('qhse.system.incidents') },
-  ];
-
   const summaryCards = [
     { label: t('qhse.system.openNcrs'), value: summary.openNcrs, color: summary.openNcrs > 0 ? 'var(--color-danger, #e5534b)' : 'var(--color-success)' },
     { label: t('qhse.system.failedTests'), value: summary.failedTests, color: summary.failedTests > 0 ? 'var(--color-danger, #e5534b)' : 'var(--color-success)' },
@@ -112,38 +100,20 @@ function QHSE() {
     { label: t('qhse.system.inspections'), value: summary.inspections, color: 'var(--color-accent)' },
   ];
 
+  // Incidents live on the HSE page. Links to them here still arrive, for everyone who may open that page.
+  const params = new URLSearchParams(location.search);
+  if (params.get('tab') === 'incidents' && canOpenProjectPage(authService.getCurrentUser(), id, 'hse')) {
+    return <Navigate to={`/projects/${id}/hse?${params}`} replace />;
+  }
+
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}>
-          <ArrowLeft size={16} />
-        </button>
-        <div>
-          <h1>{t('qhse.title')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('qhse.system.qualityTestsNcrsSiteSafety')}
-          </p>
-        </div>
-      </div>
-
-      <div className="level-line" />
-
       <div className="stats-grid">
         {summaryCards.map((c, i) => (
           <div className="stat-card" key={i}>
             <div className="stat-label">{c.label}</div>
             <div className="stat-value" style={{ color: c.color }}>{c.value}</div>
           </div>
-        ))}
-      </div>
-
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        {TABS.map(tb => (
-          <button key={tb.key} className={`btn ${tab === tb.key ? 'btn-primary' : ''}`}
-            style={{ padding: '6px 16px', fontSize: '13px' }} onClick={() => setTab(tb.key)}>
-            <tb.icon size={14} />
-            {tb.label}
-          </button>
         ))}
       </div>
 
@@ -216,7 +186,7 @@ function QualityTestsTab({ projectId, locale, t, onChanged }) {
             </thead>
             <tbody>
               {tests.map(qt => (
-                <tr key={qt.id}>
+                <tr key={qt.id} data-item-id={qt.id}>
                   <td style={{ fontWeight: 500 }}>{qt.test_type}</td>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{formatDate(qt.test_date)}</td>
                   <td><span className={`badge ${RESULT_BADGE[qt.result]}`}>{RESULT_LABELS[locale]?.[qt.result] || qt.result}</span></td>
@@ -421,7 +391,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
             </thead>
             <tbody>
               {ncrs.map(n => (
-                <tr key={n.id}>
+                <tr key={n.id} data-item-id={n.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{n.ncr_number}</td>
                   <td style={{ fontWeight: 500 }}>
                     {n.description}
@@ -568,7 +538,7 @@ function InspectionsTab({ projectId, locale, t, onChanged }) {
             const items = Array.isArray(insp.checklist_items) ? insp.checklist_items : [];
             const okCount = items.filter(i => i.ok).length;
             return (
-              <div className="card" key={insp.id}>
+              <div className="card" key={insp.id} data-item-id={insp.id}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{formatDate(insp.inspection_date)}</span>
@@ -731,7 +701,7 @@ function IncidentsTab({ projectId, locale, t, onChanged }) {
             </thead>
             <tbody>
               {incidents.map(inc => (
-                <tr key={inc.id}>
+                <tr key={inc.id} data-item-id={inc.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{formatDate(inc.incident_date)}</td>
                   <td>{inc.incident_type || '-'}</td>
                   <td><span className={`badge ${SEVERITY_BADGE[inc.severity]}`}>{SEVERITY_LABELS[locale]?.[inc.severity] || inc.severity}</span></td>

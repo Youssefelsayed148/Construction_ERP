@@ -1,10 +1,10 @@
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import ReasonDialog from '../components/common/ReasonDialog';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Plus, Edit, Trash2, ClipboardList, CheckCircle, XCircle, Package, Wrench, Users, Calendar } from 'lucide-react';
+import { Plus, Edit, Trash2, ClipboardList, CheckCircle, XCircle, Package, Wrench, Users, Calendar } from 'lucide-react';
 import { formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -46,7 +46,8 @@ const DETAIL_TABS = [
 
 function WorkOrders() {
   const { id: projectId } = useParams();
-  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const linkedId = Number(params.get('item')) || null;
   const { t, locale } = useLocale();
   const [workOrders, setWorkOrders] = useState([]);
   const workOrdersLength = useRef(0);
@@ -57,7 +58,7 @@ function WorkOrders() {
   const [statusFilter, setStatusFilter] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingWO, setEditingWO] = useState(null);
-  const [expandedWO, setExpandedWO] = useState(null);
+  const [expandedWO, setExpandedWO] = useState(linkedId);
   const [activeDetailTab, setActiveDetailTab] = useState('materials');
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelError, setCancelError] = useState('');
@@ -99,6 +100,8 @@ function WorkOrders() {
   }, [projectId]);
 
   useEffect(() => { loadWorkOrders(); }, [loadWorkOrders]);
+  // A link to one work order opens its details.
+  useEffect(() => { if (linkedId) setExpandedWO(linkedId); }, [linkedId]);
 
   const statusLabel = (s) => STATUS_LABELS[locale]?.[s] || s;
   const woTitle = (wo) => localizedName(wo, locale, 'title');
@@ -137,25 +140,12 @@ function WorkOrders() {
 
   return (
     <div className="page-container">
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <button className="btn" onClick={() => navigate(`/projects/${projectId}`)}>
-            <ArrowLeft size={16} />
-          </button>
-          <div>
-            <h1>{t('common.nav.workOrders')}</h1>
-            <p style={{ color: 'var(--color-text-secondary)' }}>
-              {t('workorders.system.workOrdersForProject')}
-            </p>
-          </div>
-        </div>
+      <div className="project-page-actions">
         <button className="btn btn-primary" onClick={() => { setEditingWO(null); setShowCreateModal(true); loadRefData(); }}>
           <Plus size={16} />
           {t('workorders.system.newWorkOrder')}
         </button>
       </div>
-
-      <div className="level-line" />
 
       <div className="stats-grid">
         <div className="stat-card">
@@ -203,7 +193,7 @@ function WorkOrders() {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {workOrders.map(wo => (
-            <div key={wo.id}>
+            <div key={wo.id} data-item-id={wo.id}>
               <div className="card" style={{ marginBottom: '0' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
                   <div style={{ flex: 1, minWidth: '200px' }}>

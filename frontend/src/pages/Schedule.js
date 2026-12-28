@@ -7,13 +7,14 @@ import { apiFetch, apiResponseJson } from '../services/apiClient';
 
 import WorkPackageSelect from '../components/project/WorkPackageSelect';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { FORMAT_LOCALE } from '../i18n/config';
 import { authService } from '../services/api';
 import { hasProjectPermission } from '../utils/projectNav';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Plus, CalendarRange, AlertTriangle, TrendingDown, Download, Flag, Zap, History, Users, DollarSign } from 'lucide-react';
+import useProjectSection from '../components/project/useProjectSection';
+import { Plus, CalendarRange, AlertTriangle, TrendingDown, Download, Flag, Zap, History, Users, DollarSign } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -311,7 +312,7 @@ export function ActivitiesTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(a => (
-                <tr key={a.id}>
+                <tr key={a.id} data-item-id={a.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{a.activity_code}</td>
                   <td style={{ fontWeight: 500 }}>{a.is_milestone ? <Flag size={12} style={{ marginRight: 4 }} /> : null}{a.name}</td>
                   <td>{fmtDate(a.planned_start)}</td>
@@ -482,7 +483,7 @@ function BaselinesTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(b => (
-                <tr key={b.id}>
+                <tr key={b.id} data-item-id={b.id}>
                   <td style={{ fontWeight: 500 }}>{b.name}</td>
                   <td>{fmtDate(b.baseline_date)}</td>
                   <td>{(b.data || []).length}</td>
@@ -499,35 +500,11 @@ function BaselinesTab({ projectId, locale, t }) {
 
 export default function Schedule() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
-  const [tab, setTab] = useState('activities');
-
-  const TABS = [
-    { key: 'activities', icon: CalendarRange, label: t('schedule.system.activitiesGantt') },
-    { key: 'views', icon: TrendingDown, label: t('schedule.system.analytics') },
-    { key: 'baselines', icon: Flag, label: t('schedule.system.baselines') },
-  ];
+  const tab = useProjectSection(id, 'schedule');
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}><ArrowLeft size={16} /></button>
-        <div>
-          <h1>{t('schedule.system.schedule')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('schedule.system.activitiesCriticalPathLookaheads')}
-          </p>
-        </div>
-      </div>
-      <div className="level-line" />
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        {TABS.map(tb => (
-          <button key={tb.key} className={`btn ${tab === tb.key ? 'btn-primary' : ''}`} style={{ padding: '6px 16px', fontSize: '13px' }} onClick={() => setTab(tb.key)}>
-            <tb.icon size={14} />{tb.label}
-          </button>
-        ))}
-      </div>
       {tab === 'activities' && <ActivitiesTab projectId={id} locale={locale} t={t} />}
       {tab === 'views' && <ViewsTab projectId={id} locale={locale} t={t} />}
       {tab === 'baselines' && <BaselinesTab projectId={id} locale={locale} t={t} />}

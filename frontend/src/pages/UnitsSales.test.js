@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import UnitsSales from './UnitsSales';
 
-jest.mock('react-router-dom', () => ({ useParams: () => ({ id: '5' }), useNavigate: () => jest.fn() }));
+jest.mock('react-router-dom', () => ({ useParams: () => ({ id: '5' }) }));
 jest.mock('../hooks/useLocale', () => ({
   useLocale: () => ({ locale: 'en', setLocale: jest.fn(), t: require('../testUtils/systemText').systemText }),
 }));

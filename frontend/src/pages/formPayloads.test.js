@@ -26,7 +26,7 @@ describe('form payloads', () => {
   afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; window.localStorage.clear(); });
 
   const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  const render = async (page) => { await act(async () => { root.render(<MemoryRouter>{page}</MemoryRouter>); }); await flush(); };
+  const render = async (page, path = '/') => { await act(async () => { root.render(<MemoryRouter initialEntries={[path]}>{page}</MemoryRouter>); }); await flush(); };
   const click = async (node) => { await act(async () => { node.click(); }); await flush(); };
   const type = async (node, value) => act(async () => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'value').set.call(node, value);
@@ -75,7 +75,7 @@ describe('form payloads', () => {
   });
 
   test('a quality test with a cleared date omits the date', async () => {
-    await render(<QHSE />);
+    await render(<QHSE />, '/?tab=tests');
     await click([...container.querySelectorAll('button')].find((button) => button.textContent.includes('qhse.system.logTest')));
     await type(container.querySelector('.modal input.form-input'), 'Slump');
     await type(container.querySelector('.modal input[type="date"]'), '');

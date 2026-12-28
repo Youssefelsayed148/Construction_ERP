@@ -19,9 +19,9 @@ describe('project operations localization', () => {
   });
   afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; document.documentElement.lang = 'en'; });
 
-  const renderPage = async () => {
+  const renderPage = async (tab = 'materials') => {
     await act(async () => {
-      root.render(<MemoryRouter initialEntries={['/projects/17/operations']}><Routes>
+      root.render(<MemoryRouter initialEntries={[`/projects/17/operations?tab=${tab}`]}><Routes>
         <Route path="/projects/:id/operations" element={<ProjectOperations />} />
       </Routes></MemoryRouter>);
     });
@@ -34,8 +34,6 @@ describe('project operations localization', () => {
     }] : String(url).includes('/warehouses') ? [{ id: 2, name_en: 'Main warehouse', name_ar: 'المخزن الرئيسي', project_name_en: 'Tower', project_name_ar: 'البرج' }] : [] }) }));
     await renderPage();
 
-    expect(container.textContent).toContain('projects.operations.title');
-    expect(container.textContent).toContain('projects.operations.tabs.materials');
     expect(container.textContent).toContain('projects.operations.fields.material');
     expect(container.textContent).toContain('projects.operations.fields.needDate');
     expect(container.textContent).toContain('Concrete');
@@ -44,18 +42,19 @@ describe('project operations localization', () => {
     expect(container.querySelector('tbody tr td:last-child').textContent).not.toContain('20/');
     const previousLang = document.documentElement.lang;
     document.documentElement.lang = 'ar';
-    await act(async () => { [...container.querySelectorAll('[role="tab"]')].find((button) => button.textContent.includes('projects.operations.tabs.inventory')).click(); });
+    act(() => root.unmount()); root = createRoot(container);
+    await renderPage('inventory');
     expect(container.textContent).toContain('المخزن الرئيسي');
     expect(container.textContent).toContain('البرج');
     document.documentElement.lang = previousLang;
   });
 
-  test('shows and loads only the tabs the role may open', async () => {
+  test('loads only the sections the role may open, and a section it may not open falls back', async () => {
     window.localStorage.setItem('user', JSON.stringify({ role: 'planning_engineer', policy_modules: ['materials', 'procurement'],
       policy_permissions: [{ module: 'materials', action: 'view', project_id: 17 }, { module: 'procurement', action: 'view', project_id: null }, { module: 'finance', action: 'view', project_id: 99 }] }));
     try {
-      await renderPage();
-      expect([...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent.trim())).toEqual(['projects.operations.tabs.materials', 'projects.operations.tabs.procurement']);
+      await renderPage('finance');
+      expect(container.textContent).toContain('procurement workspace');
       expect(global.fetch.mock.calls.map(([url]) => String(url)).filter((url) => /finance|warehouses|invoices|commercial/.test(url))).toEqual([]);
     } finally { window.localStorage.clear(); }
   });

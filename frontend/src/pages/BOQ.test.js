@@ -99,7 +99,7 @@ describe('BOQ form payloads', () => {
   });
 
   test('new item with blank numbers leaves them to the server default', async () => {
-    await click(container.querySelector('.page-header .btn-primary'));
+    await click(container.querySelector('.project-page-actions .btn-primary'));
     await type(container.querySelector('.modal select'), '1');
     const inputs = container.querySelectorAll('.modal input');
     await type(inputs[0], 'Steel'); await type(inputs[1], 'حديد');
