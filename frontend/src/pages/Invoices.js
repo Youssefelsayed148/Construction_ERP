@@ -351,7 +351,8 @@ function InvoiceModal({ invoice, locale, t, projects, clients, onClose, onSave }
     setError('');
     try {
       const body = {
-        project_id: Number(form.project_id),
+        // An invoice cannot be moved to another project; the update route refuses the field.
+        ...(isEdit ? {} : { project_id: Number(form.project_id) }),
         client_id: Number(form.client_id),
         amount: Number(form.amount),
         issue_date: form.issue_date,
@@ -383,7 +384,7 @@ function InvoiceModal({ invoice, locale, t, projects, clients, onClose, onSave }
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div className="form-group">
                 <label className="form-label">{t('finance.system.project')} *</label>
-                <select className="form-select" value={form.project_id} onChange={e => handleChange('project_id', e.target.value)} required>
+                <select className="form-select" value={form.project_id} onChange={e => handleChange('project_id', e.target.value)} required disabled={isEdit}>
                   <option value="">-- {t('finance.system.selectProject')} --</option>
                   {projects.map(p => (
                     <option key={p.id} value={p.id}>{localizedName(p, locale)} ({p.code})</option>
