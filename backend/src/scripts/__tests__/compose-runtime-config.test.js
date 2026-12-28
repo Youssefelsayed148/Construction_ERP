@@ -33,3 +33,19 @@ describe.each(['migrate', 'backend'])('Compose %s runtime environment', (service
       .toBe('${WEBHOOK_ENCRYPTION_KEY_PREVIOUS:-}');
   });
 });
+
+describe.each(['migrate', 'backend'])('Compose %s e-mail settings', (service) => {
+  const environment = compose.services[service].environment;
+  const source = fs.readFileSync(path.resolve(__dirname, '../../services/notificationService.js'), 'utf8');
+  const smtpNames = [...new Set([...source.matchAll(/process\.env\.(SMTP_[A-Z_]+)/g)].map((match) => match[1]))];
+
+  test('passes every SMTP variable the code reads, empty unless configured', () => {
+    expect(smtpNames).toEqual(expect.arrayContaining(['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM_ADDRESS']));
+    for (const name of smtpNames) expect(environment[name]).toBe(`\${${name}:-}`);
+  });
+
+  test('keeps e-mail off by default', () => {
+    expect(environment.NOTIFICATION_EMAIL_PROVIDER).toBe('${NOTIFICATION_EMAIL_PROVIDER:-off}');
+    expect(environment.NOTIFICATION_LIVE_SEND_ENABLED).toBe('${NOTIFICATION_LIVE_SEND_ENABLED:-false}');
+  });
+});
