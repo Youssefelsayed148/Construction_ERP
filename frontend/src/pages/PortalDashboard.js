@@ -670,7 +670,7 @@ export default function PortalDashboard({ kind }) {
         {extra?.secondary != null && <><h2 className="portal-section-title">{t(`portals.dashboard.extraTitles.${config.extraTitleKey}`)}</h2><div className="portal-grid">{kind === 'consultant'
           ? <ConsultantReviews rows={extra.secondary} onDone={load} />
           : kind === 'client'
-            ? <ClientActions data={extra.secondary} onDone={load} readOnly={Boolean(data.preview?.read_only)} />
+            ? <ClientActions data={extra.secondary} onDone={load} readOnly={Boolean(data.preview?.read_only) || ['client_reviewer', 'pmc_manager'].includes(authService.getCurrentUser()?.role)} />
             : kind === 'subcontractor'
               ? <SubcontractorSubmissionRegister value={extra.secondary} />
             : <Widget name={config.extraTitleKey} value={extra.secondary} />}</div></>}
