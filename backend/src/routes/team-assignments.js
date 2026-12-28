@@ -75,7 +75,7 @@ router.delete('/:userProjectRoleId', authenticate, authorize('owner', 'admin', '
     try {
       const removed = await transaction(async (client) => {
         const q = client.query.bind(client);
-        const result = await team.removeTeamMember(q, req.params.userProjectRoleId);
+        const result = await team.removeTeamMember(q, req.params.userProjectRoleId, { removed_by: req.user.id });
         await policy.recordAuditEvent({
           entity: 'team_assignment', entityId: req.params.userProjectRoleId, action: 'delete',
           before: result.summary, userId: req.user.id,

@@ -59,6 +59,7 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'reason_required', 'commitment_not_found', 'commitment_cancelled', 'commitment_unchanged',
   'record_not_found', 'invalid_state', 'insufficient_stock', 'invalid_input', 'amount_exceeds_limit',
   'not_authorized_for_action', 'upload_rejected',
+  'team_role_privileged', 'team_self_assignment', 'team_project_out_of_scope', 'team_role_account_mismatch',
 ]);
 
 function withAuthHeaders(options) {
