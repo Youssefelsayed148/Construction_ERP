@@ -118,5 +118,8 @@
   "invalid_input": "Some of the submitted values are missing or invalid.",
   "amount_exceeds_limit": "The amount or quantity exceeds the permitted limit.",
   "not_authorized_for_action": "You are not authorized to perform this action.",
+  "stock_correction_not_authorized": "You are not allowed to correct stock directly. Use an inventory adjustment or return document.",
+  "adjustment_reason_required": "Enter a written reason for the stock correction.",
+  "movement_belongs_to_document": "This movement belongs to a document. Void or decide that document instead.",
   "upload_rejected": "This file could not be uploaded. Check its type and size and try again."
 }

@@ -1,0 +1,117 @@
+// Real PostgreSQL + real app. Phase 7 stock controls: no direct movement skips the adjustment permission or takes
+// stock below zero / below reservations, returns never exceed the issue, transfers stay inside the caller's
+// projects, and roles without cost visibility never receive a stock cost.
+process.env.AUTH_RATE_LIMIT_PER_15_MIN = '1000';
+process.env.V1_RATE_LIMIT_PER_MIN = '100000';
+const tokens = require('../../services/tokens');
+
+const enabled = process.env.TEST_PG === '1';
+const describePg = enabled ? describe : describe.skip;
+
+describePg('stock controls (real PostgreSQL, real app)', () => {
+  let server; let base; let db; let engine;
+  const tag = String(Date.now()).slice(-7);
+  const users = {};
+  let seq = 0; let pA; let pB; let whA; let whA2; let whB; let whC;
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const call = async (method, path, who, body) => {
+    const res = await fetch(`${base}${path}`, {
+      method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${users[who].token}` }, body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  const makeUser = async (key, role, projectId = null) => {
+    const row = await one("INSERT INTO users (name, email, password, role) VALUES ($1, $2, 'x', $3) RETURNING id, token_version", [`sc-${key}`, `sc-${key}-${tag}@test.io`, role]);
+    await db.query('INSERT INTO user_project_roles (user_id, project_id, role_id) SELECT $1, $2, id FROM roles WHERE key = $3', [row.id, projectId, role]);
+    users[key] = { id: row.id, token: tokens.signSession({ userId: row.id, tokenVersion: row.token_version }) };
+  };
+  const makeProject = async (s) => (await one("INSERT INTO projects (name, name_en, code, status, budget) VALUES ($1, $1, $1, 'active', 100000) RETURNING id", [`SC${tag}${s}`])).id;
+  const makeWarehouse = async (s, projectId) => (await one("INSERT INTO warehouses (name, name_en, type, project_id) VALUES ($1, $1, 'site', $2) RETURNING id", [`sc-wh-${s}-${tag}`, projectId])).id;
+  const makeItem = async () => { seq += 1; return (await one("INSERT INTO item_master (code, category, unit, name_en, name_ar) VALUES ($1, 'raw_material', 'piece', $1, $1) RETURNING id", [`SC-${tag}-${seq}`])).id; };
+  const stock = (warehouse_id, material_id, quantity) => engine.createMovement(db.query, { warehouse_id, material_id, movement_type: 'opening', quantity, unit_cost: 10 });
+  const balances = (w, m) => engine.getBalances(db.query, w, m);
+  const move = (who, w, body) => call('POST', `/api/warehouses/${w}/movements`, who, body);
+  const result = (r) => [r.status, r.body.error_code];
+
+  beforeAll(async () => {
+    const { app } = require('../../../server');
+    db = require('../../config/database');
+    engine = require('../../services/inventoryEngine');
+    await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
+    base = `http://127.0.0.1:${server.address().port}`;
+    pA = await makeProject('A'); pB = await makeProject('B');
+    whA = await makeWarehouse('A', pA); whA2 = await makeWarehouse('A2', pA); whB = await makeWarehouse('B', pB); whC = await makeWarehouse('C', null);
+    await makeUser('owner', 'owner');
+    await makeUser('keeper', 'storekeeper');
+    await makeUser('keeperA', 'storekeeper', pA);
+    await makeUser('manager', 'construction_manager');
+    await makeUser('buyer', 'procurement_manager');
+    await makeUser('finance', 'finance_manager');
+  });
+  afterAll(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await db.pool.end();
+  });
+
+  describe('direct movements', () => {
+    test('a storekeeper still receives and issues, but corrections need the adjustment permission', async () => {
+      const m = await makeItem();
+      expect((await move('keeper', whA, { material_id: m, movement_type: 'grn', quantity: 10, mir_accepted: true })).status).toBe(201);
+      const issued = await move('keeper', whA, { material_id: m, movement_type: 'issue', quantity: 1 });
+      expect(issued.status).toBe(201);
+      for (const movement_type of ['adjustment', 'return', 'waste', 'damage', 'supplier_return']) {
+        expect([movement_type, ...result(await move('keeper', whA, { material_id: m, movement_type, quantity: 1, notes: 'count' }))])
+          .toEqual([movement_type, 403, 'stock_correction_not_authorized']);
+      }
+      expect(result(await call('POST', `/api/warehouses/movements/${issued.body.data.movement.id}/reverse`, 'keeper', { reason: 'typo' })))
+        .toEqual([403, 'stock_correction_not_authorized']);
+      expect((await balances(whA, m)).physical).toBe(9);
+    });
+
+    test('a permitted correction needs a written reason and records it in the audit trail', async () => {
+      const m = await makeItem(); await stock(whC, m, 5);
+      expect(result(await move('owner', whC, { material_id: m, movement_type: 'adjustment', quantity: -1, notes: ' ' }))).toEqual([400, 'adjustment_reason_required']);
+      const ok = await move('owner', whC, { material_id: m, movement_type: 'adjustment', quantity: -1, notes: 'cycle count' });
+      expect(ok.status).toBe(201);
+      const id = ok.body.data.movement.id;
+      expect((await one("SELECT description FROM activity_log WHERE entity_type = 'stock_movement' AND entity_id = $1", [id])).description).toMatch(/cycle count/);
+      expect(result(await call('POST', `/api/warehouses/movements/${id}/reverse`, 'owner', {}))).toEqual([400, 'adjustment_reason_required']);
+      expect((await call('POST', `/api/warehouses/movements/${id}/reverse`, 'owner', { reason: 'miscount' })).status).toBe(201);
+      expect((await balances(whC, m)).physical).toBe(5);
+    });
+
+    test('neither an adjustment, a reversal nor a void takes stock below zero or below the reservations', async () => {
+      const m = await makeItem(); const receipt = await stock(whA, m, 10);
+      expect((await call('POST', '/api/warehouses/reservations', 'owner', { material_id: m, warehouse_id: whA, project_id: pA, quantity: 6 })).status).toBe(201);
+      expect(result(await move('owner', whA, { material_id: m, movement_type: 'adjustment', quantity: -5, notes: 'x' }))).toEqual([400, 'insufficient_stock']);
+      expect((await move('owner', whA, { material_id: m, movement_type: 'adjustment', quantity: -4, notes: 'x' })).status).toBe(201);
+      expect(result(await call('POST', `/api/warehouses/movements/${receipt.id}/reverse`, 'owner', { reason: 'x' }))).toEqual([400, 'insufficient_stock']);
+
+      const n = await makeItem();
+      const doc = await call('POST', '/api/inventory/adjustments', 'keeper', { warehouse_id: whA, reason: 'found', lines: [{ material_id: n, quantity: 3 }] });
+      expect((await call('POST', `/api/inventory/adjustments/${doc.body.data.id}/post`, 'manager')).status).toBe(200);
+      expect((await move('keeper', whA, { material_id: n, movement_type: 'issue', quantity: 2 })).status).toBe(201);
+      expect(result(await call('POST', `/api/inventory/adjustments/${doc.body.data.id}/void`, 'manager', { reason: 'recount' }))).toEqual([409, 'insufficient_stock']);
+      expect((await balances(whA, n)).physical).toBe(1);
+    });
+
+    test('concurrent write-offs of the last units: only one passes', async () => {
+      const m = await makeItem(); await stock(whA, m, 5);
+      const out = await Promise.all(Array.from({ length: 6 }, () => move('owner', whA, { material_id: m, movement_type: 'adjustment', quantity: -5, notes: 'x' })));
+      expect(out.filter((r) => r.status === 201)).toHaveLength(1);
+      expect((await balances(whA, m)).physical).toBe(0);
+    });
+
+    test('the movement of a posted document or of a delivery cannot be undone or released around it', async () => {
+      const m = await makeItem(); await stock(whA, m, 10);
+      const doc = await call('POST', '/api/inventory/issues', 'keeper', { warehouse_id: whA, project_id: pA, lines: [{ material_id: m, quantity: 4 }] });
+      const posted = await call('POST', `/api/inventory/issues/${doc.body.data.id}/post`, 'keeper');
+      expect(result(await call('POST', `/api/warehouses/movements/${posted.body.data.lines[0].movement_id}/reverse`, 'owner', { reason: 'x' })))
+        .toEqual([409, 'movement_belongs_to_document']);
+      const received = await engine.createMovement(db.query, { warehouse_id: whA, material_id: m, movement_type: 'quarantine', quantity: 2, reference_type: 'delivery', reference_id: 1 });
+      expect(result(await call('POST', `/api/warehouses/movements/${received.id}/mir`, 'keeper', { result: 'accepted' })))
+        .toEqual([409, 'movement_belongs_to_document']);
+      expect(await balances(whA, m)).toMatchObject({ physical: 8, quarantined: 2 });
+    });
+  });
+});

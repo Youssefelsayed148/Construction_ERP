@@ -320,7 +320,19 @@ async function createMovementLocked(q, {
       // (utils/typedRoute.js) only answer 400 for an error that already carries .status itself.
       const err = new Error(`Insufficient stock: ${usable} usable (${fromQuarantine ? 'quarantined' : 'available'}), ${qty} requested`);
       err.status = 400;
+      err.error_code = 'insufficient_stock'; err.error_params = { usable, requested: qty };
       throw err;
+    }
+  }
+  // The signed corrections (a negative adjustment, the reversal of a receipt) and a return to quarantine draw
+  // usable stock down too: they may not take it below zero or below what is reserved.
+  const drawdown = movement_type === 'quarantine_restore' ? qty
+    : (['adjustment', 'reversal'].includes(movement_type) && qty < 0 ? round3(-qty) : 0);
+  if (drawdown > 0) {
+    const { available } = await getBalances(q, warehouse_id, material_id);
+    if (available < drawdown) {
+      throw svcError(400, 'insufficient_stock', `Insufficient stock: ${available} usable (available), ${drawdown} requested`,
+        { usable: available, requested: drawdown });
     }
   }
 

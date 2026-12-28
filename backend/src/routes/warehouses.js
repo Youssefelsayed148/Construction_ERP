@@ -11,6 +11,7 @@ const engine = require('../services/inventoryEngine');
 const lots = require('../services/inventoryLots');
 const { routeFail } = require('../utils/typedRoute');
 const { svcError } = require('../utils/serviceErrors');
+const policy = require('../services/policy');
 
 // Phase 10 — inventory surface. Stock is ledgered: every change enters as a
 // stock_movements row through the movement API; warehouse_stock is a derived
@@ -48,6 +49,27 @@ const movementBodySchema = {
   }).optional(),
 };
 const COST_BEARING_TYPES = ['grn', 'quarantine', 'return', 'adjustment'];
+// Direct movements that correct the count without the document that explains them (inventory adjustment/return,
+// supplier return). They need what posting an adjustment document needs: inventory approve, and a written reason.
+const CORRECTION_TYPES = ['adjustment', 'return', 'waste', 'damage', 'supplier_return'];
+
+async function requireAdjustmentAuthority(req, q, warehouseId, reason) {
+  const wh = (await q('SELECT id, project_id FROM warehouses WHERE id = $1', [warehouseId])).rows[0];
+  if (!wh) throw svcError(404, 'warehouse_not_found', 'Warehouse not found', { warehouse_id: warehouseId });
+  const decision = await policy.evaluate({ user: req.user, module: 'inventory', action: 'approve', projectId: wh.project_id }, { query: q });
+  if (!decision.allowed || (wh.project_id == null && !decision.company_wide)) {
+    throw svcError(403, 'stock_correction_not_authorized', 'A direct stock correction needs the permission to post adjustments; use an inventory document instead');
+  }
+  if (!String(reason || '').trim()) {
+    throw svcError(400, 'adjustment_reason_required', 'A stock correction needs a written reason');
+  }
+}
+
+// A movement posted by an inventory document or a delivery is undone or released through that record, so its
+// status, returnable quantity, project cost and inspection decision stay true.
+function movementOwnedByDocument(movementId) {
+  return svcError(409, 'movement_belongs_to_document', `Movement #${movementId} belongs to a document; void or decide that document instead`, { movement_id: movementId });
+}
 
 // ---------------------------------------------------------------------------
 // Warehouses
@@ -113,6 +135,8 @@ router.post('/:id/movements', authenticate, authorize(), async (req, res) => {
 
     const { movement, balances } = await transaction(async (client) => {
       const tq = client.query.bind(client);
+      const correction = CORRECTION_TYPES.includes(value.movement_type);
+      if (correction) await requireAdjustmentAuthority(req, tq, parseInt(req.params.id, 10), value.notes);
       let lotId = value.lot_id || null;
       if (value.lot) {
         lotId = (await lots.getOrCreateLot(tq, {
@@ -135,7 +159,7 @@ router.post('/:id/movements', authenticate, authorize(), async (req, res) => {
       await logActivity({
         userId: req.user.id, userName: req.user.name, userRole: req.user.role,
         action: 'create', module: 'inventory',
-        description: `Stock movement ${value.movement_type}: ${value.quantity} of item #${value.material_id} at warehouse #${req.params.id}`,
+        description: `Stock movement ${value.movement_type}: ${value.quantity} of item #${value.material_id} at warehouse #${req.params.id}${correction ? `: ${value.notes.trim()}` : ''}`,
         entityId: created.id, entityType: 'stock_movement',
       }, { query: tq });
       return { movement: created, balances };
@@ -146,19 +170,25 @@ router.post('/:id/movements', authenticate, authorize(), async (req, res) => {
 
 // POST /api/warehouses/movements/:id/reverse — append-only correction: posts a
 // reversal/adjustment movement referencing the original. The original row is
-// never updated or deleted.
+// never updated or deleted. A correction, so it needs the adjustment permission and a reason.
 router.post('/movements/:id/reverse', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({ reason: Joi.string().optional().allow(null, '') });
     const { error, value } = schema.validate(req.body || {});
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
 
-    const movement = await auditedTransaction((q) => engine.reverseMovement(q, parseInt(req.params.id, 10), {
-      reason: value.reason || null, created_by: req.user.id,
-    }), (result) => ({
+    const movementId = parseInt(req.params.id, 10);
+    const movement = await auditedTransaction(async (q) => {
+      const original = (await q('SELECT warehouse_id FROM stock_movements WHERE id = $1', [movementId])).rows[0];
+      if (!original) throw svcError(404, 'stock_movement_not_found', 'Stock movement not found');
+      await requireAdjustmentAuthority(req, q, original.warehouse_id, value.reason);
+      const owned = (await q('SELECT document_id FROM inventory_document_lines WHERE movement_id = $1', [movementId])).rows[0];
+      if (owned) throw movementOwnedByDocument(movementId);
+      return engine.reverseMovement(q, movementId, { reason: value.reason.trim(), created_by: req.user.id });
+    }, (result) => ({
       userId: req.user.id, userName: req.user.name, userRole: req.user.role,
       action: 'create', module: 'inventory',
-      description: `Reversed stock movement #${req.params.id} with movement #${result.id}`,
+      description: `Reversed stock movement #${req.params.id} with movement #${result.id}: ${value.reason.trim()}`,
       entityId: result.id, entityType: 'stock_movement',
     }));
     res.status(201).json({ success: true, data: movement });
@@ -183,6 +213,8 @@ router.post('/movements/:id/mir', authenticate, authorize(), async (req, res) =>
     if (original.movement_type !== 'quarantine') {
       return res.status(400).json({ success: false, error: `Movement #${original.id} is not a quarantined receipt`, error_code: 'movement_not_quarantined_receipt', error_params: { movement_id: original.id } });
     }
+    // A delivery's quarantine is cleared by the decision on its MIR (procurement), never around it.
+    if (original.reference_type === 'delivery') throw movementOwnedByDocument(original.id);
 
     const { movement, balances } = await transaction(async (client) => {
       const tq = client.query.bind(client);
