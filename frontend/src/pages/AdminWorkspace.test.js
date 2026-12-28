@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import AdminWorkspace, { ADMIN_AREAS, canAccessAdminArea } from './AdminWorkspace';
+import AdminWorkspace, { ADMIN_AREAS, canAccessAdminArea, permittedAdminAreas } from './AdminWorkspace';
 
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ t: key => key, locale: 'en' }) }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -143,6 +143,58 @@ describe('R5 administrative workspaces', () => {
   test('denies users without the route role or module grant', () => {
     expect(canAccessAdminArea({ role: 'staff', policy_modules: ['*'] }, 'users')).toBe(false);
     expect(canAccessAdminArea({ role: 'owner', policy_modules: ['inventory'] }, 'organizations')).toBe(false);
+  });
+
+  const signIn = (role, grants) => {
+    const user = { id: 3, role, policy_modules: [...new Set(grants.map(item => item.split(':')[0]))],
+      policy_permissions: grants.map(item => ({ module: item.split(':')[0], action: item.split(':')[1], project_id: null })) };
+    localStorage.setItem('user', JSON.stringify(user));
+    return user;
+  };
+
+  test('areas follow grants: canonical roles get what they can manage, API-restricted areas stay with the company authorities', () => {
+    expect(permittedAdminAreas(signIn('commercial_manager', ['commercial:view', 'commercial:create', 'subcontractors:view'])))
+      .toEqual(['variations', 'commercial-contracts']);
+    expect(permittedAdminAreas(signIn('document_controller', ['docs:view', 'docs:edit']))).toEqual(['numbering']);
+    expect(permittedAdminAreas(signIn('site_engineer', ['docs:view', 'materials:view']))).toEqual([]);
+    expect(permittedAdminAreas(signIn('hr_manager', ['users:view', 'users:edit', 'organizations:view', 'organizations:edit']))).toEqual([]);
+    expect(permittedAdminAreas(signIn('coo', ['users:view', 'organizations:view']))).toEqual(['organizations', 'users', 'roles-matrix']);
+    expect(permittedAdminAreas(signIn('client_executive', ['docs:view', 'docs:edit']))).toEqual([]);
+  });
+
+  test('a role without the create grant sees the list without a create form or edit buttons', async () => {
+    signIn('project_manager', ['inventory:view', 'inventory:approve']);
+    window.fetch.mockImplementation(async () => response(200, { success: true, data: [{ id: 41, status: 'draft' }] }));
+    ({ container, root } = mount('/admin/inventory-documents?project_id=7'));
+    await act(async () => Promise.resolve());
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(container.querySelector('form.admin-form')).toBeNull();
+    expect([...container.querySelectorAll('button')].some(button => button.textContent === 'common.edit')).toBe(false);
+  });
+
+  const roleOptionsAfterEdit = async (area, rows) => {
+    window.fetch.mockImplementation(async url => response(200, { success: true, data: String(url).includes('/users/preview/roles')
+      ? ['owner', 'owner_ceo', 'engineer', 'staff', 'client', 'site_engineer', 'commercial_manager', 'client_executive', 'viewer'].map(key => ({ key })) : rows }));
+    ({ container, root } = mount(`/admin/${area}`));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const edit = [...container.querySelectorAll('button')].find(button => button.textContent === 'common.edit');
+    await act(async () => edit.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    return { select: container.querySelector('#admin-role'), options: [...container.querySelectorAll('#admin-role option')].map(option => option.value).filter(Boolean) };
+  };
+
+  test('the user role select offers canonical roles, and a legacy role only to the user who has it', async () => {
+    const canonical = ['owner_ceo', 'site_engineer', 'commercial_manager', 'client_executive', 'viewer'];
+    const legacy = await roleOptionsAfterEdit('users', [{ id: 5, name: 'A', role: 'engineer', is_active: true }]);
+    expect(legacy.options).toEqual([...canonical, 'engineer']);
+    expect(legacy.select.value).toBe('engineer');
+    act(() => root.unmount()); container.remove();
+    expect((await roleOptionsAfterEdit('users', [{ id: 6, name: 'B', role: 'viewer', is_active: true }])).options).toEqual(canonical);
+  });
+
+  test('approval limits show and edit the stored role and action', async () => {
+    const { select } = await roleOptionsAfterEdit('approval-limits', [{ role_key: 'owner', action_key: 'record_payment', max_amount: '10.00', currency: 'EGP', enabled: true }]);
+    expect(select.value).toBe('owner');
+    expect(container.querySelector('#admin-action').value).toBe('record_payment');
   });
 
   test('renders a permission denied state before making requests', async () => {
