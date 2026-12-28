@@ -115,13 +115,7 @@ router.post('/login', async (req, res) => {
       }, { query: q });
     });
 
-    const access = await policy.listGrants(user);
-    const policyModules = [...new Set(access.grants.map((grant) => grant.perm_module).filter(Boolean))];
-    const policyPermissions = [...new Map(access.grants
-      .filter((grant) => grant.perm_module && grant.perm_action)
-      .map((grant) => [`${grant.perm_module}:${grant.perm_action}:${grant.project_id ?? '*'}`, {
-        module: grant.perm_module, action: grant.perm_action, project_id: grant.project_id,
-      }])).values()];
+    const grants = await sessionGrants(user);
 
     res.json({
       success: true,
@@ -134,8 +128,7 @@ router.post('/login', async (req, res) => {
           role: user.role,
           department: user.department,
           module_permissions: user.module_permissions,
-          policy_modules: policyModules,
-          policy_permissions: policyPermissions,
+          ...grants,
           must_change_password: Boolean(user.must_change_password),
         }
       }
@@ -146,18 +139,24 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// GET /api/auth/me
-router.get('/me', authenticate, authorize(), async (req, res) => {
-  res.json({
-    success: true,
-    data: {
-      id: req.user.id,
-      name: req.user.name,
-      email: req.user.email,
-      role: req.user.role,
-      department: req.user.department
-    }
-  });
+// The grants the menu and the route guards read; the same shape at login and on refresh.
+async function sessionGrants(user) {
+  const access = await policy.listGrants(user);
+  const policyModules = [...new Set(access.grants.map((grant) => grant.perm_module).filter(Boolean))];
+  const policyPermissions = [...new Map(access.grants
+    .filter((grant) => grant.perm_module && grant.perm_action)
+    .map((grant) => [`${grant.perm_module}:${grant.perm_action}:${grant.project_id ?? '*'}`, {
+      module: grant.perm_module, action: grant.perm_action, project_id: grant.project_id,
+    }])).values()];
+  return { policy_modules: policyModules, policy_permissions: policyPermissions };
+}
+
+// GET /api/auth/me — self-service for every signed-in account; the app calls it to refresh its grants without a new login.
+router.get('/me', authenticate, authorizeSelfSession(), async (req, res) => {
+  try {
+    const { id, name, email, role, department } = req.user;
+    res.json({ success: true, data: { id, name, email, role, department, ...(await sessionGrants(req.user)) } });
+  } catch (error) { routeFail(res, error, 'auth.GET /me', req); }
 });
 
 // POST /api/auth/change-password — self-service for every signed-in account, whatever its role (portal users too).

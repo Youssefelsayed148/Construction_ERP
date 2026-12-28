@@ -14,7 +14,10 @@ export const PROJECT_GROUPS = [
     { key: 'qhse', path: 'qhse', permission: ['qhse', 'view'] },
     { key: 'hse', path: 'hse', permission: ['hse', 'view'] },
   ] },
-  { key: 'procurement', tabs: [{ key: 'operations', path: 'operations', permission: ['procurement', 'view'] }] },
+  { key: 'procurement', tabs: [
+    // Also holds the certificates (valuations), so invoice viewers such as the quantity surveyor need it.
+    { key: 'operations', path: 'operations', permission: ['procurement', 'view'], alternative: ['invoices', 'view'] },
+  ] },
   { key: 'documents', tabs: [
     { key: 'documents', path: 'documents', permission: ['docs', 'view'] },
     { key: 'reports', path: 'reports', permission: ['reports', 'view'] },
@@ -38,12 +41,21 @@ export function hasProjectPermission(user, module, action, projectId) {
   });
 }
 
+const canOpenTab = (user, tab, projectId) => hasProjectPermission(user, ...tab.permission, projectId)
+  || Boolean(tab.alternative && hasProjectPermission(user, ...tab.alternative, projectId));
+
+// Route guard for /projects/:id (empty path) and its sub-pages: the same rule as the tab itself.
+export function canOpenProjectPage(user, projectId, path = '') {
+  const tab = PROJECT_GROUPS.flatMap((group) => group.tabs).find((item) => item.path === path);
+  return tab ? canOpenTab(user, tab, projectId) : hasProjectPermission(user, 'projects', 'view', projectId);
+}
+
 export function visibleGroups(user, projectId, projectType) {
   return PROJECT_GROUPS.map((group) => {
     if (group.key === 'overview') {
       return { ...group, tabs: [], visible: hasProjectPermission(user, ...group.permission, projectId) };
     }
-    const tabs = group.tabs.filter((tab) => hasProjectPermission(user, ...tab.permission, projectId)
+    const tabs = group.tabs.filter((tab) => canOpenTab(user, tab, projectId)
       && !(tab.path === 'units' && projectType && !UNIT_SALES_TYPES.includes(projectType)));
     return { ...group, tabs };
   }).filter((group) => group.key === 'overview' ? group.visible : group.tabs.length > 0);

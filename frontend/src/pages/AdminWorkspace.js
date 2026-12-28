@@ -10,14 +10,19 @@ import { useApiClient } from '../hooks/useApiClient';
 import { useLocale } from '../hooks/useLocale';
 import { ApiError, apiUrl, parseTotalCount } from '../services/apiClient';
 import { authService } from '../services/api';
+import { can, grantsKnown } from '../utils/access';
+import { portalFamilyOf } from '../utils/portalFamily';
+import { CANONICAL_ROLES, roleMatches, selectableRoles } from '../utils/roles';
 
-const roleOptions = ['owner', 'admin', 'owner_ceo', 'coo', 'project_manager', 'engineer', 'site_engineer', 'hr_manager', 'accountant_ap', 'storekeeper', 'staff'];
 const approvalActions = ['issue_purchase_order', 'issue_client_invoice', 'record_payment', 'approve_payment_certificate', 'release_retention', 'void_financial_record', 'approve_supplier_invoice'];
 const field = (name, type = 'text', required = false, options) => ({ name, type, required, options });
 // The write routes refuse unknown fields: createOnly is rejected by the update route, editOnly by the create route.
 const createOnly = item => ({ ...item, createOnly: true });
 const editOnly = item => ({ ...item, editOnly: true });
 
+// `module` is the policy module the area's API is judged under. `roles` are the roles named for the area (either
+// generation of keys). `manage` opens an area whose API is limited by grants alone to every other role holding one of
+// those actions; areas without it have an API that also requires one of the listed roles.
 export const ADMIN_AREAS = {
   organizations: {
     title: 'organizations', module: 'organizations', roles: ['owner', 'admin', 'owner_ceo', 'coo'],
@@ -28,7 +33,7 @@ export const ADMIN_AREAS = {
   users: {
     title: 'users', module: 'users', roles: ['owner', 'admin', 'owner_ceo', 'coo'], list: '/users', update: id => `/users/${id}`, deactivate: id => `/users/${id}`, deactivateMethod: 'DELETE', deactivateAction: 'delete',
     resetPassword: id => `/users/${id}/reset-password`,
-    fields: [field('name', 'text', true), field('role', 'select', true, roleOptions), field('department'), field('is_active', 'checkbox')],
+    fields: [field('name', 'text', true), field('role', 'select', true, CANONICAL_ROLES), field('department'), field('is_active', 'checkbox')],
     columns: ['name', 'email', 'role', 'is_active'],
   },
   delegations: {
@@ -37,51 +42,51 @@ export const ADMIN_AREAS = {
     columns: ['delegate_from_name', 'delegate_name', 'module_scope', 'valid_to', 'is_active'],
   },
   'approval-limits': {
-    title: 'approvalLimits', module: 'approvals', roles: ['owner', 'admin'], list: '/approval-limits', update: () => '/approval-limits', updateMethod: 'PUT',
-    fields: [field('role', 'select', true, roleOptions), field('action', 'select', true, approvalActions), field('max_amount', 'number', true), field('currency', 'text', true), field('enabled', 'checkbox')],
+    title: 'approvalLimits', module: 'approval-limits', roles: ['owner', 'admin'], list: '/approval-limits', update: () => '/approval-limits', updateMethod: 'PUT',
+    fields: [field('role', 'select', true, CANONICAL_ROLES), field('action', 'select', true, approvalActions), field('max_amount', 'number', true), field('currency', 'text', true), field('enabled', 'checkbox')],
     columns: ['role', 'action', 'max_amount', 'currency', 'enabled'],
   },
   'inventory-documents': {
-    title: 'inventoryDocuments', module: 'inventory', roles: ['owner', 'admin', 'storekeeper', 'site_supervisor'],
+    title: 'inventoryDocuments', module: 'inventory', roles: ['owner', 'admin', 'storekeeper', 'site_supervisor'], manage: ['create', 'edit', 'approve', 'void'],
     list: params => `/inventory/${params.get('type') || 'issues'}`, create: params => `/inventory/${params.get('type') || 'issues'}`, editDetail: (id, params) => `/inventory/${params.get('type') || 'issues'}/${id}`, update: (id, params) => `/inventory/${params.get('type') || 'issues'}/${id}`, post: (id, params) => `/inventory/${params.get('type') || 'issues'}/${id}/post`, void: (id, params) => `/inventory/${params.get('type') || 'issues'}/${id}/void`,
     fields: [field('project_id', 'number'), createOnly(field('warehouse_id', 'number', true)), field('reason'), field('notes', 'textarea'), field('lines_json', 'textarea', true)],
     columns: ['doc_number', 'doc_type', 'project_id', 'status', 'created_at'], projectScoped: true, documentLines: true,
   },
   variations: {
-    title: 'variations', module: 'commercial', roles: ['owner', 'admin', 'project_manager', 'engineer'],
+    title: 'variations', module: 'commercial', roles: ['owner', 'admin', 'project_manager', 'engineer'], manage: ['create', 'edit', 'approve'],
     list: params => `/commercial/variations/${encodeURIComponent(params.get('project_id') || '')}`, create: '/commercial/variations', update: id => `/commercial/variations/${id}`,
     fields: [field('project_id', 'number', true), field('title', 'text', true), field('description', 'textarea'), field('cause', 'select', false, ['client_instruction', 'design_change', 'site_condition', 'regulatory', 'omission', 'contractor_request', 'force_majeure', 'other']), field('responsibility', 'select', false, ['client', 'contractor', 'third_party', 'shared']), field('time_impact_days', 'number'), editOnly(field('recommended_amount', 'number'))],
     columns: ['variation_number', 'title', 'status', 'recommended_amount', 'created_at'], projectScoped: true,
   },
   sla: {
-    title: 'sla', module: 'handover', roles: ['owner', 'admin', 'project_manager', 'consultant', 'client'],
+    title: 'sla', module: 'handover', roles: ['owner', 'admin', 'project_manager', 'consultant', 'client'], manage: ['view'],
     list: '/handover/claims', detail: row => `/handover/claims/${row.id}/sla`, fields: [], columns: ['claim_number', 'title', 'status', 'sla_days', 'due_date'], projectScoped: true,
   },
   webhooks: {
-    title: 'webhooks', module: 'integrations', roles: ['owner', 'admin'], list: '/v1/webhooks', create: '/v1/webhooks', update: id => `/v1/webhooks/${id}`, deactivate: id => `/v1/webhooks/${id}`, deactivateMethod: 'DELETE', rotate: id => `/v1/webhooks/${id}/rotate-secret`,
+    title: 'webhooks', module: 'v1', roles: ['owner', 'admin'], list: '/v1/webhooks', create: '/v1/webhooks', update: id => `/v1/webhooks/${id}`, deactivate: id => `/v1/webhooks/${id}`, deactivateMethod: 'DELETE', rotate: id => `/v1/webhooks/${id}/rotate-secret`,
     fields: [field('url', 'url', true), field('events_json', 'textarea', true), field('project_ids_json', 'textarea'), field('description', 'textarea')], columns: ['id', 'url', 'events', 'is_active'], secretOnce: true,
   },
   'api-tokens': {
-    title: 'apiTokens', module: 'agents', roles: ['owner', 'admin'], list: '/agent/tokens', create: '/agent/tokens', deactivate: id => `/agent/tokens/${id}/revoke`, deactivateMethod: 'POST',
+    title: 'apiTokens', module: 'agent', roles: ['owner', 'admin'], list: '/agent/tokens', create: '/agent/tokens', deactivate: id => `/agent/tokens/${id}/revoke`, deactivateMethod: 'POST',
     fields: [field('name', 'text', true), field('scopes_text', 'textarea', true), field('expires_in_days', 'number', true)], columns: ['name', 'token_prefix', 'scopes', 'expires_at', 'revoked_at'], secretOnce: true, tokenOnce: true,
   },
   numbering: {
-    title: 'numbering', module: 'doccontrol', roles: ['owner', 'admin', 'project_manager'],
+    title: 'numbering', module: 'docs', roles: ['owner', 'admin', 'project_manager'], manage: ['edit'],
     list: params => `/docs/numbering/${encodeURIComponent(params.get('project_id') || '')}`, update: (_id, params) => `/docs/numbering/${encodeURIComponent(params.get('project_id') || '')}`, updateMethod: 'PUT', single: true,
     fields: [field('project_id', 'number', true), field('doc_prefix'), field('include_discipline', 'checkbox'), field('include_type', 'checkbox'), field('seq_pad', 'number'), field('rev_prefix')], columns: ['project_id', 'doc_prefix', 'include_discipline', 'include_type', 'seq_pad', 'rev_prefix'], projectScoped: true,
   },
   replenishment: {
-    title: 'replenishment', module: 'materials', roles: ['owner', 'admin', 'storekeeper', 'purchasing_mgr'], list: params => `/materials/replenishment/${params.get('view') === 'alerts' ? 'alerts' : 'policies'}`, create: '/materials/replenishment/policies', createMethod: 'PUT', update: () => '/materials/replenishment/policies', updateMethod: 'PUT', deactivate: () => '/materials/replenishment/policies', deactivateMethod: 'DELETE', sweep: '/materials/replenishment/sweep',
+    title: 'replenishment', module: 'materials', roles: ['owner', 'admin', 'storekeeper', 'purchasing_mgr'], manage: ['edit', 'approve'], list: params => `/materials/replenishment/${params.get('view') === 'alerts' ? 'alerts' : 'policies'}`, create: '/materials/replenishment/policies', createMethod: 'PUT', update: () => '/materials/replenishment/policies', updateMethod: 'PUT', deactivate: () => '/materials/replenishment/policies', deactivateMethod: 'DELETE', sweep: '/materials/replenishment/sweep',
     fields: [field('scope', 'select', true, ['default', 'material', 'category']), field('ref'), field('mode', 'select', true, ['alert_only', 'auto_draft_pr', 'auto_draft_po', 'auto_issue_po'])], columns: ['rule_key', 'rule_value', 'is_active', 'updated_at'],
   },
   'materials-recipes': {
-    title: 'materialsRecipes', module: 'materials', roles: ['owner', 'admin', 'storekeeper', 'purchasing_mgr', 'project_manager'],
+    title: 'materialsRecipes', module: 'materials', roles: ['owner', 'admin', 'storekeeper', 'purchasing_mgr', 'project_manager'], manage: ['create', 'edit'],
     list: '/materials/recipes', create: '/materials/recipes', update: id => `/materials/recipes/${id}`,
     fields: [createOnly(field('project_id', 'number')), field('boq_item_id', 'number'), field('activity_type', 'select', false, ['concrete_pour', 'blockwork', 'plastering', 'steel_fixing', 'formwork', 'finishing', 'earthworks', 'other']), field('code'), field('name', 'text', true), field('name_en'), field('name_ar'), field('output_description'), field('output_unit'), field('notes', 'textarea'), editOnly(field('is_active', 'checkbox')), field('lines_json', 'textarea')],
     columns: ['code', 'name', 'activity_type', 'output_unit', 'is_active'], projectScoped: true,
   },
   maintenance: {
-    title: 'maintenance', module: 'maintenance', roles: ['owner', 'admin', 'project_manager', 'site_engineer'],
+    title: 'maintenance', module: 'maintenance', roles: ['owner', 'admin', 'project_manager', 'site_engineer'], manage: ['create', 'edit'],
     list: '/maintenance', create: '/maintenance', update: id => `/maintenance/${id}`,
     fields: [field('project_id', 'number', true), field('asset_id', 'number', true), field('title', 'text', true), field('description', 'textarea'), field('maintenance_type'), field('priority'), field('scheduled_date', 'date', true), field('next_due_date', 'date'), field('interval_value', 'number'), field('interval_unit'), field('estimated_hours', 'number'), field('estimated_cost', 'number'), field('assigned_tech'), editOnly(field('status', 'select', false, ['scheduled', 'in_progress', 'completed', 'overdue', 'cancelled'])), editOnly(field('actual_hours', 'number')), editOnly(field('actual_cost', 'number')), editOnly(field('completion_date', 'date')), editOnly(field('completion_notes', 'textarea'))],
     columns: ['title', 'asset_id', 'status', 'scheduled_date', 'next_due_date'], projectScoped: true,
@@ -93,21 +98,21 @@ export const ADMIN_AREAS = {
     columns: ['code', 'name', 'type', 'level'],
   },
   'commercial-contracts': {
-    title: 'commercialContracts', module: 'commercial', roles: ['owner', 'admin', 'project_manager', 'engineer'],
+    title: 'commercialContracts', module: 'commercial', roles: ['owner', 'admin', 'project_manager', 'engineer'], manage: ['create', 'edit'],
     list: params => `/commercial/contracts/${encodeURIComponent(params.get('project_id') || '')}`,
     create: '/commercial/contracts', update: id => `/commercial/contracts/${id}`,
     fields: [field('project_id', 'number', true), field('client_id', 'number'), field('title', 'text'), field('original_value', 'number', true), field('retention_percent', 'number'), field('advance_percent', 'number'), field('advance_amount', 'number'), field('contract_date', 'date'), field('start_date', 'date'), field('end_date', 'date'), editOnly(field('status', 'select', false, ['active', 'closed', 'terminated'])), field('notes', 'textarea')],
     columns: ['contract_number', 'title', 'original_value', 'retention_percent', 'status'], projectScoped: true,
   },
   'subcontractor-contracts': {
-    title: 'subcontractorContracts', module: 'subcontractors', roles: ['owner', 'admin', 'project_manager', 'engineer'],
+    title: 'subcontractorContracts', module: 'subcontractors', roles: ['owner', 'admin', 'project_manager', 'engineer'], manage: ['create', 'edit'],
     list: params => `/subcontractors/contracts/${encodeURIComponent(params.get('project_id') || '')}`,
     create: '/subcontractors/contracts',
     fields: [field('project_id', 'number', true), field('subcontractor_id', 'number', true), field('boq_item_id', 'number'), field('scope', 'textarea'), field('contract_value', 'number'), field('start_date', 'date'), field('end_date', 'date'), field('retention_percent', 'number'), field('advance_percent', 'number'), field('advance_amount', 'number')],
     columns: ['contract_number', 'sub_name', 'contract_value', 'status', 'retention_percent'], projectScoped: true,
   },
   'subcontractor-verifications': {
-    title: 'subcontractorVerifications', module: 'subcontractors', roles: ['owner', 'admin', 'project_manager', 'engineer'],
+    title: 'subcontractorVerifications', module: 'subcontractors', roles: ['owner', 'admin', 'project_manager', 'engineer'], manage: ['create', 'edit', 'approve'],
     list: '/subcontractors/verifications', create: '/subcontractors/verifications', update: id => `/subcontractors/verifications/${id}`,
     fields: [field('sub_contract_id', 'number', true), field('boq_item_id', 'number', true), field('period_from', 'date', true), field('period_to', 'date', true), field('quantity_claimed', 'number'), field('quantity_verified', 'number'), field('notes', 'textarea'), editOnly(field('status', 'select', false, ['approved', 'rejected']))],
     columns: ['contract_number', 'period_from', 'period_to', 'quantity_verified', 'status'], projectScoped: true,
@@ -149,12 +154,12 @@ function emptyValues(config) {
 
 export function canAccessAdminArea(user, area) {
   const config = ADMIN_AREAS[area];
-  if (!config || !user || !config.roles.includes(user.role)) return false;
-  const modules = Array.isArray(user.policy_modules) ? user.policy_modules : user.module_permissions;
-  if (Array.isArray(modules) && !modules.includes('*') && !modules.includes('all') && !modules.includes(config.module)) return false;
-  const grants = user.policy_permissions;
-  if (Array.isArray(grants) && !grants.some(grant => (grant.module === '*' || grant.module === config.module) && (grant.action === '*' || grant.action === 'view'))) return false;
-  return true;
+  if (!config || !user || portalFamilyOf(user.role)) return false;
+  // Sessions stored before the API returned module lists or grants keep the role check; the API decides.
+  const hasModules = Array.isArray(user.policy_modules) || Array.isArray(user.module_permissions);
+  if ((hasModules || grantsKnown(user)) && !can(user, config.module, 'view')) return false;
+  return roleMatches(user.role, config.roles)
+    || Boolean(config.manage && grantsKnown(user) && config.manage.some(action => can(user, config.module, action)));
 }
 
 // The CEO and COO edit users but hold no users.delete grant: they are not offered a button the API refuses.
@@ -163,6 +168,8 @@ function mayDeactivate(user, config) {
   return !config.deactivateAction || !Array.isArray(grants) || grants.some(grant =>
     (grant.module === '*' || grant.module === config.module) && (grant.action === '*' || grant.action === config.deactivateAction));
 }
+
+export const permittedAdminAreas = user => Object.keys(ADMIN_AREAS).filter(area => canAccessAdminArea(user, area));
 
 export default function AdminWorkspace() {
   const { area } = useParams();
@@ -212,7 +219,9 @@ export default function AdminWorkspace() {
         setAvailableRoles((rolesResult.body.data || []).map(role => role.key));
       }
       const data = body.data ?? body;
-      const page = config.single ? (data ? [data] : []) : Array.isArray(data) ? data : data?.rows || [];
+      let page = config.single ? (data ? [data] : []) : Array.isArray(data) ? data : data?.rows || [];
+      // Limits are stored per role_key/action_key while the update takes role/action.
+      if (area === 'approval-limits') page = page.map(row => row.role_key ? { ...row, id: `${row.role_key}:${row.action_key}`, role: row.role_key, action: row.action_key } : row);
       setRows(previous => append ? [...previous, ...page] : page);
       paging.current.offset = nextOffset + page.length;
       paging.current.total = count ?? (append ? paging.current.total : page.length);
@@ -402,6 +411,8 @@ export default function AdminWorkspace() {
     if (projectId) params.set('project_id', projectId); else params.delete('project_id');
     navigate({ search: params.toString() ? `?${params.toString()}` : '' });
   };
+  // Read-only holders of an area see its list without a form or an edit button their role cannot submit.
+  const mayWrite = method => !grantsKnown(user) || can(user, config.module, method === 'POST' ? 'create' : 'edit');
   if (!config) return <ErrorState message={t('admin.messages.unknownArea')} />;
   if (!canAccessAdminArea(user, area)) return <ErrorState message={t('admin.messages.permissionDenied')} />;
 
@@ -409,7 +420,7 @@ export default function AdminWorkspace() {
     <main className="page-container admin-workspace" dir={dir}>
       <header className="page-header"><h1>{t(`admin.${config.title}.title`)}</h1>
         <nav aria-label={t('admin.nav.areas')} className="admin-area-nav">
-          {Object.entries(ADMIN_AREAS).filter(([key]) => canAccessAdminArea(user, key)).map(([key, item]) => <button key={key} type="button" className="btn" aria-current={key === area ? 'page' : undefined} onClick={() => navigate(`/admin/${key}`)}>{t(`admin.${item.title}.title`)}</button>)}
+          {permittedAdminAreas(user).map(key => <button key={key} type="button" className="btn" aria-current={key === area ? 'page' : undefined} onClick={() => navigate(`/admin/${key}`)}>{t(`admin.${ADMIN_AREAS[key].title}.title`)}</button>)}
         </nav>
       </header>
       {notice && <div role="status" className="alert alert-success">{notice}</div>}
@@ -435,7 +446,7 @@ export default function AdminWorkspace() {
             const edits = stepEdits[step.id] || {};
             const resolverValue = edits.resolver_value !== undefined ? edits.resolver_value : (step.resolver_value ?? '');
             const slaValue = edits.sla_hours !== undefined ? edits.sla_hours : (step.sla_hours ?? '');
-            const roleChoices = availableRoles.length ? availableRoles : roleOptions;
+            const roleChoices = selectableRoles(availableRoles, [step.resolver_value]);
             return <tr key={step.id}>
               <td>{step.step_key}</td>
               <td>{step.sort_order}</td>
@@ -464,10 +475,10 @@ export default function AdminWorkspace() {
         <FormField id="admin-temporary-password" label={t('admin.fields.temporary_password')} hint={t('admin.users.resetHint')} type="text" dir="ltr" autoComplete="off" minLength={12} required value={temporaryPassword} onChange={event => setTemporaryPassword(event.target.value)} />
         <div className="form-actions"><button type="button" className="btn" onClick={() => { setResetTarget(null); setTemporaryPassword(''); }}>{t('common.cancel')}</button><button type="submit" className="btn btn-primary" disabled={temporaryPassword.length < 12}>{t('admin.actions.confirmReset')}</button></div>
       </form>}
-      {config.fields.length > 0 && !showingAlerts && (config.create || (editing && config.update)) && <form onSubmit={form.submit} className="card admin-form">
+      {config.fields.length > 0 && !showingAlerts && (editing ? config.update : config.create && mayWrite(config.createMethod || 'POST')) && <form onSubmit={form.submit} className="card admin-form">
         <h2>{t(formTitleKey)}</h2>
         {config.fields.filter(item => editing || !item.editOnly).map(item => {
-          const options = item.name === 'role' && availableRoles.length ? availableRoles : (item.options || []);
+          const options = item.name === 'role' ? selectableRoles(availableRoles, area === 'approval-limits' ? rows.map(row => row.role) : [editing?.role]) : (item.options || []);
           return <FormField key={item.name} disabled={Boolean(editing && item.createOnly)} id={`admin-${item.name}`} label={t(`admin.fields.${item.name}`)} required={item.required} as={item.type === 'textarea' ? 'textarea' : item.type === 'select' ? 'select' : 'input'} type={item.type === 'checkbox' ? 'checkbox' : ['textarea', 'select'].includes(item.type) ? undefined : item.type} checked={item.type === 'checkbox' ? !!form.values[item.name] : undefined} value={item.type === 'checkbox' ? undefined : form.values[item.name]} error={form.errors[item.name]} onChange={event => form.change(item.name, item.type === 'checkbox' ? event.target.checked : event.target.value)}>
             {item.type === 'select' && <><option key="empty" value="">{t('common.select', 'Select')}</option>{options.map(option => <option key={option} value={option}>{item.name === 'role' ? translateEnum(t, 'role', option) : t(`admin.options.${option}`, option)}</option>)}</>}
           </FormField>;
@@ -479,7 +490,7 @@ export default function AdminWorkspace() {
       {loading && rows.length === 0 ? <LoadingState /> : rows.length === 0 ? <EmptyState /> : <div className="table-responsive"><table className="data-table"><thead><tr>{columns.map(key => <th key={key}>{t(`admin.fields.${key}`)}</th>)}<th>{t('common.actions')}</th></tr></thead><tbody>
         {rows.map(row => <tr key={row.id}>{columns.map(key => <td key={key}>{row[key] == null ? '—' : ['status', 'role'].includes(key) ? translateEnum(t, key, row[key]) : typeof row[key] === 'object' ? JSON.stringify(row[key]) : String(row[key])}</td>)}<td className="admin-row-actions">
           {config.detail && <button type="button" className="btn btn-sm" onClick={() => showSla(row)}>{t('admin.actions.viewSla')}</button>}
-          {config.update && !showingAlerts && <button type="button" className="btn btn-sm" onClick={() => editRow(row)}>{t('common.edit')}</button>}
+          {config.update && !showingAlerts && mayWrite(config.updateMethod || 'PUT') && <button type="button" className="btn btn-sm" onClick={() => editRow(row)}>{t('common.edit')}</button>}
           {config.post && row.status === 'draft' && <button type="button" className="btn btn-sm" disabled={actingDocument} onClick={() => documentAction(row, 'post')}>{t('admin.actions.post')}</button>}
           {config.void && row.status !== 'voided' && row.status !== 'posted' && <button type="button" className="btn btn-sm" onClick={() => setVoidTarget(row)}>{t('admin.actions.void')}</button>}
           {config.rotate && <button type="button" className="btn btn-sm" onClick={() => rotateSecret(row)}>{t('admin.actions.rotateSecret')}</button>}

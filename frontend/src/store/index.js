@@ -1,1 +1,1 @@
-export { AuthProvider, useAuth } from './AuthContext';
+export { AuthProvider, useAuth, useSessionUser } from './AuthContext';

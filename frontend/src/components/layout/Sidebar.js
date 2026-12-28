@@ -5,20 +5,23 @@ import { useAuth } from '../../store';
 import { authService } from '../../services/api';
 import { useLocale } from '../../hooks/useLocale';
 import { translateRole } from '../../i18n/enums';
+import { isMenuItemVisible } from '../../utils/access';
+import { permittedAdminAreas } from '../../pages/AdminWorkspace';
 import { otherLocale, LOCALE_BADGE } from '../../i18n/config';
-import { LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, KeyRound, LogOut, Globe, HardHat, Bot, Settings as SettingsIcon, Warehouse, Bell, TrendingUp } from 'lucide-react';
+import { LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, KeyRound, LogOut, Globe, HardHat, Bot, Settings as SettingsIcon, Warehouse, Bell, TrendingUp, Wallet } from 'lucide-react';
 
-// Labels are catalog keys (navigation.items.*), never literal text.
-const mainMenuItems = [
+// Labels are catalog keys (navigation.items.*), never literal text. App.js guards each page with the same item.
+export const mainMenuItems = [
   { path: '/dashboard', icon: LayoutDashboard, labelKey: 'dashboard', module: 'dashboard' },
   { path: '/projects', icon: Briefcase, labelKey: 'projects', module: 'projects' },
-  { path: '/inventory', icon: Package, labelKey: 'inventory', module: 'inventory' },
+  { path: '/inventory', icon: Package, labelKey: 'inventory', module: 'inventory', openWith: ['items', 'view'] },
   { path: '/reservations', icon: Warehouse, labelKey: 'reservations', module: 'warehouses' },
   { path: '/procurement/comparison', icon: ClipboardList, labelKey: 'procurementComparison', module: 'procurement', action: 'see_supplier_value' },
   { path: '/clients', icon: Users, labelKey: 'clients', module: 'clients' },
   { path: '/suppliers', icon: Truck, labelKey: 'suppliers', module: 'suppliers' },
   { path: '/assets', icon: Wrench, labelKey: 'assets', module: 'assets' },
-  { path: '/hr', icon: Users, labelKey: 'hr', module: 'hr' },
+  { path: '/hr', icon: Users, labelKey: 'hr', module: 'hr', end: true },
+  { path: '/hr/payroll', icon: Wallet, labelKey: 'payroll', module: 'payroll' },
   { path: '/expenses', icon: DollarSign, labelKey: 'expenses', module: 'expenses' },
   { path: '/invoices', icon: Receipt, labelKey: 'invoices', module: 'invoices' },
   { path: '/cash-flow', icon: TrendingUp, labelKey: 'cashFlow', module: 'finance-ledger' },
@@ -26,10 +29,10 @@ const mainMenuItems = [
   { path: '/approvals', icon: ClipboardList, labelKey: 'approvals', module: 'approvals' },
   { path: '/my-actions', icon: ListChecks, labelKey: 'myActions', module: 'actions' },
   { path: '/notification-preferences', icon: Bell, labelKey: 'notificationPreferences', module: 'notifications' },
-  { path: '/settings', icon: SettingsIcon, labelKey: 'settings', module: 'settings', roles: ['owner', 'admin'] },
-  { path: '/admin/organizations', icon: SettingsIcon, labelKey: 'adminWorkspaces', roles: ['owner', 'admin', 'owner_ceo', 'coo'] },
-  // Phase 27 — owner/admin only (filtered below).
-  { path: '/agent-activity', icon: Bot, labelKey: 'agentActivity', module: 'agent', action: 'view', roles: ['owner', 'admin'] },
+  // Settings is the ledger account mapping, which the API limits to the company authorities.
+  { path: '/settings', icon: SettingsIcon, labelKey: 'settings', module: 'finance-ledger', topRole: true },
+  { path: '/admin', icon: SettingsIcon, labelKey: 'adminWorkspaces', when: (user) => permittedAdminAreas(user).length > 0 },
+  { path: '/agent-activity', icon: Bot, labelKey: 'agentActivity', module: 'agent', topRole: true },
 ];
 
 const portalMenuItems = {
@@ -52,22 +55,8 @@ function Sidebar({ mobileOpen = false, onNavigate }) {
   const user = authService.getCurrentUser();
   const portalFamily = portalFamilyOf(user?.role);
   const portalMenu = portalFamily ? portalMenuItems[portalFamily] : null;
-  const base = portalMenu || mainMenuItems;
-  const modules = Array.isArray(user?.policy_modules) ? user.policy_modules : user?.module_permissions;
-  const permissions = user?.policy_permissions;
-  const hasModule = (module) => !module || (Array.isArray(modules)
-    && (modules.includes('*') || modules.includes('all') || modules.includes(module)));
-  const hasPermission = (module, action = 'view') => {
-    if (!module) return true;
-    if (Array.isArray(permissions)) return permissions.some((grant) =>
-      (grant.module === '*' || grant.module === module) && (grant.action === '*' || grant.action === action));
-    // Compatibility for sessions created before the API returned effective policy grants.
-    return action === 'view' && hasModule(module);
-  };
-  // Portally mapped canonical external roles get their alias's menu verbatim;
-  // every other session keeps the grant-filtered menu.
-  const menuItems = base.filter((item) => (!item.roles || item.roles.includes(user?.role))
-    && (Boolean(portalFamily) || (hasModule(item.module) && hasPermission(item.module, item.action))));
+  // External roles get their portal menu verbatim; every other session keeps the grant-filtered menu.
+  const menuItems = portalMenu || mainMenuItems.filter((item) => isMenuItemVisible(user, item));
 
   const handleLogout = () => {
     logout();
@@ -92,6 +81,7 @@ function Sidebar({ mobileOpen = false, onNavigate }) {
           <NavLink
             key={item.path}
             to={item.path}
+            end={item.end}
             className={({ isActive }) =>
               `nav-item${isActive ? ' active' : ''}`
             }

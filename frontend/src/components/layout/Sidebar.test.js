@@ -63,7 +63,7 @@ describe('R0.8 context auth and sidebar preserve session behavior', () => {
 
 // C5: the canonical role map (migration 0031) against the rendered sidebar.
 // Menu entries are module-gated by the session's effective policy grants;
-// adminWorkspaces/settings/agent-activity are additionally role-gated.
+// settings/agent-activity are additionally limited to the company authorities, administration to permitted areas.
 describe('C5 canonical role map: rendered sidebar entries', () => {
   const Grants = {
     owner_ceo: ['dashboard', 'projects', 'inventory', 'clients', 'suppliers', 'assets', 'hr', 'invoices', 'finance-ledger', 'warehouses', 'notifications', 'legal', 'approvals', 'actions'],
@@ -107,10 +107,9 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
     view.unmount();
   });
 
-  test('owner_ceo: full internal menu plus admin workspaces; settings and agent activity stay owner/admin', () => {
+  test('owner_ceo: full internal menu plus settings and administration; agent activity needs its grant', () => {
     const view = renderFor('owner_ceo');
-    expect(view.links).toEqual(expect.arrayContaining(['/dashboard', '/projects', '/inventory', '/hr', '/invoices', '/my-actions', '/cash-flow', '/reservations', '/notification-preferences', '/admin/organizations']));
-    expect(view.links).not.toContain('/settings');
+    expect(view.links).toEqual(expect.arrayContaining(['/dashboard', '/projects', '/inventory', '/hr', '/invoices', '/my-actions', '/cash-flow', '/reservations', '/notification-preferences', '/settings', '/admin']));
     expect(view.links).not.toContain('/agent-activity');
     view.unmount();
   });
@@ -153,7 +152,7 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
     expect(view.links).not.toContain('/inventory');
     expect(view.links).not.toContain('/reservations');
     expect(view.links).not.toContain('/cash-flow');
-    expect(view.links).not.toContain('/admin/organizations');
+    expect(view.links).not.toContain('/admin');
     view.unmount();
   });
 
@@ -164,7 +163,7 @@ describe('C5 canonical role map: rendered sidebar entries', () => {
     expect(view.links).not.toContain('/inventory');
     expect(view.links).not.toContain('/reservations');
     expect(view.links).not.toContain('/cash-flow');
-    expect(view.links).not.toContain('/admin/organizations');
+    expect(view.links).not.toContain('/admin');
     view.unmount();
   });
 
