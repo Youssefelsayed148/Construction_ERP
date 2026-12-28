@@ -142,4 +142,15 @@ describe('ProjectFinanceWorkbench', () => {
     expect(adjustCall).toBeTruthy();
     expect(JSON.parse(adjustCall[1].body)).toEqual({ cancelled_amount: 150.5, reason: 'Scope reduction requested by the owner' });
   });
+
+  test('a create button stays disabled while its request is running', async () => {
+    await act(async () => { root.render(<ProjectFinanceWorkbench projectId="42" invoices={[]} />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const tab = [...container.querySelectorAll('[role="tab"]')].find((button) => button.textContent.includes('finance.workbench.tabs.batches'));
+    await act(async () => { tab.click(); });
+    global.fetch.mockImplementation(() => new Promise(() => {}));
+    const form = [...container.querySelectorAll('form')].find((node) => node.textContent.includes('finance.workbench.newBatch'));
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect([...form.querySelectorAll('button')].find((button) => button.textContent.includes('finance.workbench.create')).disabled).toBe(true);
+  });
 });
