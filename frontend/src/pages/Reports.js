@@ -1,4 +1,4 @@
-import { translateEnum } from '../i18n/enums';
+import { translateEnum, translateStatus } from '../i18n/enums';
 import { ApiError, apiFetch } from '../services/apiClient';
 import { projectApi as fetchApi } from '../components/project/projectApi';
 import { errorMessage } from '../utils/errorMessage';
@@ -170,8 +170,8 @@ export default function Reports() {
 
           <div className="card" style={{ padding: 12 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {can('GET /reports/export/:reportKey') && <button className="btn" onClick={() => download(`${API_URL}/reports/export/${reportKey}?format=csv${id ? `&project_id=${id}` : ''}`, `${reportKey}-report.csv`)}><Save size={14} /> CSV</button>}
-              {can('GET /reports/export/:reportKey') && <button className="btn" onClick={() => download(`${API_URL}/reports/export/${reportKey}?format=pdf${id ? `&project_id=${id}` : ''}`, `${reportKey}-report.pdf`)}><Package size={14} /> PDF</button>}
+              {can('GET /reports/export/:reportKey') && <button className="btn" onClick={() => download(`${API_URL}/reports/export/${reportKey}?format=csv${id ? `&project_id=${id}` : ''}`, `${reportKey}-report.csv`, t)}><Save size={14} /> CSV</button>}
+              {can('GET /reports/export/:reportKey') && <button className="btn" onClick={() => download(`${API_URL}/reports/export/${reportKey}?format=pdf${id ? `&project_id=${id}` : ''}`, `${reportKey}-report.pdf`, t)}><Package size={14} /> PDF</button>}
               {can('POST /reports/saved-views') && <button className="btn" onClick={saveView}>{t('reports.system.saveView')}</button>}
               {can('POST /reports/scheduled') && <button className="btn" onClick={scheduleReport}>{t('reports.system.schedule')}</button>}
             </div>
@@ -211,7 +211,7 @@ export default function Reports() {
                 {(projectReport?.sections || []).map(s => (
                   <div key={s.key} style={{ borderBottom: '1px solid var(--color-surface-raised)', paddingBottom: 6 }}>
                     <div style={{ fontWeight: 600, fontSize: 13 }}>{t(`reports.sections.${s.key}`, { defaultValue: s.title })}</div>
-                    <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{(s.lines || []).join(' · ')}</div>
+                    <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{(s.items ? s.items.map((item, i) => t(`reports.lines.${item.key}`, { ...item.params, ...(item.key === 'status' && { status: translateStatus(t, item.params.status) }), defaultValue: s.lines[i] })) : s.lines || []).join(' · ')}</div>
                   </div>
                 ))}
               </div>
