@@ -27,14 +27,8 @@ function dayOf(v) {
 // JS-side window check (kept for pure-logic callers; the SQL finders enforce the window in the query).
 function rowMatchesWindow(row, today = Date.now()) {
   const day = dayOf(today);
-  // PostgreSQL hands a DATE back as a local-time Date; shift back to the calendar day it names.
-  const from = row.valid_from instanceof Date
-    ? new Date(row.valid_from.getTime() + row.valid_from.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-    : dayOf(row.valid_from);
-  const to = row.valid_to instanceof Date
-    ? new Date(row.valid_to.getTime() + row.valid_to.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-    : dayOf(row.valid_to);
-  return from <= day && day <= to;
+  // config/database.js reads a DATE as UTC midnight of the calendar day it names.
+  return dayOf(row.valid_from) <= day && day <= dayOf(row.valid_to);
 }
 
 // Pure row-finder: returns the active, in-window, in-scope delegation for

@@ -42,7 +42,7 @@ router.post('/employees', authenticate, authorize('owner', 'admin', 'hr_manager'
       phone: Joi.string().allow(''), email: Joi.string().email().allow(''),
       national_id: Joi.string().allow(''), department: Joi.string().allow(''),
       designation: Joi.string().allow(''), hire_date: Joi.date().iso().allow(null),
-      salary: Joi.number().min(0).default(0), bank_name: Joi.string().allow(''),
+      salary: Joi.number().min(0).empty(null).default(0), bank_name: Joi.string().allow(''),
       bank_account: Joi.string().allow(''), status: Joi.string().valid('active', 'inactive', 'on_leave', 'terminated').optional(),
       is_manager: Joi.boolean().default(false),
     });
@@ -52,9 +52,9 @@ router.post('/employees', authenticate, authorize('owner', 'admin', 'hr_manager'
     const r = await auditedTransaction(async (q) => {
       if (!value.code) value.code = await nextNumber(q, { table: 'employees', column: 'code', prefix: 'EMP', pad: 4 });
       const inserted = await q(
-      `INSERT INTO employees (code, name, name_ar, name_en, phone, email, national_id, department, designation, hire_date, salary, bank_name, bank_account, is_manager)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-      [value.code, value.name_ar, value.name_ar, value.name_en || value.name_ar, value.phone, value.email, value.national_id, value.department, value.designation, value.hire_date, value.salary, value.bank_name, value.bank_account, value.is_manager]
+      `INSERT INTO employees (code, name, name_ar, name_en, phone, email, national_id, department, designation, hire_date, salary, bank_name, bank_account, is_manager, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+      [value.code, value.name_ar, value.name_ar, value.name_en || value.name_ar, value.phone, value.email, value.national_id, value.department, value.designation, value.hire_date, value.salary, value.bank_name, value.bank_account, value.is_manager, value.status || 'active']
       );
       return inserted;
     }, (result) => ({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'hr', description: `Created employee ${value.code}`, entityId: result.rows[0].id, entityType: 'employee' }));
@@ -70,7 +70,7 @@ router.put('/employees/:id', authenticate, authorize('owner', 'admin', 'hr_manag
     const schema = Joi.object({
       name_ar: Joi.string(), name_en: Joi.string().allow(''), phone: Joi.string().allow(''),
       email: Joi.string().email().allow(''), department: Joi.string().allow(''),
-      designation: Joi.string().allow(''), salary: Joi.number().min(0),
+      designation: Joi.string().allow(''), salary: Joi.number().min(0).allow(null),
       bank_name: Joi.string().allow(''), bank_account: Joi.string().allow(''),
       status: Joi.string().valid('active', 'inactive', 'on_leave', 'terminated'),
       hire_date: Joi.date().iso().allow(null),
@@ -80,6 +80,7 @@ router.put('/employees/:id', authenticate, authorize('owner', 'admin', 'hr_manag
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
 
     if (value.name_ar) value.name = value.name_ar;
+    if (value.salary === null) value.salary = 0; // a cleared amount is stored as on create
 
     const sets = []; const p = []; let i = 1;
     for (const [k, v] of Object.entries(value)) {
@@ -221,7 +222,7 @@ router.post('/laborers', authenticate, authorize(), async (req, res) => {
       code: Joi.string().optional(), full_name: Joi.string().required(),
       full_name_en: Joi.string().allow(''), national_id: Joi.string().allow(''),
       phone: Joi.string().allow(''), skill_category: Joi.string().valid(...SKILLS).default('general'),
-      daily_rate: Joi.number().min(0).default(0), bank_account: Joi.string().allow(''),
+      daily_rate: Joi.number().min(0).empty(null).default(0), bank_account: Joi.string().allow(''),
       is_active: Joi.boolean().optional(),
     });
     const { error, value } = schema.validate(req.body);
@@ -247,12 +248,13 @@ router.put('/laborers/:id', authenticate, authorize(), async (req, res) => {
     const schema = Joi.object({
       full_name: Joi.string(), full_name_en: Joi.string().allow(''), national_id: Joi.string().allow(''),
       phone: Joi.string().allow(''), skill_category: Joi.string().valid(...SKILLS),
-      daily_rate: Joi.number().min(0), bank_account: Joi.string().allow(''),
+      daily_rate: Joi.number().min(0).allow(null), bank_account: Joi.string().allow(''),
       is_active: Joi.boolean(),
     }).min(1);
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
 
+    if (value.daily_rate === null) value.daily_rate = 0;
     const sets = []; const p = []; let i = 1;
     for (const [k, v] of Object.entries(value)) {
       if (v !== undefined) { sets.push(`${k} = $${i++}`); p.push(v); }
