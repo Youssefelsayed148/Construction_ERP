@@ -16,7 +16,7 @@ const Joi = require('joi');
 const { query, transaction } = require('../config/database');
 const { queryPaginated, paginateRows } = require('../utils/pagination');
 const { authenticate, authorize } = require('../middleware/auth');
-const { logActivity } = require('../utils/activity');
+const { logActivity, fireEvent } = require('../utils/activity');
 const { auditedMutation } = require('../utils/auditedMutation');
 const engine = require('../services/schedulingEngine');
 const costView = require('../services/costView');
@@ -207,6 +207,15 @@ router.get('/activities/:id', authenticate, authorize(), async (req, res) => {
   } catch (error) { routeFail(res, error, 'schedule.GET /activities/:id', req); }
 });
 
+// A new, changed, removed or imported activity recomputes the project's material demand dates. A failed enqueue is an error.
+async function activityChanged(q, req, activity) {
+  await fireEvent({
+    eventType: 'schedule.activity.changed', entityType: 'schedule_activity', entityId: activity.id,
+    userId: req.user.id, userName: req.user.name, userRole: req.user.role,
+    payload: { project_id: activity.project_id, percent_complete: activity.percent_complete ?? null },
+  }, { query: q });
+}
+
 router.post('/activities', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
@@ -259,6 +268,7 @@ router.post('/activities', authenticate, authorize(), async (req, res) => {
          value.is_milestone ? 0 : value.original_duration, value.planned_quantity || null,
          value.budgeted_cost ?? null, value.progress_source, value.is_milestone, value.notes || null, req.user.id]);
       await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'schedule', description: `Created activity ${code}: ${value.name}`, entityId: inserted.rows[0].id, entityType: 'schedule_activity' }, { query: q });
+      await activityChanged(q, req, inserted.rows[0]);
       return inserted;
     });
     res.status(201).json({ success: true, data: r.rows[0] });
@@ -324,13 +334,7 @@ router.put('/activities/:id', authenticate, authorize(), async (req, res) => {
       const before = (await q('SELECT * FROM schedule_activities WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
       if (!before) return { skipAudit: true, rows: [] };
       const updated = await q(`UPDATE schedule_activities SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`, params);
-      // Date/quantity changes recompute demand (Phase 9 event hook, already routed). A failed enqueue is an error.
-      const { fireEvent } = require('../utils/activity');
-      await fireEvent({
-        eventType: 'schedule.activity.changed', entityType: 'schedule_activity', entityId: parseInt(req.params.id, 10),
-        userId: req.user.id, userName: req.user.name, userRole: req.user.role,
-        payload: { project_id: updated.rows[0].project_id, percent_complete: updated.rows[0].percent_complete },
-      }, { query: q });
+      await activityChanged(q, req, updated.rows[0]);
       return { rows: updated.rows, entityId: before.id, projectId: before.project_id, before, after: updated.rows[0], oldStatus: before.status, newStatus: updated.rows[0].status, description: `Updated activity ${before.activity_code || before.id}` };
     });
     const r = { rows: audited.rows };
@@ -349,6 +353,7 @@ router.delete('/activities/:id', authenticate, authorize(), async (req, res) => 
     const out = await auditedMutation(req, { action: 'delete', module: 'schedule', entityType: 'schedule_activity' }, async (q) => {
       const r = await q('DELETE FROM schedule_activities WHERE id = $1 RETURNING *', [req.params.id]);
       if (r.rows.length === 0) return { skipAudit: true };
+      await activityChanged(q, req, r.rows[0]);
       return { data: r.rows[0], entityId: r.rows[0].id, projectId: r.rows[0].project_id, before: r.rows[0], description: `Deleted activity ${r.rows[0].activity_code || r.rows[0].id}` };
     });
     if (!out.data) return res.status(404).json({ success: false, error: 'Activity not found' });
@@ -900,6 +905,7 @@ router.post('/activities/import', authenticate, authorize('owner', 'admin', 'pro
       }
     }
     await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'schedule', description: `Imported schedule (${created} activities)`, entityId: null, entityType: 'schedule' }, { query: q });
+    await activityChanged(q, req, { id: null, project_id: authorizedProjectId(req, value) });
     return { created, skipped };
     });
     res.json({ success: true, data: outcome });

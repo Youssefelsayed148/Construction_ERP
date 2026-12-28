@@ -30,7 +30,7 @@ describe('project operations localization', () => {
 
   test('renders translated project operations labels and materials fields', async () => {
     global.fetch = jest.fn(async (url) => ({ ok: true, json: async () => ({ data: String(url).includes('/materials/requirements') ? [{
-      id: 1, material_code: 'C35', material_name_en: 'Concrete', required_quantity: 100, issued_quantity: 20,
+      id: 1, material_code: 'C35', material_name_en: 'Concrete', required_quantity: 100, issued_quantity: 20, source_activity_date: '2027-02-20', required_date: '2027-02-10',
     }] : String(url).includes('/warehouses') ? [{ id: 2, name_en: 'Main warehouse', name_ar: 'المخزن الرئيسي', project_name_en: 'Tower', project_name_ar: 'البرج' }] : [] }) }));
     await renderPage();
 
@@ -39,6 +39,9 @@ describe('project operations localization', () => {
     expect(container.textContent).toContain('projects.operations.fields.material');
     expect(container.textContent).toContain('projects.operations.fields.needDate');
     expect(container.textContent).toContain('Concrete');
+    // the need date is the activity start less the supplier lead time
+    expect(container.querySelector('tbody tr td:last-child').textContent).toContain('10');
+    expect(container.querySelector('tbody tr td:last-child').textContent).not.toContain('20/');
     const previousLang = document.documentElement.lang;
     document.documentElement.lang = 'ar';
     await act(async () => { [...container.querySelectorAll('[role="tab"]')].find((button) => button.textContent.includes('projects.operations.tabs.inventory')).click(); });

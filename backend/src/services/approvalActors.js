@@ -11,11 +11,8 @@
 //   null        not allowed
 
 const { isTopRole, roleMatches } = require('./roles');
-const { portalFamily } = require('./portalFamily');
 const delegationService = require('./delegationService');
 
-// Members of an external family who follow the project but do not decide for their organization.
-const EXTERNAL_READ_ONLY = new Set(['client_reviewer', 'pmc_manager', 'subcontractor_site_engineer', 'testing_lab']);
 
 const num = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 
@@ -36,10 +33,8 @@ async function rolesOnProject(client, { userId, role }, projectId) {
 }
 
 function rolesSatisfyStep(roleKeys, step, allowedRoles) {
-  if (step && step.resolver_type === 'organization_type') {
-    return roleKeys.some((r) => allowedRoles.includes(r)
-      || (allowedRoles.includes(portalFamily(r)) && !EXTERNAL_READ_ONLY.has(r)));
-  }
+  // A portal step lists its deciding roles exactly (portalFamily.portalDeciders); read-only members are not in it.
+  if (step && step.resolver_type === 'organization_type') return roleKeys.some((r) => allowedRoles.includes(r));
   return roleKeys.some((r) => roleMatches(r, allowedRoles));
 }
 
@@ -101,4 +96,4 @@ async function peopleForStep(client, { step, allowedRoles, projectId = null, exc
     .map((e) => e.user);
 }
 
-module.exports = { EXTERNAL_READ_ONLY, rolesOnProject, rolesSatisfyStep, isAuthorityStep, resolveAuthority, peopleForStep };
+module.exports = { rolesOnProject, rolesSatisfyStep, isAuthorityStep, resolveAuthority, peopleForStep };

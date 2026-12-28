@@ -261,7 +261,8 @@ describePg('5.3 inventory: lots, documents, conversions, replenishment (real Pos
     expect(posted.body.data.status).toBe('posted');
     const line = posted.body.data.lines[0];
     expect(line.movement_id).not.toBeNull();
-    expect(Number(line.unit_cost)).toBe(10);
+    expect(line).not.toHaveProperty('unit_cost');                                    // the storekeeper works without costs
+    expect(Number((await call('GET', `/api/inventory/issues/${id}`, users.owner)).body.data.lines[0].unit_cost)).toBe(10);
     expect((await pair(whC, mP)).physical).toBe(qtyBefore - 10);
     const costOf = async (type, movement) => (await all('SELECT project_id, amount FROM project_costs WHERE source_type = $1 AND source_id = $2', [type, movement]));
     expect((await costOf('material_issue', line.movement_id))).toEqual([{ project_id: pA, amount: '100.00' }]);
@@ -277,7 +278,7 @@ describePg('5.3 inventory: lots, documents, conversions, replenishment (real Pos
     const posted1 = await call('POST', `/api/inventory/returns/${ret1.body.data.id}/post`, users.keeper);
     expect(posted1.status).toBe(200);
     const rl = posted1.body.data.lines[0];
-    expect(Number(rl.unit_cost)).toBe(10);
+    expect(Number((await call('GET', `/api/inventory/returns/${ret1.body.data.id}`, users.owner)).body.data.lines[0].unit_cost)).toBe(10);
     expect(await costOf('material_return', rl.movement_id)).toEqual([{ project_id: pA, amount: '-40.00' }]);
     expect(await costOf('material_return_offset', rl.movement_id)).toEqual([{ project_id: null, amount: '40.00' }]);
     // cannot return more than is still out: 6 left

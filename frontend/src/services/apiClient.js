@@ -64,6 +64,11 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'team_role_privileged', 'team_self_assignment', 'team_project_out_of_scope', 'team_role_account_mismatch',
   'user_own_role_change', 'user_owner_level_required', 'user_last_owner', 'user_self_password_reset', 'user_not_found',
   'password_too_short', 'password_current_incorrect', 'password_unchanged', 'password_change_required',
+  'stock_correction_not_authorized', 'adjustment_reason_required', 'movement_belongs_to_document',
+  'return_exceeds_issue', 'issue_not_posted',
+  'warehouse_out_of_scope',
+  'approval_own_request', 'approval_step_not_yours', 'approval_override_reason_required', 'approval_amount_exceeded',
+  'approval_already_processed', 'approval_step_changed', 'approval_step_not_pending', 'workflow_not_found',
 ]);
 
 function withAuthHeaders(options) {

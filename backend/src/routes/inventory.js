@@ -16,6 +16,7 @@ const lots = require('../services/inventoryLots');
 const docs = require('../services/inventoryDocuments');
 const units = require('../services/unitConversions');
 const { routeFail } = require('../utils/typedRoute');
+const { hideStockCosts } = require('../services/stockCostVisibility');
 
 const router = express.Router();
 
@@ -191,7 +192,7 @@ function documentRoutes(plural, docType) {
     } catch (e) { return fail(res, e); }
   });
 
-  router.get(`/${plural}/:id`, authenticate, authorize(), async (req, res) => {
+  router.get(`/${plural}/:id`, authenticate, authorize(), hideStockCosts, async (req, res) => {
     try {
       const doc = await docs.getDocument(query, req.params.id);
       if (doc.doc_type !== docType) return res.status(404).json({ success: false, error: 'Document not found', error_code: 'document_not_found', error_params: { id: req.params.id } });
@@ -199,7 +200,7 @@ function documentRoutes(plural, docType) {
     } catch (e) { return fail(res, e); }
   });
 
-  router.post(`/${plural}`, authenticate, authorize(), async (req, res) => {
+  router.post(`/${plural}`, authenticate, authorize(), hideStockCosts, async (req, res) => {
     try {
       const value = validated(Joi.object({
         warehouse_id: Joi.number().integer().required(), project_id: Joi.number().integer().allow(null),
@@ -214,7 +215,7 @@ function documentRoutes(plural, docType) {
     } catch (e) { return fail(res, e); }
   });
 
-  router.put(`/${plural}/:id`, authenticate, authorize(), async (req, res) => {
+  router.put(`/${plural}/:id`, authenticate, authorize(), hideStockCosts, async (req, res) => {
     try {
       const value = validated(Joi.object({
         project_id: Joi.number().integer().allow(null), reason: Joi.string().allow('', null), notes: Joi.string().allow('', null),
@@ -228,7 +229,7 @@ function documentRoutes(plural, docType) {
     } catch (e) { return fail(res, e); }
   });
 
-  router.post(`/${plural}/:id/post`, authenticate, authorize(), async (req, res) => {
+  router.post(`/${plural}/:id/post`, authenticate, authorize(), hideStockCosts, async (req, res) => {
     try {
       const doc = await auditedTransaction(q => docs.postDocument(q, req.params.id, docType, req.user),
         row => auditEvent(req, `Posted ${docType} document ${row.doc_number}`, 'inventory_document', row.id, 'post'));
@@ -236,7 +237,7 @@ function documentRoutes(plural, docType) {
     } catch (e) { return fail(res, e); }
   });
 
-  router.post(`/${plural}/:id/void`, authenticate, authorize(), async (req, res) => {
+  router.post(`/${plural}/:id/void`, authenticate, authorize(), hideStockCosts, async (req, res) => {
     try {
       const value = validated(Joi.object({ reason: Joi.string().required() }), req.body, res);
       if (!value) return;

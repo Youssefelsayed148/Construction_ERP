@@ -8,6 +8,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 const { auditedTransaction } = require('../utils/auditedTransaction');
 const { reasonFrom } = require('../utils/reason');
 const { routeFail } = require('../utils/typedRoute');
+const { hideStockCosts } = require('../services/stockCostVisibility');
 
 const CATEGORIES = ['raw_material', 'finished_material', 'equipment_rental', 'consumable', 'tool', 'safety', 'other'];
 const SUB_CATEGORIES = {
@@ -95,7 +96,7 @@ router.get('/:id', authenticate, authorize(), async (req, res) => {
   }
 });
 
-router.get('/:id/suppliers', authenticate, authorize(), async (req, res) => {
+router.get('/:id/suppliers', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const data = await queryPaginated(req, res, query, {
       sql: `SELECT sm.*, s.code as supplier_code, s.name_ar as supplier_name_ar, s.name_en as supplier_name_en
