@@ -234,7 +234,7 @@ async function main() {
     const invoiceNumber = `PILOT-SMOKE-${Date.now()}`;
     const invoiceAmount = Math.round(delivered * selected.rate * 100) / 100;
     const invoiceResult = expectStatus(await api('POST', '/api/procurement/invoices', {
-      token: finance.token,
+      token: requester.token,
       body: { supplier_id: selected.supplierId, purchase_order_id: po.id, invoice_number: invoiceNumber,
         total_amount: invoiceAmount, tax_amount: 0,
         lines: [{ purchase_order_line_id: poLine.id, material_id: material.id, quantity: delivered, unit_price: selected.rate }] },
@@ -243,9 +243,12 @@ async function main() {
     const invoiceRegister = expectStatus(await api('GET', `/api/procurement/invoices?project_id=${project.id}`, { token: requester.token }), 200, 'read project supplier invoice register').body.data;
     ensure(invoiceRegister.some((row) => Number(row.id) === Number(invoice.id)), 'supplier invoice register did not return the new project invoice');
     expectStatus(await api('GET', `/api/procurement/invoices?project_id=${otherProjectRow.id}`, { token: requester.token }), 403, 'deny supplier invoice register outside project scope');
-    const invoiceApproval = expectStatus(await api('POST', `/api/procurement/invoices/${invoice.id}/approve`, {
-      token: procurementManager.token, body: {},
-    }), 200, 'approve three-way matched invoice');
+    // The approved chain: quantity surveyor, accounts payable, finance. The direct route is the owner's, with a written reason.
+    expectStatus(await api('POST', `/api/procurement/invoices/${invoice.id}/approve`, { token: procurementManager.token, body: {} }), 403, 'deny approval outside the review chain');
+    expectStatus(await api('POST', `/api/procurement/invoices/${invoice.id}/workflow/start`, { token: requester.token, body: {} }), 200, 'send supplier invoice for review');
+    for (const role of ['quantity_surveyor', 'accountant_ap', 'finance_manager']) {
+      expectStatus(await api('POST', `/api/procurement/invoices/${invoice.id}/workflow/decide`, { token: authenticated.get(role).token, body: { decision: 'approve' } }), 200, `supplier invoice review: ${role}`);
+    }
     const payment = expectStatus(await api('POST', '/api/payments', {
       token: finance.token,
       body: { direction: 'ap', supplier_id: selected.supplierId, project_id: project.id,

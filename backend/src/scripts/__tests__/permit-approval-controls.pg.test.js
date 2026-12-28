@@ -165,7 +165,7 @@ describePg('permit approval controls (real PostgreSQL)', () => {
     const reopened = await steps(id);
     expect(reopened.hse_review).toMatchObject({ status: 'pending', assigned_user_id: null });
     expect(reopened.pm_approval).toMatchObject({ status: 'waiting', assigned_user_id: null });
-    const items = (await db.query("SELECT assigned_role FROM action_items WHERE source_type = 'workflow_step' AND source_id = $1 AND title LIKE '%permit%' AND status = 'open'", [id])).rows;
+    const items = (await db.query("SELECT assigned_role FROM action_items WHERE source_type = 'workflow_step' AND source_id = $1 AND title ILIKE '%permit%' AND status = 'open'", [id])).rows;
     expect(items).toEqual([{ assigned_role: 'hse_manager' }]);
     expect((await call('pm', `/permits/${id}/decision`, { decision: 'approve' })).status).toBe(403);
     await call('hse', `/permits/${id}/decision`, { decision: 'approve' });

@@ -33,7 +33,6 @@ async function seedFinance({ target, request, accounts, projects, clients, suppl
   const ar = account('accountant_ar');
   const ap = account('accountant_ap');
   const procurementMaker = account('procurement_officer');
-  const procurementChecker = account('procurement_manager');
   const orderedProjects = projects.slice().sort((a, b) => a.code.localeCompare(b.code));
   const orderedClients = clients.slice().sort((a, b) => a.code.localeCompare(b.code));
   const demoSuppliers = suppliers.slice().sort((a, b) => a.code.localeCompare(b.code));
