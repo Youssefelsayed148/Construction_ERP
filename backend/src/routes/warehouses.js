@@ -12,6 +12,7 @@ const lots = require('../services/inventoryLots');
 const { routeFail } = require('../utils/typedRoute');
 const { svcError } = require('../utils/serviceErrors');
 const policy = require('../services/policy');
+const { hideStockCosts } = require('../services/stockCostVisibility');
 
 // Phase 10 — inventory surface. Stock is ledgered: every change enters as a
 // stock_movements row through the movement API; warehouse_stock is a derived
@@ -110,7 +111,7 @@ router.get('/', authenticate, authorize(), async (req, res) => {
 // ---------------------------------------------------------------------------
 
 // GET /api/warehouses/:id/movements?movement_type=&material_id=
-router.get('/:id/movements', authenticate, authorize(), async (req, res) => {
+router.get('/:id/movements', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     let conds = ['warehouse_id = $1']; const p = [parseInt(req.params.id, 10)]; let i = 2;
     if (req.query.movement_type) { conds.push(`movement_type = $${i++}`); p.push(req.query.movement_type); }
@@ -129,7 +130,7 @@ router.get('/:id/movements', authenticate, authorize(), async (req, res) => {
 // POST /api/warehouses/:id/movements — the movement API. A 'grn' requires MIR
 // evidence (mir_accepted: true + mir reference); received-but-uninspected
 // material must be posted as movement_type 'quarantine'.
-router.post('/:id/movements', authenticate, authorize(), async (req, res) => {
+router.post('/:id/movements', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const schema = Joi.object(movementBodySchema);
     const { error, value } = schema.validate(req.body);
@@ -188,7 +189,7 @@ router.post('/:id/movements', authenticate, authorize(), async (req, res) => {
 // POST /api/warehouses/movements/:id/reverse — append-only correction: posts a
 // reversal/adjustment movement referencing the original. The original row is
 // never updated or deleted. A correction, so it needs the adjustment permission and a reason.
-router.post('/movements/:id/reverse', authenticate, authorize(), async (req, res) => {
+router.post('/movements/:id/reverse', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const schema = Joi.object({ reason: Joi.string().optional().allow(null, '') });
     const { error, value } = schema.validate(req.body || {});
@@ -215,7 +216,7 @@ router.post('/movements/:id/reverse', authenticate, authorize(), async (req, res
 // POST /api/warehouses/movements/:id/mir — the MIR gate. result 'accepted'
 // releases the quarantined receipt into usable stock; 'rejected' removes it
 // from quarantine (it was never usable, so Available never increased).
-router.post('/movements/:id/mir', authenticate, authorize(), async (req, res) => {
+router.post('/movements/:id/mir', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const schema = Joi.object({
       result: Joi.string().valid('accepted', 'rejected').required(),
@@ -548,7 +549,7 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
 
 // PUT /api/warehouses/:id/stock/:itemId/reorder-level — the reorder-level setter
 // (C-INVENTORY-001): stock is never touched, only the alert threshold.
-router.put('/:id/stock/:itemId/reorder-level', authenticate, authorize(), async (req, res) => {
+router.put('/:id/stock/:itemId/reorder-level', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const { error, value } = Joi.object({ reorder_level: Joi.number().min(0).required() }).validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
@@ -587,7 +588,7 @@ router.put('/:id/stock/:itemId/reorder-level', authenticate, authorize(), async 
 });
 
 // Register the catch-all warehouse detail route after named collection routes.
-router.get('/:id', authenticate, authorize(), async (req, res) => {
+router.get('/:id', authenticate, authorize(), hideStockCosts, async (req, res) => {
   try {
     const wh = await query('SELECT * FROM warehouses WHERE id = $1', [req.params.id]);
     if (wh.rows.length === 0) return res.status(404).json({ success: false, error: 'Warehouse not found', error_code: 'warehouse_not_found', error_params: {} });

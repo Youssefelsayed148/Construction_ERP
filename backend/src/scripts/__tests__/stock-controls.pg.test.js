@@ -203,4 +203,46 @@ describePg('stock controls (real PostgreSQL, real app)', () => {
       expect((await reserve(whA)).status).toBe(201);
     });
   });
+
+  describe('cost visibility', () => {
+    const costKeys = (value) => (JSON.stringify(value).match(/"[a-z_]*(?:cost|price|value)":/g) || []);
+
+    test('a storekeeper never receives a stock cost, on the internal API or on v1; a buyer and finance still do', async () => {
+      const m = await makeItem(); await stock(whA, m, 20);
+      const receipt = await move('keeper', whA, { material_id: m, movement_type: 'quarantine', quantity: 2, unit_cost: 11 });
+      const doc = await call('POST', '/api/inventory/issues', 'keeper', { warehouse_id: whA, project_id: pA, lines: [{ material_id: m, quantity: 2 }] });
+      const id = doc.body.data.id;
+      const answers = {
+        receipt, doc,
+        mir: await call('POST', `/api/warehouses/movements/${receipt.body.data.movement.id}/mir`, 'keeper', { result: 'accepted' }),
+        edited: await call('PUT', `/api/inventory/issues/${id}`, 'keeper', { notes: 'n' }),
+        posted: await call('POST', `/api/inventory/issues/${id}/post`, 'keeper'),
+        reorder: await call('PUT', `/api/warehouses/${whA}/stock/${m}/reorder-level`, 'keeper', { reorder_level: 1 }),
+      };
+      const reads = [`/api/warehouses/${whA}`, `/api/warehouses/${whA}/movements?material_id=${m}`, `/api/inventory/issues/${id}`,
+        `/api/v1/inventory/warehouses/${whA}`, `/api/v1/inventory/warehouses/${whA}/movements?material_id=${m}`, `/api/v1/inventory/issues/${id}`,
+        '/api/warehouses', '/api/warehouses/reservations', '/api/warehouses/transfers', '/api/inventory/lots', '/api/inventory/lots/expiring',
+        '/api/inventory/issues', '/api/materials/requirements', '/api/materials/recipes', '/api/materials/replenishment/alerts', '/api/materials/replenishment/open-requirements'];
+      for (const path of reads) for (const who of ['keeper', 'keeperA']) {
+        answers[`${who} ${path}`] = await call('GET', path, who);
+      }
+      for (const [name, r] of Object.entries(answers)) {
+        expect([name, r.status < 300, costKeys(r.body)]).toEqual([name, true, []]);
+      }
+      for (const who of ['buyer', 'finance', 'owner']) {
+        const lines = (await call('GET', `/api/inventory/issues/${id}`, who)).body.data.lines;
+        expect([who, Number(lines[0].unit_cost) > 0]).toEqual([who, true]);
+        const rows = (await call('GET', `/api/warehouses/${whA}`, who)).body.data.stock;
+        expect([who, Number(rows.find((r) => r.item_id === m).avg_unit_cost) > 0]).toEqual([who, true]);
+      }
+    });
+
+    test('previewing the storekeeper role hides the costs from the owner too', async () => {
+      const m = await makeItem(); await stock(whA, m, 1);
+      const token = tokens.signPreview({ user: { id: users.owner.id, token_version: 0 }, role: 'storekeeper', scopedProjectIds: [] });
+      users.preview = { id: users.owner.id, token };
+      const seen = await call('GET', `/api/warehouses/${whA}`, 'preview');
+      expect([seen.status, costKeys(seen.body)]).toEqual([200, []]);
+    });
+  });
 });
