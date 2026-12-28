@@ -34,9 +34,10 @@ test('project operations exposes every expanded module', async ({ page }) => {
     history.pushState({}, '', '/projects/1/operations');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect(page.getByRole('heading', { name: 'Project operations' })).toBeVisible();
-  for (const name of ['Material planning', 'Inventory', 'Procurement', 'Commercial', 'Valuations', 'Retention', 'Finance']) {
-    await expect(page.getByRole('tab', { name })).toBeVisible();
+  const sections = page.getByRole('navigation', { name: 'Commercial pages' });
+  await sections.getByRole('button', { name: 'More' }).click();
+  for (const name of ['Procurement', 'Material planning', 'Warehouses', 'Valuations', 'Budget & forecast', 'Finance', 'Retention']) {
+    await expect(sections.getByRole('link', { name })).toBeVisible();
   }
 });
 

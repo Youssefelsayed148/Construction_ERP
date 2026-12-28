@@ -1,11 +1,11 @@
 import { formatNumber, localizedName } from '../utils/formatters';
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
 import ConfirmDialog from '../components/common/ConfirmDialog';
-import { ArrowLeft, Plus, Edit, Trash2, ChevronDown, ChevronRight, FileText } from 'lucide-react';
+import { Plus, Edit, Trash2, ChevronDown, ChevronRight, FileText } from 'lucide-react';
 import { formatCurrency, formatPercent } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
 
@@ -47,7 +47,6 @@ function itemCompletion(i) {
 
 function BOQ() {
   const { id: projectId } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
   const [sections, setSections] = useState([]);
   const sectionsLength = useRef(0); sectionsLength.current = sections.length;
@@ -152,31 +151,16 @@ function BOQ() {
 
   return (
     <div className="page-container">
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <button className="btn" onClick={() => navigate(`/projects/${projectId}`)}>
-            <ArrowLeft size={16} />
-          </button>
-          <div>
-            <h1>{t('common.nav.boq')}</h1>
-            <p style={{ color: 'var(--color-text-secondary)' }}>
-              {t('boq.system.billOfQuantitiesForProject')}
-            </p>
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button className="btn btn-outline" onClick={() => { setEditingSection(null); setShowSectionModal(true); }}>
-            <Plus size={16} />
-            {t('boq.system.addSection')}
-          </button>
-          <button className="btn btn-primary" onClick={() => { setEditingItem(null); setShowItemModal(true); loadMasterItems(); }}>
-            <Plus size={16} />
-            {t('boq.system.addItem')}
-          </button>
-        </div>
+      <div className="project-page-actions">
+        <button className="btn btn-outline" onClick={() => { setEditingSection(null); setShowSectionModal(true); }}>
+          <Plus size={16} />
+          {t('boq.system.addSection')}
+        </button>
+        <button className="btn btn-primary" onClick={() => { setEditingItem(null); setShowItemModal(true); loadMasterItems(); }}>
+          <Plus size={16} />
+          {t('boq.system.addItem')}
+        </button>
       </div>
-
-      <div className="level-line" />
 
       <div className="stats-grid">
         <div className="stat-card">
@@ -367,7 +351,7 @@ function BOQSectionTree({
                 </thead>
                 <tbody>
                   {sectionItems.map(it => (
-                    <tr key={it.id}>
+                    <tr key={it.id} data-item-id={it.id}>
                       <td style={{ fontFamily: 'monospace', color: 'var(--color-accent)', fontSize: '12px' }}>{it.code}</td>
                       <td style={{ fontSize: '13px' }}>{itemDesc(it)}</td>
                       <td style={{ color: 'var(--color-text-secondary)', fontSize: '12px' }}>{unitLabel(it.unit)}</td>

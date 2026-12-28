@@ -17,48 +17,88 @@
     },
     "groups": {
       "overview": "نظرة عامة",
-      "scope": "النطاق والتخطيط",
-      "site": "الموقع والجودة",
-      "procurement": "المشتريات والتكلفة",
-      "documents": "المستندات والتقارير",
-      "handover": "التسليم والمبيعات"
+      "plan": "التخطيط",
+      "site": "الموقع",
+      "quality": "الجودة والسلامة",
+      "commercial": "الشؤون التجارية",
+      "documents": "المستندات",
+      "handover": "التسليم"
     },
+    "unnamed": "مشروع {id}",
     "tabs": {
       "boq": "جدول الكميات",
       "locations": "المواقع والكميات",
-      "schedule": "الجدولة",
-      "site": "إدارة الموقع",
-      "siteWorkspace": "مساحة عمل الموقع",
       "workOrders": "أوامر العمل",
-      "qhse": "الجودة والسلامة",
-      "hse": "الصحة والسلامة",
-      "operations": "المواد والمشتريات",
-      "documents": "المستندات",
       "reports": "التقارير",
-      "handover": "التسليم والإغلاق",
       "units": "الوحدات والمبيعات"
+    },
+    "sections": {
+      "schedule": {
+        "activities": "الجدول الزمني",
+        "views": "تحليل الجدول",
+        "baselines": "خطوط الأساس"
+      },
+      "site": {
+        "today": "اليوم",
+        "reports": "التقارير اليومية",
+        "instructions": "التعليمات",
+        "visits": "زيارات الموقع"
+      },
+      "qhse": {
+        "ncrs": "عدم المطابقة",
+        "tests": "الاختبارات",
+        "wirs": "طلبات الفحص",
+        "itp": "خطط الفحص",
+        "punch": "قائمة الملاحظات",
+        "incidents": "الحوادث",
+        "inspections": "تفتيش السلامة",
+        "capa": "الإجراءات التصحيحية",
+        "certificates": "الشهادات",
+        "mockups": "النماذج التجريبية",
+        "calibration": "المعايرة"
+      },
+      "hse": {
+        "permits": "تصاريح العمل",
+        "incidents": "الحوادث",
+        "nearmisses": "الأحداث الوشيكة",
+        "dashboard": "ملخص السلامة",
+        "jsa": "تحليل سلامة العمل والمخاطر",
+        "registers": "سجلات السلامة"
+      },
+      "operations": {
+        "procurement": "المشتريات",
+        "materials": "تخطيط المواد",
+        "inventory": "المخازن",
+        "valuations": "المستخلصات",
+        "commercial": "الميزانية والتوقعات",
+        "finance": "المالية",
+        "retention": "المبالغ المحتجزة"
+      },
+      "documents": {
+        "library": "المكتبة",
+        "rfis": "طلبات المعلومات",
+        "submittals": "الاعتمادات",
+        "register": "سجلات المستندات",
+        "transmittals": "مذكرات الإرسال",
+        "correspondence": "المراسلات",
+        "search": "البحث في كل السجلات"
+      },
+      "handover": {
+        "lifecycle": "مراحل التسليم",
+        "package": "حزمة التسليم",
+        "assets": "سجل الأصول",
+        "warranties": "الضمانات",
+        "claims": "مطالبات الضمان"
+      }
     }
   },
   "operations": {
-    "title": "عمليات المشروع",
-    "description": "المواد والمخزون والمشتريات والرقابة التجارية والمالية في مساحة عمل مرتبطة بالمشروع.",
-    "project": "المشروع",
     "refresh": "تحديث",
-    "modules": "وحدات عمليات المشروع",
     "noRecords": "لا توجد سجلات لهذا المشروع بعد.",
     "loadError": "تعذر تحميل قسم المشروع. حدّث الصفحة وحاول مرة أخرى.",
     "warehouse": "مخزن",
     "projectWarehouse": "مخزن المشروع",
     "openInventory": "فتح المخزون",
-    "tabs": {
-      "materials": "تخطيط المواد",
-      "inventory": "المخزون",
-      "procurement": "المشتريات",
-      "commercial": "التجارة والعقود",
-      "valuations": "المستخلصات",
-      "retention": "الاستقطاع المحتجز",
-      "finance": "المالية"
-    },
     "fields": {
       "material": "المادة",
       "location": "الموقع",
@@ -156,7 +196,6 @@
     "pm": "مدير المشروع:",
     "totalUnits": "إجمالي الوحدات",
     "soldValue": "مبيعات",
-    "buildingsUnitInventorySalesStatus": "المباني والوحدات وحالة البيع",
     "addBuilding": "إضافة مبنى",
     "noBuildingsYetAddYourFirstBuilding": "لا توجد مبانٍ. أضف أول مبنى.",
     "deleteUnit": "حذف الوحدة {code}؟",

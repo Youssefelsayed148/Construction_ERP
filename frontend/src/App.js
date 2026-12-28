@@ -41,7 +41,6 @@ const ProjectDetail = lazyPage(() => import('./pages/ProjectDetail'));
 const BOQ = lazyPage(() => import('./pages/BOQ'));
 const WorkOrders = lazyPage(() => import('./pages/WorkOrders'));
 const SiteManagement = lazyPage(() => import('./pages/SiteManagement'));
-const SiteWorkspace = lazyPage(() => import('./pages/SiteWorkspace'));
 const QHSE = lazyPage(() => import('./pages/QHSE'));
 const HSE = lazyPage(() => import('./pages/HSE'));
 const Schedule = lazyPage(() => import('./pages/Schedule'));
@@ -56,12 +55,12 @@ const ProjectOperations = lazyPage(() => import('./pages/ProjectOperations'));
 const Settings = lazyPage(() => import('./pages/Settings'));
 const ChangePassword = lazyPage(() => import('./pages/ChangePassword'));
 
-// The daily report works without a connection, so its screens are fetched while there still is one.
+// The daily report works without a connection, so its screen is fetched while there still is one.
 function OfflinePages() {
   const mayReport = can(useSessionUser(), 'site');
   useEffect(() => {
     if (!mayReport) return undefined;
-    const timer = setTimeout(() => [SiteManagement, SiteWorkspace].forEach((Page) => Page.preload()), 3000);
+    const timer = setTimeout(() => SiteManagement.preload(), 3000);
     return () => clearTimeout(timer);
   }, [mayReport]);
   return null;
@@ -106,6 +105,12 @@ function ApprovalsRedirect() {
   const params = new URLSearchParams(useLocation().search);
   params.set('tab', 'approvals');
   return <Navigate to={`/my-actions?${params}`} replace />;
+}
+
+// The day's site summary is the first section of the Site page.
+function SiteWorkspaceRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/projects/${id}/site?tab=today`} replace />;
 }
 
 function AdminIndex() {
@@ -179,13 +184,13 @@ function App() {
           {/* Phase 5: the 11-step creation wizard. Declared before the :id
               route so "new" is never read as a project id. */}
           <Route path="projects/new" element={guarded((user) => isInternal(user) && whenKnown((u) => can(u, 'projects', 'create'))(user), <ProjectWizard />)} />
-          {/* Project page: tabbed shell (six groups, utils/projectNav.js); sub-page URLs are unchanged. */}
+          {/* Project page: header and two rows of navigation (utils/projectNav.js); sub-page URLs are unchanged. */}
           <Route path="projects/:id" element={<ProjectShell />}>
             <Route index element={projectPage('', <ProjectDetail />)} />
             <Route path="boq" element={projectPage('boq', <BOQ />)} />
             <Route path="work-orders" element={projectPage('work-orders', <WorkOrders />)} />
             <Route path="site" element={projectPage('site', <SiteManagement />)} />
-            <Route path="site-workspace" element={projectPage('site-workspace', <SiteWorkspace />)} />
+            <Route path="site-workspace" element={projectPage('site-workspace', <SiteWorkspaceRedirect />)} />
             <Route path="operations" element={projectPage('operations', <ProjectOperations />)} />
             <Route path="locations" element={projectPage('locations', <LocationDashboard />)} />
             <Route path="qhse" element={projectPage('qhse', <QHSE />)} />

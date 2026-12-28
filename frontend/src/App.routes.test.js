@@ -79,6 +79,22 @@ describe('route guard', () => {
     expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ tab: 'approvals', item: '7' });
   });
 
+  test('old project links arrive: site workspace on the Site page, incidents on the HSE page with the linked record', async () => {
+    await open('/projects/5/site-workspace', user('site_engineer'));
+    expect(window.location.pathname + window.location.search).toBe('/projects/5/site?tab=today');
+    await act(async () => root.unmount()); root = createRoot(container);
+    await open('/projects/5/qhse?tab=incidents&item=9', user('site_engineer'));
+    expect(window.location.pathname + window.location.search).toBe('/projects/5/hse?tab=incidents&item=9');
+    expect(calls().some((url) => url.includes('/hse/incidents'))).toBe(true);
+  });
+
+  test('without a connection the Site page opens on the daily reports', async () => {
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await open('/projects/5/site', user('site_engineer'));
+    online.mockRestore();
+    expect(window.location.search).toBe('?tab=reports');
+  });
+
   test('/admin opens the first permitted area', async () => {
     await open('/admin', user('storekeeper'));
     expect(window.location.pathname).toBe('/admin/inventory-documents');

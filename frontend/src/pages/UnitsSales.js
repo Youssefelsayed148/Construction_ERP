@@ -1,10 +1,10 @@
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Plus, Building2, LayoutGrid, Trash2 } from 'lucide-react';
+import { Plus, Building2, LayoutGrid, Trash2 } from 'lucide-react';
 import { formatCurrency, localizedName } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
 
@@ -56,7 +56,6 @@ const BUILDING_STATUS_LABELS = {
 
 function UnitsSales() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
   const [buildings, setBuildings] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = buildings.length;
@@ -99,23 +98,12 @@ function UnitsSales() {
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}>
-          <ArrowLeft size={16} />
-        </button>
-        <div style={{ flex: 1 }}>
-          <h1>{t('projects.nav.tabs.units')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('projects.system.buildingsUnitInventorySalesStatus')}
-          </p>
-        </div>
+      <div className="project-page-actions">
         <button className="btn btn-primary" onClick={() => setBuildingModal(true)}>
           <Plus size={16} />
           {t('projects.system.addBuilding')}
         </button>
       </div>
-
-      <div className="level-line" />
 
       <div className="stats-grid">
         {summaryCards.map((c, i) => (
@@ -270,7 +258,7 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
       ) : (
         <div className="responsive-grid responsive-grid--auto-210" style={{ gap: '12px' }}>
           {filtered.map(u => (
-            <div key={u.id} style={{
+            <div key={u.id} data-item-id={u.id} style={{
               border: '1px solid var(--color-surface-raised)',
               borderLeft: `3px solid ${UNIT_STATUS_COLOR[u.status]}`,
               borderRadius: 'var(--radius-md)', padding: '12px',

@@ -101,6 +101,8 @@
     "permitsIncidentsSafetyRegisters": "التصاريح والحوادث والسجلات السلامة",
     "save": "حفظ",
     "site": "الموقع",
-    "personalProtectiveEquipment": "معدات الوقاية الشخصية"
+    "personalProtectiveEquipment": "معدات الوقاية الشخصية",
+    "incidentType": "النوع (سقوط، جرح...)",
+    "correctiveAction": "الإجراء التصحيحي"
   }
 }

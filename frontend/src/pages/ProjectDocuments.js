@@ -2,10 +2,11 @@ import { formatDate as sharedDate } from '../utils/formatters';
 import { translateEnum } from '../i18n/enums';
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Plus, Search, X, FileText, FolderOpen, MessageSquare, PackageCheck, History, CheckCircle, XCircle, Upload, Download, AlertTriangle } from 'lucide-react';
+import useProjectSection from '../components/project/useProjectSection';
+import { Plus, Search, X, FileText, FolderOpen, MessageSquare, PackageCheck, History, CheckCircle, XCircle, Upload, Download, AlertTriangle } from 'lucide-react';
 import { RegisterTab, TransmittalsTab, CorrespondenceTab, DocSearchTab } from './DocControlExtended';
 import DocumentUpload from '../components/DocumentUpload';
 import { openProtectedFile } from '../components/ProtectedMedia';
@@ -64,46 +65,11 @@ const SUBMITTAL_NEXT_STAGES = {
 
 function ProjectDocuments() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
-  const [tab, setTab] = useState('library');
-
-  const TABS = [
-    { key: 'library', icon: FolderOpen, label: t('documentControl.system.documentLibrary') },
-    { key: 'rfis', icon: MessageSquare, label: t('documentControl.system.rfis') },
-    { key: 'submittals', icon: PackageCheck, label: t('documentControl.system.submittals') },
-    { key: 'register', icon: FileText, label: t('documentControl.system.controlledRegisters') },
-    { key: 'transmittals', icon: Upload, label: t('documentControl.system.transmittals') },
-    { key: 'correspondence', icon: MessageSquare, label: t('documentControl.correspondence') },
-    { key: 'search', icon: Search, label: t('documentControl.system.crossSearch') },
-  ];
+  const tab = useProjectSection(id, 'documents');
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}>
-          <ArrowLeft size={16} />
-        </button>
-        <div>
-          <h1>{t('documentControl.system.documentControl')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('documentControl.system.documentsVersionsRfisSubmittals')}
-          </p>
-        </div>
-      </div>
-
-      <div className="level-line" />
-
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        {TABS.map(tb => (
-          <button key={tb.key} className={`btn ${tab === tb.key ? 'btn-primary' : ''}`}
-            style={{ padding: '6px 16px', fontSize: '13px' }} onClick={() => setTab(tb.key)}>
-            <tb.icon size={14} />
-            {tb.label}
-          </button>
-        ))}
-      </div>
-
       {tab === 'library' && <LibraryTab projectId={id} locale={locale} t={t} />}
       {tab === 'rfis' && <RfisTab projectId={id} locale={locale} t={t} />}
       {tab === 'submittals' && <SubmittalsTab projectId={id} locale={locale} t={t} />}
@@ -206,7 +172,7 @@ function LibraryTab({ projectId, locale, t }) {
             </thead>
             <tbody>
               {documents.map(doc => (
-                <tr key={doc.id}>
+                <tr key={doc.id} data-item-id={doc.id}>
                   <td style={{ fontWeight: 500 }}>
                     <a href="#open-file" onClick={e => { e.preventDefault(); openFile(doc.file_url); }} style={{ color: 'var(--color-accent)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                       <FileText size={14} />
@@ -569,7 +535,7 @@ function RfisTab({ projectId, locale, t }) {
             </thead>
             <tbody>
               {rfis.map(r => (
-                <tr key={r.id}>
+                <tr key={r.id} data-item-id={r.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{r.rfi_number}</td>
                   <td style={{ fontWeight: 500 }}>
                     {r.subject}
@@ -823,7 +789,7 @@ function SubmittalsTab({ projectId, locale, t }) {
             </thead>
             <tbody>
               {submittals.map(s => (
-                <tr key={s.id}>
+                <tr key={s.id} data-item-id={s.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{s.submittal_number}</td>
                   <td style={{ fontWeight: 500 }}>
                     {s.title}

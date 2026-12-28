@@ -9,7 +9,7 @@ import { mainMenuItems } from '../components/layout/Sidebar';
 import { permittedAdminAreas } from '../pages/AdminWorkspace';
 import { canOpenPage, isMenuItemVisible } from './access';
 import { portalFamilyOf } from './portalFamily';
-import { canOpenProjectPage, visibleGroups } from './projectNav';
+import { canOpenProjectPage, groupEntries, pageSections, visibleGroups } from './projectNav';
 
 const userFor = (role, extra = []) => {
   const grants = [...new Set([...fixture.roles[role], ...extra])].map((entry) => entry.split(':'));
@@ -24,7 +24,7 @@ const ORDER = 'my-actions dashboard projects inventory deliveries reservations p
 const inMenuOrder = (list) => list.split(' ').sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).join(' ');
 const LEGACY_MAIN = 'my-actions dashboard projects inventory deliveries reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal notification-preferences';
 const ALL_MAIN = inMenuOrder(`${LEGACY_MAIN} admin settings agent-activity`);
-const ALL_PROJECT = 'overview boq locations schedule site site-workspace work-orders qhse hse operations documents reports handover units';
+const ALL_PROJECT = 'overview schedule boq locations site work-orders qhse hse operations units documents reports handover';
 
 const MAIN = {
   owner: ALL_MAIN, admin: ALL_MAIN, owner_ceo: ALL_MAIN, coo: ALL_MAIN,
@@ -46,18 +46,18 @@ const MAIN = {
 };
 const PROJECT = {
   owner: ALL_PROJECT, admin: ALL_PROJECT, owner_ceo: ALL_PROJECT, coo: ALL_PROJECT, project_manager: ALL_PROJECT, finance_manager: ALL_PROJECT,
-  site_manager: 'overview boq locations schedule site site-workspace work-orders qhse hse documents reports',
-  site_engineer: 'overview boq locations schedule site site-workspace work-orders qhse hse documents',
-  qa_qc_manager: 'overview schedule site site-workspace work-orders qhse hse documents reports handover',
-  hse_manager: 'overview schedule site site-workspace qhse hse reports',
+  site_manager: 'overview schedule boq locations site work-orders qhse hse documents reports',
+  site_engineer: 'overview schedule boq locations site work-orders qhse hse documents',
+  qa_qc_manager: 'overview schedule site work-orders qhse hse documents reports handover',
+  hse_manager: 'overview schedule site qhse hse reports',
   procurement_manager: 'overview operations reports',
   procurement_officer: 'overview operations',
   storekeeper: 'overview locations',
   // The accountants hold no projects grant, so they have no way into a project; the API refuses the project itself.
   accountant_ap: 'operations reports',
   accountant_ar: 'operations reports',
-  quantity_surveyor: 'overview boq locations schedule operations documents reports',
-  commercial_manager: 'overview boq locations operations reports units',
+  quantity_surveyor: 'overview schedule boq locations operations documents reports',
+  commercial_manager: 'overview boq locations operations units reports',
   contracts_manager: 'overview boq operations documents reports',
   hr_manager: 'overview reports',
 };
@@ -104,6 +104,31 @@ describe('tabs per role from the migrated grants', () => {
       for (const tab of ALL_PROJECT.split(' ')) {
         expect([role, tab, canOpenProjectPage(user, 5, tab === 'overview' ? '' : tab)]).toEqual([role, tab, shown.includes(tab)]);
       }
+    }
+  });
+
+  test('incidents have one place, and no role that could open them lost them', () => {
+    const quality = (role) => {
+      const user = userFor(role);
+      const group = visibleGroups(user, 5, 'mixed').find((entry) => entry.key === 'quality');
+      return group ? groupEntries(group, user, 5).map((entry) => entry.key).filter((key) => key.endsWith('/incidents')) : [];
+    };
+    for (const role of Object.keys(fixture.roles)) {
+      const holds = (module) => fixture.roles[role].some((grant) => [`${module}:view`, `${module}:*`, '*:*'].includes(grant));
+      expect([role, quality(role)]).toEqual([role, holds('hse') ? ['hse/incidents'] : holds('qhse') ? ['qhse/incidents'] : []]);
+    }
+    expect(quality('pmc_manager')).toEqual(['qhse/incidents']);
+    // Reporting and moving an incident on the HSE page both need hse:create: nobody who did it on the quality page lacks it.
+    for (const role of Object.keys(fixture.roles).filter((key) => fixture.roles[key].includes('hse:view') && fixture.roles[key].some((grant) => /^qhse:(create|edit)$/.test(grant)))) {
+      expect([role, fixture.roles[role].includes('hse:create')]).toEqual([role, true]);
+    }
+  });
+
+  test('commercial sections follow the grant of each module', () => {
+    const sections = (role) => pageSections(userFor(role), 5, 'operations').map((section) => section.key);
+    for (const role of ['procurement_officer', 'quantity_surveyor', 'commercial_manager', 'finance_manager']) {
+      const modules = { procurement: 'procurement', materials: 'materials', inventory: 'warehouses', valuations: 'invoices', commercial: 'commercial', finance: 'finance', retention: 'finance-ledger' };
+      expect([role, sections(role)]).toEqual([role, Object.keys(modules).filter((key) => fixture.roles[role].includes(`${modules[key]}:view`))]);
     }
   });
 

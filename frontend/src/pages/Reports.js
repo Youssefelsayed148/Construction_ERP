@@ -5,11 +5,11 @@ import { apiFetch, apiResponseJson } from '../services/apiClient';
 // columns shown are exactly what the server returned for this user.
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Save, Package } from 'lucide-react';
+import { Save, Package } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
@@ -38,7 +38,6 @@ function download(url, filename) {
 
 export default function Reports() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t } = useLocale();
   const [catalog, setCatalog] = useState(null);
   const [savedViews, setSavedViews] = useState([]);
@@ -128,17 +127,6 @@ export default function Reports() {
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(id ? `/projects/${id}` : '/dashboard')}><ArrowLeft size={16} /></button>
-        <div>
-          <h1>{t('reports.title')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('reports.system.catalogExportsSavedViewsSchedules')}
-          </p>
-        </div>
-      </div>
-      <div className="level-line" />
-
       {loading || !catalog ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><span className="spinner" /></div>
       ) : (

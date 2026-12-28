@@ -118,7 +118,7 @@ export default function QHSECertificatesTab({ projectId, t }) {
             <th>{t('qhse.certificates.type')}</th><th>{t('qhse.certificates.expiryDate')}</th>
             <th>{t('qhse.certificates.status')}</th><th>{t('common.actions')}</th>
           </tr></thead><tbody>
-            {rows.map((row) => <tr key={row.id}>
+            {rows.map((row) => <tr key={row.id} data-item-id={row.id}>
               <td>{row.certificate_number}</td><td>{row.title}</td>
               <td>{t(`qhse.certificates.types.${row.certificate_type}`)}</td>
               <td>{row.expiry_date || '—'}</td><td>{t(`qhse.certificates.statuses.${row.status}`)}</td>

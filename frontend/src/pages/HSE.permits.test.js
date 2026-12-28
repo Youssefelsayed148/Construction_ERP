@@ -24,9 +24,7 @@ describe('permit approval rules on the HSE screen', () => {
     });
     jest.spyOn(window, 'alert').mockImplementation(() => {});
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/hse']}><Routes><Route path="/projects/:id/hse" element={<HSE />} /></Routes></MemoryRouter>); });
-    await flush();
-    await act(async () => { button('hse.system.permits').click(); });
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/hse?tab=permits']}><Routes><Route path="/projects/:id/hse" element={<HSE />} /></Routes></MemoryRouter>); });
     await flush();
   });
   afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.restoreAllMocks(); });

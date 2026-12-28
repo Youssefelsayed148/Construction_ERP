@@ -38,10 +38,7 @@ describe('ProjectDocuments RFI impacts', () => {
   });
 
   test('raises an RFI with selected project references and nullable cost/schedule impacts', async () => {
-    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/documents']}><Routes><Route path="/projects/:id/documents" element={<ProjectDocuments />} /></Routes></MemoryRouter>); });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const rfisTab = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('RFIs'));
-    await act(async () => { rfisTab.click(); });
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/documents?tab=rfis']}><Routes><Route path="/projects/:id/documents" element={<ProjectDocuments />} /></Routes></MemoryRouter>); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.textContent).toContain('documentControl.rfiImpacts.location: East tower');
     expect(container.textContent).toContain('documentControl.rfiImpacts.workPackage: WP-23');
@@ -105,19 +102,18 @@ describe('ProjectDocuments RFI impacts', () => {
     });
   });
 
-  const openTab = async (label, rows) => {
+  const openTab = async (tab, rows) => {
     const base = global.fetch.getMockImplementation();
     global.fetch.mockImplementation(async (url, options = {}) => (!options.method && rows[String(url).split('?')[0]]
       ? { ok: true, json: async () => ({ success: true, data: rows[String(url).split('?')[0]] }) } : base(url, options)));
-    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/documents']}><Routes><Route path="/projects/:id/documents" element={<ProjectDocuments />} /></Routes></MemoryRouter>); });
-    await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent.includes(label)).click(); });
+    await act(async () => { root.render(<MemoryRouter initialEntries={[`/projects/7/documents?tab=${tab}`]}><Routes><Route path="/projects/:id/documents" element={<ProjectDocuments />} /></Routes></MemoryRouter>); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   };
   const click = async (selector, text) => act(async () => { [...container.querySelectorAll(selector)].find((button) => button.textContent.includes(text)).click(); });
   const posts = () => global.fetch.mock.calls.filter(([, request]) => request.method === 'POST').map(([url, request]) => [url, request.body ? JSON.parse(request.body) : undefined]);
 
   test('answers an RFI through the staged response register and reloads the list', async () => {
-    await openTab('RFIs', { '/api/docs/rfis': [{ id: 40, rfi_number: 'RFI-040', subject: 'Beam', status: 'discipline_review', revision: 2 }] });
+    await openTab('rfis', { '/api/docs/rfis': [{ id: 40, rfi_number: 'RFI-040', subject: 'Beam', status: 'discipline_review', revision: 2 }] });
     await click('tbody button', 'Answer');
     await fill('.modal textarea', 'Use sleeve type B. ');
     const listed = global.fetch.mock.calls.filter(([url]) => String(url).includes('/docs/rfis?')).length;
@@ -128,7 +124,7 @@ describe('ProjectDocuments RFI impacts', () => {
   });
 
   test('closes an acknowledged RFI through the register and an answered one through document control', async () => {
-    await openTab('RFIs', { '/api/docs/rfis': [
+    await openTab('rfis', { '/api/docs/rfis': [
       { id: 40, rfi_number: 'RFI-040', subject: 'A', status: 'acknowledged' },
       { id: 41, rfi_number: 'RFI-041', subject: 'B', status: 'answered' },
     ] });
@@ -140,7 +136,7 @@ describe('ProjectDocuments RFI impacts', () => {
   });
 
   test('issues a final submittal response with a response code', async () => {
-    await openTab('Submittals', { '/api/docs/submittals': [{ id: 51, submittal_number: 'SUB-051', title: 'Tiles', status: 'reviewer', revision_number: 1 }] });
+    await openTab('submittals', { '/api/docs/submittals': [{ id: 51, submittal_number: 'SUB-051', title: 'Tiles', status: 'reviewer', revision_number: 1 }] });
     await click('tbody button', 'Review');
     await click('.modal-footer button', 'common.save');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -148,7 +144,7 @@ describe('ProjectDocuments RFI impacts', () => {
   });
 
   test('creates a submittal with exactly the fields the route accepts', async () => {
-    await openTab('Submittals', { '/api/docs/submittals': [] });
+    await openTab('submittals', { '/api/docs/submittals': [] });
     await click('button', 'New Submittal');
     await fill('.modal input', 'Tile sample');
     await click('.modal-footer button', 'common.save');

@@ -24,9 +24,8 @@ describe('NCR closure rules on the quality screen', () => {
     });
     jest.spyOn(window, 'alert').mockImplementation(() => {});
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/qhse']}><Routes><Route path="/projects/:id/qhse" element={<QHSE />} /></Routes></MemoryRouter>); });
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/qhse?tab=ncrs']}><Routes><Route path="/projects/:id/qhse" element={<QHSE />} /></Routes></MemoryRouter>); });
     await flush();
-    await act(async () => { button('qhse.system.ncrs').click(); });
     await flush();
   });
   afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.restoreAllMocks(); });

@@ -1,12 +1,12 @@
 import { translateEnum } from '../i18n/enums';
 import { apiFetch, apiResponseJson } from '../services/apiClient';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Camera, Sun, Users, Truck, HardHat, ClipboardList, AlertTriangle, StickyNote, Play } from 'lucide-react';
+import { Camera, Sun, Users, Truck, HardHat, ClipboardList, AlertTriangle, StickyNote, Play } from 'lucide-react';
 
 // Phase 15 — the site-engineer home screen. Everything on it comes from ONE
 // backend assembly (GET /api/projects/:id/workspace); the daily report is
@@ -77,7 +77,7 @@ function SiteWorkspace() {
 
   const load = useCallback(() => {
     fetchApi(`${API_URL}/projects/${id}/workspace?date=${today}`)
-      .then(r => setData(r.data))
+      .then(r => { setData(r.data); setError(null); })
       .catch(e => setError(e));
     fetchApi(`${API_URL}/projects/${id}/sticky-notes?limit=200&offset=0`)
       .then(r => { setNotes(r.data || []); setNotesTotalCount(r.totalCount ?? null); })
@@ -151,23 +151,29 @@ function SiteWorkspace() {
     fetchApi(`${API_URL}/projects/${id}/site-reports/assemble`, {
       method: 'POST',
       body: JSON.stringify({ report_date: today, narrative, issues_blockers: issues, next_day_plan: plan }),
-    }).then(() => navigate(`/projects/${id}/site`))
+    }).then(() => navigate(`/projects/${id}/site?tab=reports`))
       .catch(e => setError(e));
   };
 
-  if (error) return <div className="page-container"><div className="alert alert-danger">{errorMessage(error, translate)}</div></div>;
-  if (!data || !data.activities) return <div className="page-container"><p>{translate('site.system.loadingWorkspace')}</p></div>;
+  // This summary needs the network; the daily reports beside it do not.
+  if (error && !data) {
+    return (
+      <div className="alert alert-danger" role="alert">
+        <p>{errorMessage(error, translate)}</p>
+        <button className="btn" onClick={load}>{translate('common.states.retry')}</button>{' '}
+        <Link className="btn" to={`/projects/${id}/site?tab=reports`}>{translate('site.system.dailyReports')}</Link>
+      </div>
+    );
+  }
+  if (!data || !data.activities) return <p role="status">{translate('site.system.loadingWorkspace')}</p>;
 
   return (
-    <div className="page-container">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button className="btn btn-secondary btn-sm" onClick={() => navigate(-1)}><ArrowLeft size={14} /></button>
-          <h1 style={{ fontSize: 20, margin: 0 }}>{translate('site.system.siteEngineerWorkspace')}</h1>
-        </div>
+    <div>
+      {error && <div className="alert alert-danger" role="alert">{errorMessage(error, translate)}</div>}
+      <div className="project-page-actions">
         <input ref={photoInput} type="file" accept="image/*" capture="environment" onChange={selectPhoto} style={{ display: 'none' }} />
         <button className="btn btn-primary btn-sm" disabled={uploadingPhoto} onClick={() => photoInput.current?.click()}>
-          <Camera size={14} style={{ marginRight: 4 }} /> {uploadingPhoto ? translate('site.system.uploading') : (translate('site.system.quickPhoto'))}
+          <Camera size={14} style={{ marginInlineEnd: 4 }} /> {uploadingPhoto ? translate('site.system.uploading') : (translate('site.system.quickPhoto'))}
         </button>
       </div>
 

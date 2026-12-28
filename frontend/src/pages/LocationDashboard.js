@@ -122,17 +122,14 @@ export default function LocationDashboard() {
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h1>{L.title}</h1>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span style={{ fontSize: 13 }}>{L.weightPolicy}:</span>
-          <select className="form-select" style={{ width: 'auto' }} value={weightPolicy} onChange={e => setWeightPolicy(e.target.value)}>
-            {['boq_value', 'planned_quantity', 'manual', 'schedule'].map(p => (
-              <option key={p} value={p}>{L[p] || p}</option>
-            ))}
-          </select>
-          <button className="btn btn-outline" onClick={reload}><RefreshCw size={14} /></button>
-        </div>
+      <div className="project-page-actions">
+        <span style={{ fontSize: 13 }}>{L.weightPolicy}:</span>
+        <select className="form-select" style={{ width: 'auto' }} value={weightPolicy} onChange={e => setWeightPolicy(e.target.value)}>
+          {['boq_value', 'planned_quantity', 'manual', 'schedule'].map(p => (
+            <option key={p} value={p}>{L[p] || p}</option>
+          ))}
+        </select>
+        <button className="btn btn-outline" onClick={reload}><RefreshCw size={14} /></button>
       </div>
 
       {error && <div style={{ color: '#b91c1c', marginBottom: 12 }}>{error}</div>}
