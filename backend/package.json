@@ -9,6 +9,7 @@
     "reconcile": "node src/scripts/reconcile-database.js",
     "report:access": "node src/scripts/access-snapshot.js",
     "report:legacy-roles": "node src/scripts/legacy-role-dry-run.js",
+    "preflight": "node src/scripts/preflight.js",
     "admin:create": "node src/scripts/create-first-owner.js",
     "start:migrated": "npm run migrate && node server.js",
     "staging:env": "node src/scripts/generate-staging-env.js",
