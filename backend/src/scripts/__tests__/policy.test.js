@@ -295,3 +295,13 @@ describe('policy.recordAuditEvent', () => {
     expect(captured[0].params[5]).toBe(1);
   });
 });
+
+describe('policy.recordScopeRule', () => {
+  const rule = (method, path) => policy.recordScopeRule({ method, route: { path } }, 'subcontractors');
+  test('a rule that reads the record from the body applies to the create, not to the list on the same path', () => {
+    expect(rule('POST', '/verifications')).not.toBeNull();
+    expect(rule('POST', '/certificates')).not.toBeNull();
+    expect(rule('GET', '/verifications')).toBeNull();
+    expect(rule('GET', '/verifications/:contractId')).not.toBeNull();
+  });
+});

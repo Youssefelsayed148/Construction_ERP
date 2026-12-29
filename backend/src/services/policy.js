@@ -489,7 +489,10 @@ const RECORD_SCOPE_RULES = Object.freeze({
 // v1 remount and MCP synthetic requests run the handler chain directly, so remountFrom sets policyRoute.
 function recordScopeRule(req, module) {
   const routePath = String(req.policyRoute || req.route?.path || '');
-  return (RECORD_SCOPE_RULES[module] || []).find(([pattern]) => pattern.test(routePath)) || null;
+  // A rule that reads the record from the body belongs to the create: a list on the same path has no body, and
+  // applying it there refused everyone.
+  const reads = String(req.method || '').toUpperCase() === 'GET';
+  return (RECORD_SCOPE_RULES[module] || []).find(([pattern, , , from]) => !(reads && from === 'body') && pattern.test(routePath)) || null;
 }
 
 async function resolveProjectContext(req, module, q = query) {
