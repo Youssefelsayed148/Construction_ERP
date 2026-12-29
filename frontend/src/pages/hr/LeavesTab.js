@@ -106,9 +106,9 @@ export default function LeavesTab({ user }) {
               <tr key={row.id}>
                 <td>{localizedName(row, locale)}</td>
                 <td>{row.leave_type ? L(`types.${row.leave_type}`, { defaultValue: row.leave_type }) : '—'}</td>
-                <td>{formatDate(row.start_date, locale)} – {formatDate(row.end_date, locale)}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{formatDate(row.start_date, locale)} – {formatDate(row.end_date, locale)}</td>
                 <td>{row.start_date && row.end_date ? formatNumber(daysOf(row), { locale }) : '—'}</td>
-                <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.reason || '—'}</td>
+                <td style={{ minWidth: '140px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.reason || '—'}</td>
                 <td><span className={`badge ${BADGES[row.status] || 'badge-info'}`}>{translateStatus(t, row.status)}</span></td>
                 <td>{row.reviewed_by_name || '—'}</td>
                 {mayDecide && <td>{row.status === 'pending' && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
