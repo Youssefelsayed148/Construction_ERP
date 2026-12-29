@@ -90,6 +90,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       await withReason((extra) => request(path, method, { ...payload, ...extra }));
       setNotice(t(`finance.workbench.${successKey}`));
       await load();
+      return true;
     } catch (error) {
       setErrors((old) => ({ ...old, action: t(`errors.${error.message}`, { defaultValue: t('finance.workbench.actionError') }) }));
     } finally { setBusy(''); }
@@ -114,7 +115,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
     run('budget:create', '/commercial/budget-versions', 'POST', {
       project_id: Number(projectId), name: budget.name,
       lines: [{ cost_code_id: numberValue(budget.cost_code_id), amount: Number(budget.amount) }],
-    }, 'created');
+    }, 'created').then((saved) => { if (saved) setBudget({ name: '', cost_code_id: '', amount: '' }); });
   };
 
   const createForecast = (event) => {
@@ -122,7 +123,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
     run('forecast:create', '/commercial/forecast-versions', 'POST', {
       project_id: Number(projectId), name: forecastName,
       lines: forecastLines.map((line) => ({ cost_code_id: numberValue(line.cost_code_id), forecast_amount: Number(line.forecast_amount) })),
-    }, 'created');
+    }, 'created').then((saved) => { if (saved) setForecastName(''); });
   };
 
   const createCreditNote = (event) => {
