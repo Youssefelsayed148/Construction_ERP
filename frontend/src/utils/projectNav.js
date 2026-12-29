@@ -41,6 +41,7 @@ export const PROJECT_GROUPS = [
       { key: 'procurement', permission: ['procurement', 'view'] }, { key: 'materials', permission: ['materials', 'view'] },
       { key: 'inventory', permission: ['warehouses', 'view'] }, { key: 'valuations', permission: ['invoices', 'view'] },
       { key: 'commercial', permission: ['commercial', 'view'] },
+      { key: 'contracts', permission: ['subcontractors', 'view'], alternative: ['commercial', 'view'] },
       { key: 'guarantees', permission: ['commercial', 'view'] }, { key: 'finance', permission: ['finance', 'view'] },
       { key: 'retention', permission: ['finance-ledger', 'view'], more: true },
     ] },
@@ -101,7 +102,7 @@ export function visibleGroups(user, projectId, projectType) {
 export function pageSections(user, projectId, path) {
   const sections = pageAt(path)?.sections || [];
   if (!Array.isArray(user?.policy_permissions)) return sections;
-  return sections.filter((section) => (!section.permission || hasProjectPermission(user, ...section.permission, projectId))
+  return sections.filter((section) => (!section.permission || canOpenTab(user, section, projectId))
     && !(section.unless && hasProjectPermission(user, ...section.unless, projectId)));
 }
 

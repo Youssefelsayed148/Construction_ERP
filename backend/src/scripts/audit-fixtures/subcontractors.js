@@ -9,7 +9,8 @@ const boqItem = async ctx => {
 };
 const contract = async ctx => ctx.api('POST', '/api/subcontractors/contracts', { project_id: ctx.pid, subcontractor_id: (await sub(ctx)).id, contract_value: 1000, scope: 'r02' });
 const verification = async ctx => ctx.api('POST', '/api/subcontractors/verifications', { sub_contract_id: (await contract(ctx)).id, boq_item_id: (await boqItem(ctx)).id, period_from: '2026-10-01', period_to: '2026-10-14', quantity_claimed: 2, quantity_verified: 1 });
-const certificate = async ctx => ctx.api('POST', '/api/subcontractors/certificates', { sub_contract_id: (await contract(ctx)).id, period_from: '2026-10-01', period_to: '2026-10-14', work_value: 500 });
+// Prepared by someone else: its maker may not certify it.
+const certificate = async ctx => ctx.as(await ctx.actor('owner'), 'POST', '/api/subcontractors/certificates', { sub_contract_id: (await contract(ctx)).id, period_from: '2026-10-01', period_to: '2026-10-14', work_value: 500 });
 
 module.exports = {
   ...group(['POST /api/subcontractors'], async ctx => ({ body: { name_ar: `مقاول ${ctx.n()}`, name_en: 'Sub' }, status: 201 })),

@@ -81,12 +81,17 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'payment_application_not_submitted', 'payment_application_cannot_withdraw', 'credit_note_already_void',
   'credit_note_exceeds_outstanding', 'payment_batch_cannot_cancel', 'payment_exceeds_payable',
   'guarantee_not_active', 'insurance_not_active', 'contract_project_mismatch',
+  'sub_certificate_not_found', 'sub_certificate_invalid_step', 'sub_certificate_period_invalid', 'sub_certificate_previous_paid_too_low',
+  'certificate_net_non_positive', 'sub_contract_uses_applications', 'sub_contract_uses_certificates',
+  'contract_party_name_required', 'contract_party_duplicate', 'contract_party_not_found', 'contract_not_found', 'organization_not_found', 'nothing_to_update',
+  'document_cannot_be_submitted', 'document_superseded', 'document_replacement_same', 'document_replacement_not_found',
+  'document_replacement_withdrawn', 'document_replacement_not_approved',
   'project_scope_denied',
   'schedule_activity_not_found', 'schedule_link_self', 'schedule_link_activity_invalid', 'schedule_link_exists', 'schedule_link_circle', 'schedule_link_not_found',
   'schedule_calendar_exists', 'schedule_calendar_invalid', 'schedule_import_invalid', 'schedule_import_empty', 'schedule_import_header',
   'schedule_import_unclosed_quote', 'schedule_import_too_many', 'work_package_unmatched', 'wbs_code_exists', 'wbs_node_in_use', 'wbs_node_not_found',
   'leave_dates_inverted', 'leave_already_decided', 'leave_own_request', 'department_not_found', 'department_code_taken', 'department_ref_missing', 'department_parent_self',
-  'department_parent_cycle', 'bilingual_pair_required', 'organization_not_found', 'bank_account_not_found', 'bank_account_ident_required', 'bank_account_duplicate', 'bank_account_primary_taken', 'bank_account_wrong_organization',
+  'department_parent_cycle', 'bilingual_pair_required', 'bank_account_not_found', 'bank_account_ident_required', 'bank_account_duplicate', 'bank_account_primary_taken', 'bank_account_wrong_organization',
 ]);
 
 function withAuthHeaders(options) {

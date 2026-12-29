@@ -342,5 +342,15 @@
     "delayedPo": "أمر شراء متأخر",
     "abnormalWastage": "هالك غير معتاد",
     "expiringMaterial": "تنتهي صلاحيته قريبًا"
+    },
+  "partyRole": {
+    "employer": "صاحب العمل",
+    "contractor": "المقاول",
+    "engineer": "المهندس الاستشاري",
+    "subcontractor": "مقاول الباطن",
+    "guarantor": "الضامن",
+    "insurer": "شركة التأمين",
+    "supplier": "المورد",
+    "other": "أخرى"
   }
 }

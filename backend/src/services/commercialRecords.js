@@ -10,6 +10,7 @@ const workflowEngine = require('./workflowEngine');
 const engine = require('./commercialEngine');
 const glPosting = require('./glPosting');
 const { bad, conflict, missing } = require('./commercialErrors');
+const { assertNotOnSimpleCertificates } = require('./subCertificates');
 
 const toInt = (v) => (v == null || v === '' ? null : Number(v));
 const toNum = (v) => (v == null ? 0 : Number(v));
@@ -25,6 +26,15 @@ async function listParties(q, { client_contract_id = null, sub_contract_id = nul
       ${conds.length ? `WHERE ${conds.join(' AND ')}` : ''} ORDER BY p.id LIMIT 500`, params)).rows;
 }
 
+const PARTY_ROLES = ['employer', 'contractor', 'engineer', 'subcontractor', 'guarantor', 'insurer', 'supplier', 'other'];
+
+// The table refuses a party that names nobody and the same organization twice in one role.
+function partyError(e, params) {
+  if (e.code === '23505') return conflict('contract_party_duplicate', 'This organization already holds that role on the contract', params);
+  if (e.code === '23514' && e.constraint === 'contract_parties_identified') return bad('contract_party_name_required', 'A party needs an organization or a name', {});
+  return e;
+}
+
 async function addParty(q, data, userId) {
   const existsSql = data.client_contract_id != null ? ['client_contracts', data.client_contract_id] : ['sub_contracts', data.sub_contract_id];
   if (!(await q(`SELECT 1 FROM ${existsSql[0]} WHERE id = $1`, [existsSql[1]])).rows.length) {
@@ -37,18 +47,18 @@ async function addParty(q, data, userId) {
     return (await q(
       `INSERT INTO contract_parties (client_contract_id, sub_contract_id, organization_id, party_role, name_ar, name_en, contact_name, contact_email, share_pct, is_signatory, notes, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-      [data.client_contract_id ?? null, data.sub_contract_id ?? null, data.organization_id ?? null, data.party_role, data.name_ar ?? null, data.name_en ?? null,
+      [data.client_contract_id ?? null, data.sub_contract_id ?? null, data.organization_id ?? null, data.party_role, data.name_ar || null, data.name_en || null,
         data.contact_name ?? null, data.contact_email ?? null, data.share_pct ?? null, data.is_signatory === true, data.notes ?? null, userId])).rows[0];
   } catch (e) {
-    if (e.code === '23505') throw conflict('contract_party_duplicate', 'This organization already holds that role on the contract', { organization_id: data.organization_id, party_role: data.party_role });
-    throw e;
+    throw partyError(e, { organization_id: data.organization_id, party_role: data.party_role });
   }
 }
 
 async function updateParty(q, id, data) {
   const cols = ['party_role', 'name_ar', 'name_en', 'contact_name', 'contact_email', 'share_pct', 'is_signatory', 'notes'].filter((c) => data[c] !== undefined);
   if (!cols.length) throw bad('nothing_to_update', 'No editable field supplied');
-  const row = (await q(`UPDATE contract_parties SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE id = $1 RETURNING *`, [toInt(id), ...cols.map((c) => data[c])])).rows[0];
+  const row = (await q(`UPDATE contract_parties SET ${cols.map((c, i) => `${c} = $${i + 2}`).join(', ')} WHERE id = $1 RETURNING *`, [toInt(id), ...cols.map((c) => (data[c] === '' ? null : data[c]))])
+    .catch((e) => { throw partyError(e, { id }); })).rows[0];
   if (!row) throw missing('contract_party_not_found', `Contract party #${id} not found`, { id });
   return row;
 }
@@ -472,6 +482,7 @@ async function decideCertificate(q, certificateId, user, decision, comment = nul
     if (!contract) throw missing('client_contract_not_found', `Client contract #${cert.client_contract_id} not found`, { id: cert.client_contract_id });
     saved.invoice = await require('./financeEngine').createInvoiceFromCertificate(q, saved, contract.client_id, user);
   } else if (wf.status === 'approved' && cert.party_type === 'subcontractor') {
+    await assertNotOnSimpleCertificates(q, cert.sub_contract_id);
     await glPosting.postSubcontractorCertificate(q, saved, { userId: user.id });
     saved.ledger_posted = true;
   }
@@ -499,7 +510,7 @@ async function voidCertificate(q, certificateId, user, reason) {
 }
 
 module.exports = {
-  listParties, addParty, updateParty,
+  PARTY_ROLES, listParties, addParty, updateParty,
   createGuarantee, listGuarantees, getGuarantee, updateGuarantee, closeGuarantee,
   createInsurance, listInsurances, getInsurance, updateInsurance, cancelInsurance,
   setRate, listRates, convert,

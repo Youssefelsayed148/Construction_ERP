@@ -157,6 +157,16 @@
     "noSubmittals": "No submittals.",
     "submittedTo": "Submitted To",
     "review": "Review",
-    "save": "Save"
+    "save": "Save",
+    "submitForReview": "Send for approval",
+    "submitted": "Sent for approval.",
+    "replace": "Replace with another document",
+    "replaceTitle": "Replace \"{title}\"",
+    "replaceHelp": "The old document is marked as superseded and must not be used any more. This cannot be undone.",
+    "replaceApprovedHelp": "This document is approved, so only approved documents can replace it.",
+    "replacement": "New document",
+    "replaceConfirm": "Replace",
+    "replaced": "Document replaced.",
+    "replacedBy": "Replaced by: {title}"
   }
 }

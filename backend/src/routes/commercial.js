@@ -299,7 +299,7 @@ router.put('/variations/:id', authenticate, authorize(), async (req, res) => {
 
 // --- contract parties ---
 const partySchema = Joi.object({
-  organization_id: Joi.number().integer().allow(null), party_role: Joi.string().required(), name_ar: Joi.string().allow('', null), name_en: Joi.string().allow('', null),
+  organization_id: Joi.number().integer().allow(null), party_role: Joi.string().valid(...records.PARTY_ROLES).required(), name_ar: Joi.string().allow('', null), name_en: Joi.string().allow('', null),
   contact_name: Joi.string().allow('', null), contact_email: Joi.string().email().allow('', null), share_pct: Joi.number().min(0).max(100).allow(null),
   is_signatory: Joi.boolean(), notes: Joi.string().allow('', null),
 });

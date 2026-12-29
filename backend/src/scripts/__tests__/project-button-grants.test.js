@@ -10,7 +10,11 @@ const policy = require('../../services/policy');
 const frontend = path.resolve(__dirname, '../../../../frontend');
 const PAGES = /^(components\/project\/|pages\/(QHSE|QHSEExtended|QHSECertificatesTab|HSE|SiteManagement|SiteWorkspace|WorkOrders|Schedule|Handover|BOQ|LocationDashboard|QuantityReview|ProjectDetail|ProjectDocuments|DocControlExtended|ProjectOperations|Reports|UnitsSales)\.js)/;
 // A part that asks for the grants of the calls its page hands to it.
-const PARTS = { 'pages/ProjectDetail.js': ['components/project/ProjectCalendars.js'], 'pages/Schedule.js': ['components/project/WbsTree.js'] };
+const PARTS = {
+  'pages/ProjectDetail.js': ['components/project/ProjectCalendars.js'],
+  'pages/Schedule.js': ['components/project/WbsTree.js'],
+  'components/project/ProjectContracts.js': ['components/project/ContractParties.js'],
+};
 // The grant depends on one word of the address.
 const ALTERNATIVES = {
   'POST /docs/documents/:id/:action': ['POST /docs/documents/:id/approve', 'POST /docs/documents/:id/reject'],

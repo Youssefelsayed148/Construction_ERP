@@ -342,5 +342,15 @@
     "delayedPo": "Purchase order late",
     "abnormalWastage": "Unusual waste",
     "expiringMaterial": "Expiring soon"
+    },
+  "partyRole": {
+    "employer": "Employer",
+    "contractor": "Contractor",
+    "engineer": "Engineer",
+    "subcontractor": "Subcontractor",
+    "guarantor": "Guarantor",
+    "insurer": "Insurer",
+    "supplier": "Supplier",
+    "other": "Other"
   }
 }

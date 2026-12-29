@@ -7,6 +7,7 @@ import { translateStatus } from '../i18n/enums';
 import ProcurementWorkspace from '../components/project/ProcurementWorkspace';
 import ProjectFinanceWorkbench from '../components/project/ProjectFinanceWorkbench';
 import GuaranteesInsurances from '../components/project/GuaranteesInsurances';
+import ProjectContracts from '../components/project/ProjectContracts';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
 import { ErrorState } from '../components/common/States';
@@ -102,7 +103,7 @@ function ProjectOperations() {
   return (
     <div className="page-container project-operations">
       {/* These load their own records and have their own refresh. */}
-      {!['procurement', 'guarantees'].includes(active) && <div className="project-page-actions">
+      {!['procurement', 'contracts', 'guarantees'].includes(active) && <div className="project-page-actions">
         <button className="btn" onClick={load} disabled={loading}><RefreshCw size={16} /> {t('projects.operations.refresh')}</button>
       </div>}
 
@@ -117,6 +118,7 @@ function ProjectOperations() {
             {/* The records are normally under Finance; who works on claims and budgets without that section finds them here. */}
             {!sectionKeys(id).includes('finance') && <ProjectFinanceWorkbench projectId={id} invoices={data.valuations || []} />}
           </>}
+          {active === 'contracts' && <ProjectContracts projectId={id} />}
           {active === 'guarantees' && <GuaranteesInsurances projectId={id} />}
           {active === 'valuations' && <Valuations rows={data.valuations || []} />}
           {active === 'retention' && <Retention data={data.retention} />}

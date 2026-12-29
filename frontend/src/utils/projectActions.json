@@ -13,6 +13,8 @@
   "POST /commercial/budget-versions/:id/decide": "commercial:approve",
   "POST /commercial/budget-versions/:id/submit": "commercial:submit",
   "POST /commercial/commitments/:id/adjust": "commercial:approve",
+  "GET /commercial/contracts/:contractId/parties": "commercial:view",
+  "POST /commercial/contracts/:contractId/parties": "commercial:create",
   "GET /commercial/contracts/:projectId": "commercial:view",
   "POST /commercial/forecast-versions": "commercial:create",
   "POST /commercial/forecast-versions/:id/approve": "commercial:approve",
@@ -65,6 +67,8 @@
   "POST /finance-ledger/retention/releases/:id/void": "finance-ledger:approve",
   "GET /finance-ledger/supplier-invoice-choices": "finance-ledger:create",
   "GET /commercial/cost-code-choices": "commercial:create",
+  "PUT /commercial/parties/:id": "commercial:edit",
+  "POST /commercial/subcontracts/:contractId/parties": "commercial:create",
   "GET /finance/project/:id": "finance:view",
   "POST /handover/assets": "handover:create",
   "POST /handover/assets/:id/documents": "handover:create",
@@ -96,6 +100,8 @@
   "GET /invoices": "invoices:view",
   "GET /items": "items:view",
   "GET /docs/documents": "docs:view",
+  "POST /docs/documents/:id/submit": "docs:submit",
+  "POST /docs/documents/:id/supersede": "docs:create",
   "POST /locations": "locations:create",
   "PUT /locations/:id": "locations:edit",
   "DELETE /locations/:id": "locations:delete",
@@ -210,5 +216,8 @@
   "POST /work-orders/:id/labor": "work-orders:create",
   "POST /work-orders/:id/materials": "work-orders:create",
   "PUT /work-orders/:woId/completions/:compId/verify": "work-orders:approve",
-  "GET /work-orders/project/:projectId/assignable-people": "work-orders:edit"
+  "GET /work-orders/project/:projectId/assignable-people": "work-orders:edit",
+  "GET /subcontractors/certificates/:contractId": "subcontractors:view",
+  "POST /subcontractors/certificates": "subcontractors:create",
+  "PUT /subcontractors/certificates/:id": "subcontractors:approve"
 }

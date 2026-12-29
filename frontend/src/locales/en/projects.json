@@ -73,7 +73,8 @@
         "commercial": "Budget & forecast",
         "finance": "Finance",
         "retention": "Retention",
-        "guarantees": "Guarantees & insurances"
+        "guarantees": "Guarantees & insurances",
+        "contracts": "Contracts"
       },
       "documents": {
         "library": "Library",
