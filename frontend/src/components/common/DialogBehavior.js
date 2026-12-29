@@ -27,7 +27,8 @@ export function validationKey({ validity } = {}) {
 //  - it is announced as a dialog with its title, focus enters it, stays in it and returns to the button that opened it;
 //  - Escape closes it; a click outside does so only while nothing was typed;
 //  - a Save button that sits outside the form still checks the required fields, in the user's language;
-//  - a label drawn above a field (.form-group) names that field for assistive technology.
+//  - a label drawn above a field (.form-group) names that field for assistive technology;
+//  - a double click on a form's Save button saves once (in pages too, not only in dialogs).
 export default function DialogBehavior() {
   const { t } = useLocale();
   const translate = useRef(t);
@@ -99,6 +100,8 @@ export default function DialogBehavior() {
       }
       const button = event.target.closest('button');
       if (!button) return;
+      // The second click of a double click must not save again: a fast server has already answered the first.
+      if (event.detail > 1 && ((button.form && button.type === 'submit') || button.matches('.modal-footer .btn-primary'))) { event.preventDefault(); event.stopPropagation(); return; }
       clearRefusals();
       if (button.form || !button.matches('.modal-footer .btn-primary')) return;
       const form = button.closest('.modal')?.querySelector('form');

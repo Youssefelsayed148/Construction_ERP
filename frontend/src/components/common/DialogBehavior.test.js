@@ -44,6 +44,14 @@ describe('DialogBehavior', () => {
   });
   afterEach(() => { act(() => root.unmount()); container.remove(); });
 
+  test('the second click of a double click does not save again', async () => {
+    await type('Cement');
+    const save = get('.modal-footer .btn-primary');
+    await act(async () => { save.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); });
+    await act(async () => { save.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 })); });
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
   test('names the dialog and its field, moves the focus in and gives it back', async () => {
     expect(get('.modal').getAttribute('role')).toBe('dialog');
     expect(document.getElementById(get('.modal').getAttribute('aria-labelledby')).textContent).toBe('New record');
