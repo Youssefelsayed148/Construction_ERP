@@ -30,7 +30,7 @@ function mayDecide(user, { path, kind }, decision) {
   return kind === 'request' ? can(user, 'approvals', decision) : can(user, path.split('/')[1], 'decide_step');
 }
 
-export default function TodoTab({ user, groups, approvalsOpen, onChanged }) {
+export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherWork = false }) {
   const { t, locale } = useLocale();
   const [params] = useSearchParams();
   const [priority, setPriority] = useState('all');
@@ -132,7 +132,7 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged }) {
           </select>
         </label>
       )}
-      {open.length === 0 && <div className="work-empty" role="status">{L(priority === 'all' ? 'empty' : 'noMatch')}</div>}
+      {open.length === 0 && !otherWork && <div className="work-empty" role="status">{L(priority === 'all' ? 'empty' : 'noMatch')}</div>}
       {open.map(([key, items]) => (
         <section key={key} className={`work-group work-group-${key}`} aria-labelledby={`work-${key}`}>
           <h2 id={`work-${key}`}>{heading(key, items.length)}</h2>

@@ -11,7 +11,7 @@ describe('project page navigation visibility from effective grants', () => {
     expect(PROJECT_GROUPS.map((group) => group.key)).toEqual(['overview', 'plan', 'site', 'quality', 'commercial', 'documents', 'handover']);
     const all = PROJECT_GROUPS.flatMap((group) => group.tabs.map((tab) => tab.path)).sort();
     expect(all).toEqual(['boq', 'documents', 'handover', 'hse', 'locations', 'operations', 'qhse', 'reports',
-      'schedule', 'site', 'units', 'work-orders'].sort());
+      'schedule', 'site', 'units', 'work-orders', 'quantities'].sort());
   });
 
   test('wildcard grants show accessible groups and project types gate Units & Sales', () => {

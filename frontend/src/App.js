@@ -25,6 +25,7 @@ const Clients = lazyPage(() => import('./pages/Clients'));
 const Legal = lazyPage(() => import('./pages/Legal'));
 const MyActions = lazyPage(() => import('./pages/MyActions'));
 const LocationDashboard = lazyPage(() => import('./pages/LocationDashboard'));
+const QuantityReview = lazyPage(() => import('./pages/QuantityReview'));
 const Expenses = lazyPage(() => import('./pages/Expenses'));
 const Invoices = lazyPage(() => import('./pages/Invoices'));
 const CashFlow = lazyPage(() => import('./pages/CashFlow'));
@@ -204,6 +205,7 @@ function App() {
             <Route path="boq" element={projectPage('boq', <BOQ />)} />
             <Route path="work-orders" element={projectPage('work-orders', <WorkOrders />)} />
             <Route path="site" element={projectPage('site', <SiteManagement />)} />
+            <Route path="quantities" element={projectPage('quantities', <QuantityReview />)} />
             <Route path="site-workspace" element={projectPage('site-workspace', <SiteWorkspaceRedirect />)} />
             <Route path="operations" element={projectPage('operations', <ProjectOperations />)} />
             <Route path="locations" element={projectPage('locations', <LocationDashboard />)} />

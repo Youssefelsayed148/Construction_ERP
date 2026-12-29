@@ -11,6 +11,7 @@ import { ErrorState, LoadingState } from '../components/common/States';
 import { ApprovalsSection, approvalViews } from './Approvals';
 import ShortcutBar from './mywork/ShortcutBar';
 import TodoTab from './mywork/TodoTab';
+import QuantitiesWaiting from './mywork/QuantitiesWaiting';
 import NotificationsTab from './mywork/NotificationsTab';
 import { groupTodo, openCount } from './mywork/todo';
 import { getJson, sendJson } from './mywork/api';
@@ -55,6 +56,7 @@ function MyWork() {
   const [todo, setTodo] = useState({ buckets: null, error: null });
   const [notes, setNotes] = useState({ list: null, error: null });
   const [pendingCount, setPendingCount] = useState(0);
+  const [quantities, setQuantities] = useState(0);
   const [marking, setMarking] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const shownNotes = useRef(0); shownNotes.current = notes.list?.rows.length || 0;
@@ -135,8 +137,9 @@ function MyWork() {
 
       {problem && <ErrorState message={errorMessage(problem, t)} onRetry={reload} />}
       {waiting && <LoadingState />}
+      {tab === 'todo' && <QuantitiesWaiting user={user} onCount={setQuantities} />}
       {tab === 'todo' && todo.buckets && (
-        <TodoTab user={user} groups={groups} approvalsOpen={views.pending} onChanged={() => Promise.all([loadTodo(), countPending()])} />
+        <TodoTab otherWork={quantities > 0} user={user} groups={groups} approvalsOpen={views.pending} onChanged={() => Promise.all([loadTodo(), countPending()])} />
       )}
       {APPROVAL_VIEW[tab] && (
         <ApprovalsSection key={tab} view={APPROVAL_VIEW[tab]} linkedId={params.get('item')} onLinkedClose={closeLinked}

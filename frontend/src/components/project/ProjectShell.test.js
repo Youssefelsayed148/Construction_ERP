@@ -31,7 +31,7 @@ describe('project tabs (effective permission visibility)', () => {
     expect(groups.map((g) => g[1])).toEqual(['', '/schedule', '/site', '/qhse', '/operations', '/documents', '/handover'].map((path) => `/projects/5${path}`));
     expect(container.querySelector('.tab-bar')).toBeNull();
     const { subs, open } = render(owner, '/projects/5/work-orders');
-    expect(subs).toEqual(['site?tab=today', 'site?tab=reports', 'site?tab=instructions', 'site?tab=visits', 'work-orders']);
+    expect(subs).toEqual(['site?tab=today', 'site?tab=reports', 'site?tab=instructions', 'site?tab=visits', 'work-orders', 'quantities']);
     expect(open).toBe('projects.nav.tabs.workOrders');
     expect(container.querySelector('.project-nav-group.active').textContent).toBe('projects.nav.groups.site');
     expect(container.querySelector('nav.tab-bar').getAttribute('aria-label')).toBe('projects.nav.aria.tabs:projects.nav.groups.site');

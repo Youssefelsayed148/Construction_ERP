@@ -1,3 +1,4 @@
+import { pickable } from '../utils/locationTree';
 import { formatDate as sharedDate } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
 import { ErrorState } from '../components/common/States';
@@ -153,7 +154,7 @@ export function ItpTab({ projectId, locale, t }) {
           </div>
           {locations && <label className="form-group"><span className="form-label">{t('qhse.system.location2')}</span><select className="form-select" value={form.project_location_id} onChange={e => setForm({ ...form, project_location_id: e.target.value })}>
             <option value="">{t('qhse.system.location')}</option>
-            {locations.map(l => <option key={l.id} value={l.id}>{l.name || l.location_name}</option>)}
+            {pickable(locations).map(l => <option key={l.id} value={l.id}>{l.name || l.location_name}</option>)}
           </select></label>}
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('qhse.system.save')}</button>

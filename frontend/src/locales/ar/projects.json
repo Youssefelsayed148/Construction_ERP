@@ -30,7 +30,8 @@
       "locations": "المواقع والكميات",
       "workOrders": "أوامر العمل",
       "reports": "التقارير",
-      "units": "الوحدات والمبيعات"
+      "units": "الوحدات والمبيعات",
+      "quantities": "مراجعة الكميات"
     },
     "sections": {
       "schedule": {

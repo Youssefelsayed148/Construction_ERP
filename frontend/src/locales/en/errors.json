@@ -187,5 +187,17 @@
   "team_assignment_exists": "This person already has this role there.",
   "organization_inactive": "This organization is not active.",
   "warehouse_project_in_use": "This warehouse already has stock history, so it cannot move to another project.",
-  "transfer_same_warehouse": "Choose two different warehouses."
+  "transfer_same_warehouse": "Choose two different warehouses.",
+  "location_not_found": "The location could not be found.",
+  "location_parent_invalid": "Choose a parent location of the same project.",
+  "location_parent_inactive": "The parent location is inactive. Activate it first.",
+  "location_cycle": "A location cannot be placed under itself or a location inside it.",
+  "location_code_exists": "Another location at this level already has this code.",
+  "location_has_children": "This location contains other locations. Move or delete them first.",
+  "location_in_use": "Other records use this location, so it cannot be deleted. Deactivate it instead.",
+  "location_system": "The system uses this location. Only its names and order can be changed.",
+  "location_type_unknown": "Choose a valid location type.",
+  "measurement_state_conflict": "This quantity was already reviewed. Refresh the list.",
+  "measurement_reviewed_in_work_order": "This quantity comes from a work order. Verify it there.",
+  "measurement_already_claimed": "A payment application already claims this quantity, so it stays certified."
 }

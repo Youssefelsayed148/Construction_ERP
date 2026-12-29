@@ -289,5 +289,23 @@
     "photos": "Photos",
     "correspondence": "Correspondence",
     "permits&Approvals": "Permits & Approvals"
+  },
+  "locationType": {
+    "site": "Site",
+    "zone": "Zone",
+    "building": "Building",
+    "floor": "Floor",
+    "block": "Block",
+    "wing": "Wing",
+    "area": "Area",
+    "room": "Room",
+    "unit": "Unit",
+    "chainage": "Chainage"
+  },
+  "measurementSource": {
+    "manual": "Manual entry",
+    "dailyReport": "Daily report",
+    "workCompletion": "Work order",
+    "import": "Import"
   }
 }

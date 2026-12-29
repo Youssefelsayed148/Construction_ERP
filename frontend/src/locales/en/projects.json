@@ -26,7 +26,8 @@
       "locations": "Locations & quantities",
       "workOrders": "Work orders",
       "reports": "Reports",
-      "units": "Units & sales"
+      "units": "Units & sales",
+      "quantities": "Quantity review"
     },
     "sections": {
       "schedule": {
