@@ -14,7 +14,7 @@ import { BANK_WRITERS, mayAct, useSideList } from './shared';
 import '../../styles/stock.css';
 
 const NEW = {};
-// The API already shortens the numbers for readers; editors get them in full and see them only in the form.
+// The API already shortens the numbers for readers; those who may read them in full choose to see one.
 const masked = (value) => (value ? `•••• ${value.length > 4 ? value.slice(-4) : ''}`.trim() : '—');
 const withCode = (row, locale) => [row.code, localizedName(row, locale)].filter(Boolean).join(' - ');
 
@@ -22,6 +22,9 @@ export default function BankAccounts({ user }) {
   const { t, locale } = useLocale();
   const B = (key, values) => t(`admin.company.banks.${key}`, values);
   const mayEdit = mayAct(user, 'organizations', 'manage_bank_accounts', BANK_WRITERS);
+  const mayReveal = mayAct(user, 'organizations', 'view_full_bank_accounts', [...BANK_WRITERS, 'accountant_ap']);
+  const [shown, setShown] = useState(null);
+  const number = (row, value) => (mayReveal && shown === row.id ? value || '—' : masked(value));
   const readsOrganizations = mayLoad(user, 'organizations');
   const [organization, setOrganization] = useState('');
   const { rows: directory, error: organizationsError, reload: reloadOrganizations } = useSideList('/organizations?limit=1000', readsOrganizations);
@@ -59,7 +62,7 @@ export default function BankAccounts({ user }) {
         </label>
         {mayEdit && !editing && <button type="button" className="btn btn-primary" style={{ alignSelf: 'flex-end', marginInlineStart: 'auto' }} onClick={() => open(NEW)}><Plus size={16} aria-hidden="true" /> {B('add')}</button>}
       </div>
-      <p className="stock-hint">{B('masked')}</p>
+      <p className="stock-hint">{B(mayReveal ? 'maskedUntil' : 'masked')}</p>
       {organizationsError && <ErrorState message={errorMessage(organizationsError, t)} onRetry={reloadOrganizations} />}
       {notice && <div className="alert alert-success" role="status">{notice}</div>}
       {actionError && <div className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
@@ -67,17 +70,18 @@ export default function BankAccounts({ user }) {
       {error && <ErrorState message={errorMessage(error, t)} onRetry={reload} />}
       {loading && !all.length ? <LoadingState /> : !rows.length ? !error && <EmptyState message={B('empty')} /> : (
         <div className="table-container"><table className="table">
-          <thead><tr><th>{B('organization')}</th><th>{B('bank')}</th><th>{B('iban')}</th><th>{B('accountNo')}</th><th>{B('currency')}</th>{mayEdit && <th>{t('common.actions')}</th>}</tr></thead>
+          <thead><tr><th>{B('organization')}</th><th>{B('bank')}</th><th>{B('iban')}</th><th>{B('accountNo')}</th><th>{B('currency')}</th>{mayReveal && <th>{t('common.actions')}</th>}</tr></thead>
           <tbody>{rows.map((row) => (
             <tr key={row.id}>
               <td>{nameOf(row)}</td>
               <td>{row.bank_name}{row.is_primary && <span className="badge badge-success" style={{ marginInlineStart: '8px' }}>{B('primary')}</span>}</td>
-              <td><bdi dir="ltr">{masked(row.iban)}</bdi></td>
-              <td><bdi dir="ltr">{masked(row.account_no)}</bdi></td>
+              <td><bdi dir="ltr">{number(row, row.iban)}</bdi></td>
+              <td><bdi dir="ltr">{number(row, row.account_no)}</bdi></td>
               <td>{row.currency}</td>
-              {mayEdit && <td><div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                <button type="button" className="btn" disabled={busy} onClick={() => open(row)}>{t('common.edit')}</button>
-                {!row.is_primary && <button type="button" className="btn" disabled={busy} onClick={() => setAsking(row)}>{B('makePrimary')}</button>}
+              {mayReveal && <td><div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                <button type="button" className="btn" aria-pressed={shown === row.id} onClick={() => setShown(shown === row.id ? null : row.id)}>{B(shown === row.id ? 'hideNumber' : 'showNumber')}</button>
+                {mayEdit && <button type="button" className="btn" disabled={busy} onClick={() => open(row)}>{t('common.edit')}</button>}
+                {mayEdit && !row.is_primary && <button type="button" className="btn" disabled={busy} onClick={() => setAsking(row)}>{B('makePrimary')}</button>}
               </div></td>}
             </tr>
           ))}</tbody>

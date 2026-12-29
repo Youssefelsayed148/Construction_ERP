@@ -84,7 +84,7 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'payment_application_not_submitted', 'payment_application_cannot_withdraw', 'credit_note_already_void',
   'credit_note_exceeds_outstanding', 'payment_batch_cannot_cancel', 'payment_exceeds_payable',
   'guarantee_not_active', 'insurance_not_active', 'contract_project_mismatch',
-  'sub_certificate_not_found', 'sub_certificate_invalid_step', 'sub_certificate_not_cancellable', 'sub_certificate_period_invalid', 'sub_certificate_previous_paid_too_low',
+  'sub_certificate_not_found', 'sub_certificate_invalid_step', 'sub_certificate_not_cancellable', 'sub_certificate_same_person', 'sub_certificate_period_invalid', 'sub_certificate_previous_paid_too_low',
   'certificate_net_non_positive', 'sub_contract_uses_applications', 'sub_contract_uses_certificates',
   'contract_party_name_required', 'contract_party_duplicate', 'contract_party_not_found', 'contract_not_found', 'organization_not_found', 'nothing_to_update',
   'document_cannot_be_submitted', 'document_superseded', 'document_replacement_same', 'document_replacement_not_found',

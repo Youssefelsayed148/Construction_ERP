@@ -241,9 +241,9 @@ router.delete('/qualifications/:id', authenticate, authorize(), async (req, res)
 // ============ bank accounts ============
 
 const BANK_ACCOUNT_ROLES = ['owner', 'admin', 'owner_ceo', 'coo', 'finance_manager'];
-// Full numbers go to those who may edit them; every other reader gets the last four characters.
-const seesFullNumbers = async (req) => !req.preview && roleMatches(req.user.role, BANK_ACCOUNT_ROLES)
-  && policy.hasPermission(req.user, 'organizations', 'manage_bank_accounts');
+// Full numbers go to those who edit or pay from them; every other reader gets the last four characters.
+const seesFullNumbers = async (req) => !req.preview && roleMatches(req.user.role, [...BANK_ACCOUNT_ROLES, 'accountant_ap'])
+  && policy.hasPermission(req.user, 'organizations', 'view_full_bank_accounts');
 
 router.get('/bank-accounts', authenticate, authorize(), async (req, res) => {
   try {

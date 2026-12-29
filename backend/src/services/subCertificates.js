@@ -9,7 +9,7 @@
 
 const numbering = require('./numbering');
 const money = require('../utils/money');
-const { bad, conflict, missing, assertNotMaker } = require('./commercialErrors');
+const { bad, conflict, missing, forbidden, makerCheckerEnforced, assertNotMaker } = require('./commercialErrors');
 
 const BEFORE = { certified: 'draft', paid: 'certified' };
 
@@ -69,6 +69,10 @@ async function moveCertificate(q, id, status, user) {
     throw conflict('sub_certificate_invalid_step', `Certificate ${before.certificate_number} is ${before.status}: it cannot become ${status}`, { status: before.status });
   }
   if (status === 'certified') await assertNotMaker(q, before.created_by, user.id, 'payment certificate');
+  // Two people for a payment: whoever certified the amount does not also record it as paid.
+  if (status === 'paid' && before.certified_by != null && Number(before.certified_by) === Number(user.id) && await makerCheckerEnforced(q)) {
+    throw forbidden('sub_certificate_same_person', 'The person who certified this certificate cannot also mark it as paid', {});
+  }
   const contract = await lockContract(q, before.sub_contract_id);
   await assertNotOnApplications(q, contract.id);
   // Another certificate may have been paid since this one was prepared.

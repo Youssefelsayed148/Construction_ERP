@@ -62,7 +62,10 @@
       "saved": "Bank account saved.",
       "numberHint": "Enter an IBAN, an account number, or both.",
       "numberMissing": "Enter an IBAN or an account number.",
-      "masked": "Only the last four characters are shown in this list."
+      "masked": "Only the last four characters are shown in this list.",
+      "maskedUntil": "Only the last four characters are shown until you choose Show number.",
+      "showNumber": "Show number",
+      "hideNumber": "Hide number"
     }
   },
   "users": { "projectsHint": "This person can open only the projects ticked here. You can change this later under Project access.", "portalHint": "After saving, use Project access to choose the project and the organization.", "noProjectYet": "Account created. This person cannot open any project yet: use Project access in the list.", "title": "Users and roles", "resetTitle": "Reset the password of {name}", "passwordHint": "At least 12 characters. Give it to the user privately: they must choose their own at the first sign-in.", "resetHint": "At least 12 characters. It is not shown again, and it ends every open session of this user." },

@@ -14,8 +14,8 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const session = (role, grants) => ({ id: 1, role, policy_modules: [...new Set(grants.map((g) => g.split(':')[0]))],
   policy_permissions: grants.map((g) => ({ module: g.split(':')[0], action: g.split(':')[1], project_id: null })) });
-const COO = session('coo', ['organizations:view', 'organizations:create', 'organizations:edit', 'organizations:view_bank_accounts', 'organizations:manage_bank_accounts', 'users:view', 'hr:view']);
-const PAYABLES = session('accountant_ap', ['organizations:view_bank_accounts']);
+const COO = session('coo', ['organizations:view', 'organizations:create', 'organizations:edit', 'organizations:view_bank_accounts', 'organizations:manage_bank_accounts', 'organizations:view_full_bank_accounts', 'users:view', 'hr:view']);
+const PAYABLES = session('accountant_ap', ['organizations:view_bank_accounts', 'organizations:view_full_bank_accounts']);
 const HR_MANAGER = session('hr_manager', ['hr:view', 'hr:create', 'hr:edit', 'hr:decide_leave', 'organizations:view', 'organizations:create', 'organizations:edit', 'users:view']);
 const COMPANY = { id: 1, legal_name_en: 'Osiris', legal_name_ar: 'أوزيريس', currency: 'EGP', phone: null, fee_schedule: { tender: 5 }, updated_at: '2026-01-01' };
 const ACCOUNT = { id: 5, organization_id: 9, organization_name_en: 'Steel Co', bank_name: 'CIB', iban: 'EG380019000500000000263180002', account_no: null, currency: 'EGP', is_primary: false };
@@ -93,7 +93,18 @@ describe('company records and leave requests', () => {
     expect(container.textContent).toContain('CIB');
     expect([...container.querySelector('.stock-filters select').options].map((o) => o.textContent)).toContain('Steel Co');
     for (const name of ['Add bank account', 'Edit', 'Make main account']) expect(button(name)).toBeUndefined();
+    expect(container.innerHTML).not.toContain(ACCOUNT.iban);
+    await click(button('Show number'));
+    expect(container.textContent).toContain(ACCOUNT.iban);
+    await click(button('Hide number'));
+    expect(container.innerHTML).not.toContain(ACCOUNT.iban);
     expect([...new Set(calls.map(([name]) => name))]).toEqual(['GET /organizations/bank-accounts']);
+  });
+
+  test('a reader without the full numbers is offered no way to show them', async () => {
+    await open(CompanyRecords, '?tab=banks', session('project_manager', ['organizations:view', 'organizations:view_bank_accounts']));
+    expect(container.textContent).toContain('CIB');
+    expect(button('Show number')).toBeUndefined();
   });
 
   test('changing the main account asks first', async () => {

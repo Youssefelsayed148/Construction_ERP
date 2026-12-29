@@ -1982,3 +1982,5 @@ Implementation 854e8bd and LF checkpoint 855ee52 committed. Pilot migrate exited
 
 - The screens and fixes listed as items 12 to 14 at the top of `STATE.md`, on `feature/daily-work-ui` (pull request 62). Migrations 0101 and 0104. Not merged, not deployed.
 - 2026-12-29: second owner approvals (migration 0105) built and tested; see STATE.md item 15.
+
+- 2026-12-29: owner decisions of STATE.md item 16 (migration 0106) built and tested; merge of pull request 62 approved, deployment not.

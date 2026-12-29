@@ -117,8 +117,9 @@ describePg('HR leave requests and company records (real PostgreSQL, real app)', 
     expect((await list(users.coo))[0].iban).toBe(account.iban);
     expect((await list(users.finance))[0].iban).toBe(account.iban);
     // They read the list; only the four last characters reach them. HR may edit departments, not bank accounts.
-    for (const user of [users.payables, users.pm, users.hr]) {
-      expect((await list(user))[0].iban).toBe('•••• 0002');
+    // The payables accountant pays from them, so reads them in full, and still changes nothing.
+    for (const [user, seen] of [[users.payables, account.iban], [users.pm, '•••• 0002'], [users.hr, '•••• 0002']]) {
+      expect((await list(user))[0].iban).toBe(seen);
       expect((await call('PUT', `/organizations/bank-accounts/${first.id}`, user, { bank_name: 'X' })).status).toBe(403);
     }
     expect((await call('GET', '/organizations', users.payables)).status).toBe(403);

@@ -1,10 +1,10 @@
-# 2026-12-29 - Daily-work UI and the essential screens (Claude Code, cloud) - PULL REQUEST 62 (DRAFT), NOT DEPLOYED
+# 2026-12-29 - Daily-work UI and the essential screens (Claude Code, cloud) - PULL REQUEST 62, OWNER APPROVED THE MERGE, NOT DEPLOYED
 
 Branch `feature/daily-work-ui`, from `main` after pull request 61.
 
 ## START HERE
-1. Nothing is half done. The next step is the owner's: review and merge pull request 62 to `main`, answer "Decisions needed", then say whether to deploy.
-2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. New migrations: 0098, 0099, 0100 (permissions), 0101 and 0104 (new columns and one wider status check), 0105 (permissions, cancelling a certificate).
+1. Nothing is half done. The owner approved merging pull request 62 to `main` on 2026-12-29, once CI passes (check its state on GitHub). Deployment is NOT approved. Next: the owner's list of users and job titles for the new roles, an off-server backup place, a trial with 3 to 5 people on a test copy. Start without approval limits.
+2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. New migrations: 0098, 0099, 0100 (permissions), 0101 and 0104 (new columns and one wider status check), 0105 (permissions, cancelling a certificate), 0106 (one permission).
 3. Live form runner: `frontend/e2e/forms-live.config.js`, needs `E2E_FORMS_PG` and `E2E_FORMS_BUILD` (see the head of `forms-live.spec.js`).
 
 ## Done
@@ -23,14 +23,12 @@ Branch `feature/daily-work-ui`, from `main` after pull request 61.
 - [x] 13. **Small fixes**: cancel a draft transfer; nobody verifies their own completed work (top roles may, with a written reason); Arabic project PDF; server search on Expenses, Legal, Payroll; readable replenishment list; form gaps. Migrations 0101 (certificate maker) and 0104 (transfer cancel); 0102 and 0103 were not needed and stay unused.
 - [x] 14. Server faults fixed on the way: overpaying a subcontract through two open certificates; certifying one's own certificate; full bank account numbers sent to every reader of organizations; circular or cross-project schedule links; an import that skipped bad rows silently; task comments open to people outside the task; English PDFs without their table; a replenishment edit that erased its limits.
 - [x] 15. Second set of owner approvals of 2026-12-29 (migration 0105, all new narrow actions): `finance_manager` marks subcontractor certificates paid; an unpaid certificate can be cancelled with a reason; `owner_ceo` and `coo` decide leave; `finance_manager` edits bank accounts and `accountant_ap` reads them; `planning_engineer` adds and edits the work breakdown and `project_manager` also deletes parts; whoever holds a task and may raise tasks chooses a colleague from a names-only list.
+- [x] 16. Owner decisions of 2026-12-29 (migration 0106): `accountant_ap` reads full bank account numbers but changes none; whoever certified a subcontractor certificate cannot also mark it paid; subcontractors are paid with **certificates** (project cost; the accountant records the payment in the books separately). Payment applications for subcontractors stay in the system, unused, and are not blocked.
 
 ## Checks run
 See the end of `docs/CLOSEOUT_LOG.md`. The full suites and the Docker image test run in CI on pull request 62: check its latest result. Not run here: full suites, Docker, PostgreSQL 17, a live or staging server, a real phone, a native Arabic reader.
 
 ## Decisions needed from the owner
-- Which subcontractor payment route does the team use? Certificates book project cost but not the ledger; payment applications the reverse (`docs/LAUNCH_REMAINING.md` D6). The system refuses both for one subcontract.
-- May one person certify and pay the same subcontractor certificate? Today yes.
-- Bank accounts: `accountant_ap` sees the last four characters only. Full numbers?
 - Own quantity in Quantity review: a top role has no override there, unlike completed work. Same rule?
 - May owner_ceo and coo decide agent requests? They can open them only (`backend/src/routes/agents.js:152`).
 - project_manager and site roles lack `assets:view`; owner_ceo and coo lack `docs:create`; project_manager, projects_director and site_manager lack `reports:export`. Intended?

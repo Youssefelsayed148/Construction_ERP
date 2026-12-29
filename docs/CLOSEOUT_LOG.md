@@ -3364,3 +3364,12 @@ jest frontend, related pages 323 passed; utils, App, layout, services 306 passed
 lint:guards, lint:connections (570 calls, 0 without a route), i18n:check, i18n:parity (4312 keys) ok; build compiled
 Browser, real backend: 11 click-throughs of the new steps as 8 roles, 2 of them in Arabic on a phone size, no errors
 ```
+
+## 2026-12-29 - Owner decisions (migration 0106)
+
+```
+jest.pg mutation-audit 1218 passed; certificates, company, events, role matrix, record scope, grants, organizations 123 passed; aggregate scope and get routes 45 passed; frontend-role-grants 1 passed
+jest backend mock (related) 231 passed; jest frontend (related) 266 passed
+lint:guards, lint:connections, i18n:check, i18n:parity (4316 keys) ok; build compiled
+Browser: certifier refused to pay, finance manager paid, payables accountant showed a full number (Arabic, phone size)
+```

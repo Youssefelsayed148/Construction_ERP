@@ -247,6 +247,7 @@
   "sub_certificate_not_found": "This payment certificate was not found.",
   "sub_certificate_invalid_step": "This step is not possible now: the certificate has already moved on, or is not certified yet. Refresh the list.",
   "sub_certificate_not_cancellable": "Only a draft or certified certificate can be cancelled. A paid one stays on record.",
+  "sub_certificate_same_person": "The person who certified this certificate cannot also mark it as paid. Another person must do it.",
   "sub_certificate_period_invalid": "The period cannot end before it starts.",
   "sub_certificate_previous_paid_too_low": "\"Already paid\" is less than what earlier certificates paid. Prepare a new certificate with the current figure.",
   "certificate_net_non_positive": "The net amount to pay must be more than zero.",

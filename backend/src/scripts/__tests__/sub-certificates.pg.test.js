@@ -7,7 +7,7 @@ const tokens = require('../../services/tokens');
 const describePg = process.env.TEST_PG === '1' ? describe : describe.skip;
 
 describePg('subcontractor certificates, contract parties, document replacement (real PostgreSQL)', () => {
-  let db; let server; let base; let pA; let pB; let sub; let maker; let checker; let outsider;
+  let db; let server; let base; let pA; let pB; let sub; let maker; let checker; let payer; let outsider;
   const tag = `${Date.now()}-${process.pid}`;
   let n = 0;
   const one = async (sql, params) => (await db.query(sql, params)).rows[0];
@@ -23,7 +23,7 @@ describePg('subcontractor certificates, contract parties, document replacement (
   const refused = async (promise) => { const { status, body } = await promise; return [status, body.error_code]; };
   const contract = async (project = pA) => (await one("INSERT INTO sub_contracts (contract_number, project_id, subcontractor_id, contract_value, status) VALUES ($1,$2,$3,10000,'active') RETURNING id", [`SCT-${tag}-${++n}`, project, sub])).id;
   const create = (id, extra = {}, who = maker) => call('POST', '/subcontractors/certificates', { sub_contract_id: id, period_from: '2026-10-01', period_to: '2026-10-31', work_value: 1000, ...extra }, who);
-  const move = (id, status, who = checker) => call('PUT', `/subcontractors/certificates/${id}`, { status }, who);
+  const move = (id, status, who = status === 'paid' ? payer : checker) => call('PUT', `/subcontractors/certificates/${id}`, { status }, who);
 
   beforeAll(async () => {
     db = require('../../config/database');
@@ -35,6 +35,7 @@ describePg('subcontractor certificates, contract parties, document replacement (
     sub = (await one("INSERT INTO subcontractors (name) VALUES ('Blocks') RETURNING id")).id;
     maker = await makeUser('project_manager', pA);
     checker = await makeUser('commercial_manager');
+    payer = await makeUser('finance_manager');
     outsider = await makeUser('project_manager', pB);
   });
   afterAll(async () => { if (server) await new Promise((resolve) => server.close(resolve)); if (db) await db.pool.end(); });
@@ -111,6 +112,8 @@ describePg('subcontractor certificates, contract parties, document replacement (
     expect((await move(cert.id, 'certified', finance)).status).toBe(403);
     await move(cert.id, 'certified');
     expect((await call('PUT', `/subcontractors/certificates/${cert.id}/cancel`, { reason: 'x' }, finance)).status).toBe(403);
+    // Two people: whoever certified it may not also record the payment.
+    expect(await refused(move(cert.id, 'paid', checker))).toEqual([403, 'sub_certificate_same_person']);
     expect((await move(cert.id, 'paid', finance)).body.data).toMatchObject({ status: 'paid', certified_by: checker.id });
   });
 
