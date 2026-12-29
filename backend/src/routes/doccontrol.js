@@ -11,7 +11,8 @@ const { auditedTransaction } = require('../utils/auditedTransaction');
 const { auditedMutation, rowSnapshot } = require('../utils/auditedMutation');
 const { dateOnly } = require('../utils/validation');
 const { normalizeDateFields } = require('../utils/dateOnly');
-const { routeFail } = require('../utils/typedRoute');
+const { routeFail, typedBody } = require('../utils/typedRoute');
+const { svcError } = require('../utils/serviceErrors');
 const { isExternalPortalRole } = require('../services/portalFamily');
 
 // Mounted at /api/docs — document library with versioning, RFIs, submittals.
@@ -94,11 +95,12 @@ router.get('/documents', authenticate, authorize(), async (req, res) => {
     if (search) { conditions.push(`(d.title ILIKE $${idx} OR d.description ILIKE $${idx})`); params.push(`%${search}%`); idx++; }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const result = await queryPaginated(req, res, query, {
-      sql: `SELECT d.*, dc.name as category_name, u.name as uploaded_by_name, au.name as approved_by_name, ${REVISION_COLUMNS}
+      sql: `SELECT d.*, dc.name as category_name, u.name as uploaded_by_name, au.name as approved_by_name, sd.title AS superseded_by_title, sd.doc_number AS superseded_by_number, ${REVISION_COLUMNS}
        FROM project_documents d
        LEFT JOIN document_categories dc ON d.category_id = dc.id
        LEFT JOIN users u ON d.uploaded_by = u.id
        LEFT JOIN users au ON d.approved_by = au.id
+       LEFT JOIN project_documents sd ON sd.id = d.superseded_by_doc_id
        ${REVISION_JOINS}
        ${where}`,
       params,
@@ -298,21 +300,14 @@ router.put('/documents/:id', authenticate, authorize(), async (req, res) => {
 router.post('/documents/:id/submit', authenticate, authorize(), async (req, res) => {
   try {
     const result = await documentMutation(req, 'submit', async (q) => {
-      const before = await rowSnapshot(q, 'project_documents', req.params.id);
-      const r = await q(
-        `UPDATE project_documents SET status = 'submitted', updated_at = NOW()
-          WHERE id = $1 AND status IN ('draft', 'rejected') RETURNING *`,
-        [req.params.id]
-      );
+      const before = (await q('SELECT * FROM project_documents WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+      if (!before) throw svcError(404, 'record_not_found', 'Document not found');
+      if (before.doc_status === 'superseded') throw svcError(409, 'document_superseded', 'This document is replaced by another one');
+      if (!['draft', 'rejected'].includes(before.status)) throw svcError(409, 'document_cannot_be_submitted', `A ${before.status} document cannot be submitted`);
+      const r = await q("UPDATE project_documents SET status = 'submitted', updated_at = NOW() WHERE id = $1 RETURNING *", [before.id]);
       const row = r.rows[0];
-      if (!row) return { data: r, skipAudit: true };
-      return { data: r, entityId: row.id, projectId: row.project_id, before, after: row, oldStatus: before && before.status, newStatus: row.status, description: `Document "${row.title}" submitted for approval` };
+      return { data: r, entityId: row.id, projectId: row.project_id, before, after: row, oldStatus: before.status, newStatus: row.status, description: `Document "${row.title}" submitted for approval` };
     });
-    if (result.rows.length === 0) {
-      const exists = await query('SELECT status FROM project_documents WHERE id = $1', [req.params.id]);
-      if (exists.rows.length === 0) return res.status(404).json({ success: false, error: 'Document not found' });
-      return res.status(409).json({ success: false, error: `A ${exists.rows[0].status} document cannot be submitted` });
-    }
     res.json({ success: true, data: result.rows[0] });
   } catch (error) { routeFail(res, error, 'doccontrol.POST /documents/:id/submit', req); }
 });
@@ -322,6 +317,7 @@ router.post('/documents/:id/:action(approve|reject)', authenticate, authorize(),
     const newStatus = req.params.action === 'approve' ? 'approved' : 'rejected';
     const result = await documentMutation(req, req.params.action, async (q) => {
       const before = (await q('SELECT * FROM project_documents WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+      if (before && before.doc_status === 'superseded') throw svcError(409, 'document_superseded', 'This document is replaced by another one');
       if (before && newStatus === 'approved') await doccontrolEngine.publishCurrentRevision(q, before.id);
       const r = await q(
         `UPDATE project_documents SET status = $1, approved_by = $2, approved_at = NOW(), updated_at = NOW() WHERE id = $3 RETURNING *`,
@@ -563,9 +559,8 @@ router.post('/documents/:id/register', authenticate, authorize(), async (req, re
 // Supersede — point an old document at its replacement.
 router.post('/documents/:id/supersede', authenticate, authorize(), async (req, res) => {
   try {
-    const schema = Joi.object({ replacement_document_id: Joi.number().integer().required() });
-    const { error, value } = schema.validate(req.body);
-    if (error) return res.status(400).json({ success: false, error: error.details[0].message });
+    const value = typedBody(Joi.object({ replacement_document_id: Joi.number().integer().required() }), req, res);
+    if (!value) return;
     const doc = await documentMutation(req, 'update', async (q) => {
       const before = await rowSnapshot(q, 'project_documents', req.params.id);
       const result = await doccontrolEngine.supersedeDocument(q, req.params.id, value.replacement_document_id, req.user);

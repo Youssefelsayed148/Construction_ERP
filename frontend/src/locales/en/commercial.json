@@ -64,5 +64,79 @@
       "called": "Record that the beneficiary called this guarantee?",
       "cancelled": "Cancel this insurance?"
     }
+  },
+  "contracts": {
+    "title": "Contracts",
+    "empty": "No contracts are recorded for this project.",
+    "back": "All contracts",
+    "open": "Open",
+    "fields": {
+      "number": "Contract",
+      "kind": "Type",
+      "party": "Subcontractor or title",
+      "value": "Value",
+      "status": "Status"
+    },
+    "kinds": {
+      "client": "Client contract",
+      "sub": "Subcontract"
+    },
+    "parties": {
+      "title": "Contract parties",
+      "add": "Add party",
+      "edit": "Edit party",
+      "empty": "No parties are recorded for this contract.",
+      "created": "Party added.",
+      "updated": "Changes saved.",
+      "fields": {
+        "name": "Name",
+        "role": "Role",
+        "organization": "Organization",
+        "notListed": "Not in the list: type the name",
+        "name_en": "Name (English)",
+        "name_ar": "Name (Arabic)",
+        "contact": "Contact",
+        "contact_name": "Contact person",
+        "contact_email": "Contact email",
+        "share": "Share",
+        "share_pct": "Share %",
+        "signatory": "Signs the contract"
+      }
+    },
+    "certificates": {
+      "title": "Payment certificates",
+      "add": "New certificate",
+      "empty": "No payment certificates for this subcontract.",
+      "help": "Amounts are totals to date. What was already paid is taken off, so nothing is paid twice.",
+      "otherRoute": "Use these certificates or payment applications (Finance) for a subcontract, not both.",
+      "created": "Certificate saved as a draft. Another person must certify it.",
+      "certified": "Certificate certified.",
+      "paid": "Certificate marked as paid.",
+      "fields": {
+        "number": "Number",
+        "period": "Period",
+        "period_from": "Period from",
+        "period_to": "Period to",
+        "work_value": "Work done to date",
+        "retention_deduction": "Retention",
+        "previous_paid": "Already paid",
+        "penalties": "Penalties",
+        "materials_deducted": "Materials deducted",
+        "deductions": "Deductions",
+        "net": "Net to pay",
+        "status": "Status",
+        "certifiedBy": "Certified by"
+      },
+      "retentionHint": "From the contract: {percent}%. You can change it.",
+      "previousHint": "Paid by earlier certificates: {amount}. Enter more only if something was paid outside the system.",
+      "actions": {
+        "certified": "Certify",
+        "paid": "Mark as paid"
+      },
+      "confirm": {
+        "certified": "Certify this payment certificate?",
+        "paid": "Mark this certificate as paid? This books the project cost and cannot be undone."
+      }
+    }
   }
 }

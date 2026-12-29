@@ -324,5 +324,15 @@
     "professionalIndemnity": "المسؤولية المهنية",
     "plantEquipment": "المعدات والآلات",
     "other": "أخرى"
+  },
+  "partyRole": {
+    "employer": "صاحب العمل",
+    "contractor": "المقاول",
+    "engineer": "المهندس الاستشاري",
+    "subcontractor": "مقاول الباطن",
+    "guarantor": "الضامن",
+    "insurer": "شركة التأمين",
+    "supplier": "المورد",
+    "other": "أخرى"
   }
 }

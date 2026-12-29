@@ -9,7 +9,7 @@ import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
 import useProjectSection from '../components/project/useProjectSection';
-import { Plus, Search, X, FileText, FolderOpen, MessageSquare, PackageCheck, History, CheckCircle, XCircle, Upload, Download, AlertTriangle } from 'lucide-react';
+import { Plus, Search, X, FileText, FolderOpen, MessageSquare, PackageCheck, History, CheckCircle, XCircle, Upload, Download, AlertTriangle, Send, Replace } from 'lucide-react';
 import { RegisterTab, TransmittalsTab, CorrespondenceTab, DocSearchTab } from './DocControlExtended';
 import DocumentUpload from '../components/DocumentUpload';
 import { openProtectedFile } from '../components/ProtectedMedia';
@@ -23,15 +23,19 @@ const API_URL = `${API_BASE_URL}/api`;
 const formatDate = sharedDate;
 
 const DOC_STATUS_LABELS = {
-  en: { draft: 'Draft', review: 'In Review', approved: 'Approved', rejected: 'Rejected', archived: 'Archived' },
-  ar: { draft: 'مسودة', review: 'قيد المراجعة', approved: 'معتمد', rejected: 'مرفوض', archived: 'مؤرشف' }
+  en: { draft: 'Draft', review: 'In Review', submitted: 'Waiting for approval', approved: 'Approved', awaiting_acknowledgement: 'Waiting for acknowledgement', acknowledged: 'Acknowledged', rejected: 'Rejected', archived: 'Archived' },
+  ar: { draft: 'مسودة', review: 'قيد المراجعة', submitted: 'بانتظار الاعتماد', approved: 'معتمد', awaiting_acknowledgement: 'بانتظار الإقرار بالاستلام', acknowledged: 'تم الإقرار بالاستلام', rejected: 'مرفوض', archived: 'مؤرشف' }
 };
-const DOC_STATUS_BADGE = { draft: 'badge-info', review: 'badge-warning', approved: 'badge-success', rejected: 'badge-danger', archived: 'badge-info' };
+const DOC_STATUS_BADGE = { draft: 'badge-info', review: 'badge-warning', submitted: 'badge-warning', approved: 'badge-success', awaiting_acknowledgement: 'badge-warning', acknowledged: 'badge-success', rejected: 'badge-danger', archived: 'badge-info' };
 
 const DOC_TYPE_LABELS = {
   en: { drawing: 'Drawing', contract: 'Contract', report: 'Report', photo: 'Photo', rfi: 'RFI', other: 'Other' },
   ar: { drawing: 'رسم هندسي', contract: 'عقد', report: 'تقرير', photo: 'صورة', rfi: 'طلب معلومات', other: 'أخرى' }
 };
+
+// An approved document stays in force until something approved takes its place; the API holds the same rule.
+const inForce = (doc) => doc.approved_version_id != null || ['approved', 'awaiting_acknowledgement', 'acknowledged'].includes(doc.status);
+const isReplaced = (doc) => doc.doc_status === 'superseded';
 
 const RFI_STATUS_LABELS = {
   en: { draft: 'Draft', submitted: 'Submitted', open: 'Open', coordinator: 'Coordinator review', discipline_review: 'Discipline review', answered: 'Answered', acknowledged: 'Acknowledged', closed: 'Closed' },
@@ -94,6 +98,9 @@ function LibraryTab({ projectId, locale, t }) {
   const [showUpload, setShowUpload] = useState(false);
   const [versionDoc, setVersionDoc] = useState(null);
   const [historyDoc, setHistoryDoc] = useState(null);
+  const [replaceDoc, setReplaceDoc] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [notice, setNotice] = useState('');
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
@@ -122,10 +129,12 @@ function LibraryTab({ projectId, locale, t }) {
   const openFile = (url) => openProtectedFile(url).catch(error => notifyError(errorMessage(error, t)));
 
   const act = async (docId, action) => {
+    setBusyId(docId); setNotice('');
     try {
       await fetchApi(`${API_URL}/docs/documents/${docId}/${action}`, { method: 'POST' });
+      if (action === 'submit') setNotice(t('documentControl.system.submitted'));
       load();
-    } catch (e) { notifyError(errorMessage(e, t)); }
+    } catch (e) { notifyError(errorMessage(e, t)); } finally { setBusyId(null); }
   };
 
   return (
@@ -149,6 +158,7 @@ function LibraryTab({ projectId, locale, t }) {
         </button>}
       </div>
 
+      {notice && <p className="alert alert-success" role="status">{notice}</p>}
       {categoriesFailed && !loadFailed && <ErrorState message={t('documentControl.system.categoriesFailed')} onRetry={loadCategories} />}
       {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
@@ -182,13 +192,15 @@ function LibraryTab({ projectId, locale, t }) {
                     </a>
                     {doc.description && <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>{doc.description}</div>}
                     {/* Phase 21: prominent superseded-revision warning */}
-                    {doc.doc_status === 'superseded' && (
+                    {isReplaced(doc) && (
                       <div className="badge badge-danger" style={{ marginTop: 6, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <AlertTriangle size={12} />
                         {t('documentControl.system.supersededDoNotUseForConstruction')}
-                        {doc.superseded_by_doc_id ? ` → #${doc.superseded_by_doc_id}` : ''}
                       </div>
                     )}
+                    {isReplaced(doc) && doc.superseded_by_title && <div style={{ fontSize: '12px', marginTop: 4 }}>
+                      {t('documentControl.system.replacedBy', { title: [doc.superseded_by_number, doc.superseded_by_title].filter(Boolean).join(' · ') })}
+                    </div>}
                     {/* The title opens the approved file; a newer revision under approval is opened on purpose. */}
                     {doc.pending_file_url && (
                       <div style={{ fontSize: '12px', marginTop: 4, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
@@ -210,19 +222,27 @@ function LibraryTab({ projectId, locale, t }) {
                   <td><span className={`badge ${DOC_STATUS_BADGE[doc.status]}`}>{DOC_STATUS_LABELS[locale]?.[doc.status] || doc.status}</span></td>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{formatDate(doc.updated_at)}</td>
                   <td>
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      {(doc.status === 'draft' || doc.status === 'review' || (doc.status === 'approved' && doc.pending_file_url)) && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', minWidth: '132px' }}>
+                      {!isReplaced(doc) && ['draft', 'rejected'].includes(doc.status) && can('POST /docs/documents/:id/submit') && <button className="btn btn-primary" style={{ padding: '6px 10px' }}
+                        title={t('documentControl.system.submitForReview')} aria-label={t('documentControl.system.submitForReview')} disabled={busyId === doc.id} onClick={() => act(doc.id, 'submit')}>
+                        <Send size={14} />
+                      </button>}
+                      {!isReplaced(doc) && (['draft', 'review', 'submitted'].includes(doc.status) || (doc.status === 'approved' && doc.pending_file_url)) && (
                         <>
-                          {can('POST /docs/documents/:id/approve') && <button className="btn btn-success" style={{ padding: '6px 10px' }} title={t('documentControl.system.approve')} onClick={() => act(doc.id, 'approve')}>
+                          {can('POST /docs/documents/:id/approve') && <button className="btn btn-success" style={{ padding: '6px 10px' }} title={t('documentControl.system.approve')} disabled={busyId === doc.id} onClick={() => act(doc.id, 'approve')}>
                             <CheckCircle size={14} />
                           </button>}
-                          {can('POST /docs/documents/:id/reject') && <button className="btn btn-danger" style={{ padding: '6px 10px' }} title={t('documentControl.system.reject')} onClick={() => act(doc.id, 'reject')}>
+                          {can('POST /docs/documents/:id/reject') && <button className="btn btn-danger" style={{ padding: '6px 10px' }} title={t('documentControl.system.reject')} disabled={busyId === doc.id} onClick={() => act(doc.id, 'reject')}>
                             <XCircle size={14} />
                           </button>}
                         </>
                       )}
                       {can('POST /docs/documents/:id/versions') && canFile && <button className="btn" style={{ padding: '6px 10px' }} title={t('documentControl.system.newVersion')} onClick={() => setVersionDoc(doc)}>
                         <Upload size={14} />
+                      </button>}
+                      {!isReplaced(doc) && doc.status !== 'archived' && can('POST /docs/documents/:id/supersede') && <button className="btn" style={{ padding: '6px 10px' }}
+                        title={t('documentControl.system.replace')} aria-label={t('documentControl.system.replace')} disabled={busyId === doc.id} onClick={() => setReplaceDoc(doc)}>
+                        <Replace size={14} />
                       </button>}
                       <button className="btn" style={{ padding: '6px 10px' }} title={t('documentControl.system.versionHistory')} onClick={() => setHistoryDoc(doc)}>
                         <History size={14} />
@@ -238,6 +258,8 @@ function LibraryTab({ projectId, locale, t }) {
 
       {showUpload && <UploadDocModal projectId={projectId} categories={categories} locale={locale} t={t} onClose={() => setShowUpload(false)} onSave={load} />}
       {versionDoc && <NewVersionModal doc={versionDoc} locale={locale} t={t} onClose={() => setVersionDoc(null)} onSave={load} />}
+      {replaceDoc && <ReplaceDocModal projectId={projectId} doc={replaceDoc} t={t} onClose={() => setReplaceDoc(null)}
+        onSave={() => { setReplaceDoc(null); setNotice(t('documentControl.system.replaced')); load(); }} />}
       {historyDoc && <VersionHistoryModal doc={historyDoc} locale={locale} t={t} onClose={() => setHistoryDoc(null)} />}
       <LoadMore loadedCount={documents.length} totalCount={totalCount} loading={loadingMore} t={t} onLoadMore={() => load({ append: true })} />
     </div>
@@ -430,6 +452,40 @@ function NewVersionModal({ doc, locale, t, onClose, onSave }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function ReplaceDocModal({ projectId, doc, t, onClose, onSave }) {
+  const [replacementId, setReplacementId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true); setError(null);
+    try {
+      await fetchApi(`${API_URL}/docs/documents/${doc.id}/supersede`, { method: 'POST', body: JSON.stringify({ replacement_document_id: Number(replacementId) }) });
+      onSave();
+    } catch (err) { setError(err); setSaving(false); }
+  };
+  return (
+    <div className="modal-overlay" onClick={() => !saving && onClose()}>
+      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="replace-document-title" onSubmit={handleSubmit} onClick={e => e.stopPropagation()}>
+        <div className="modal-header"><h3 className="modal-title" id="replace-document-title">{t('documentControl.system.replaceTitle', { title: doc.title })}</h3></div>
+        <div className="modal-body">
+          <p>{t('documentControl.system.replaceHelp')}</p>
+          {inForce(doc) && <p>{t('documentControl.system.replaceApprovedHelp')}</p>}
+          <RecordSelect id="document-replacement" required label={t('documentControl.system.replacement')} value={replacementId} onChange={setReplacementId}
+            keep={row => row.id !== doc.id && !isReplaced(row) && row.status !== 'archived' && (!inForce(doc) || inForce(row))}
+            load={offset => fetchApi(`${API_URL}/docs/documents?project_id=${projectId}&limit=200&offset=${offset}`)}
+            labelOf={row => [row.doc_number, row.title, `${t('documentControl.system.v')}${row.version}`].filter(Boolean).join(' · ')} />
+          {error && <div className="alert alert-danger" role="alert">{errorMessage(error, t)}</div>}
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn" onClick={onClose} disabled={saving}>{t('common.cancel')}</button>
+          <button type="submit" className="btn btn-danger" disabled={saving || !replacementId}>{saving ? <span className="spinner" /> : t('documentControl.system.replaceConfirm')}</button>
+        </div>
+      </form>
     </div>
   );
 }

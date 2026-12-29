@@ -324,5 +324,15 @@
     "professionalIndemnity": "Professional indemnity",
     "plantEquipment": "Plant and equipment",
     "other": "Other"
+  },
+  "partyRole": {
+    "employer": "Employer",
+    "contractor": "Contractor",
+    "engineer": "Engineer",
+    "subcontractor": "Subcontractor",
+    "guarantor": "Guarantor",
+    "insurer": "Insurer",
+    "supplier": "Supplier",
+    "other": "Other"
   }
 }

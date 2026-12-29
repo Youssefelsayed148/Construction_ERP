@@ -127,9 +127,11 @@ describe('tabs per role from the migrated grants', () => {
   test('commercial sections follow the grant of each module', () => {
     const sections = (role) => pageSections(userFor(role), 5, 'operations').map((section) => section.key);
     for (const role of ['procurement_officer', 'quantity_surveyor', 'commercial_manager', 'finance_manager']) {
-      const modules = { procurement: 'procurement', materials: 'materials', inventory: 'warehouses', valuations: 'invoices', commercial: 'commercial', guarantees: 'commercial', finance: 'finance', retention: 'finance-ledger' };
+      const modules = { procurement: 'procurement', materials: 'materials', inventory: 'warehouses', valuations: 'invoices', commercial: 'commercial', contracts: 'subcontractors', guarantees: 'commercial', finance: 'finance', retention: 'finance-ledger' };
       expect([role, sections(role)]).toEqual([role, Object.keys(modules).filter((key) => fixture.roles[role].includes(`${modules[key]}:view`))]);
     }
+    // Contracts open with either grant: reading client contracts or subcontracts.
+    expect([sections('business_development').includes('contracts'), sections('construction_manager').includes('contracts'), sections('equipment_manager').includes('contracts')]).toEqual([true, true, false]);
   });
 
   test('external roles can open no internal page and no administration area', () => {
