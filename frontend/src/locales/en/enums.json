@@ -83,7 +83,9 @@
     "executed": "Executed",
     "success": "Success",
     "awaitingApproval": "Awaiting approval",
-    "inReview": "In review"
+    "inReview": "In review",
+    "withdrawn": "Withdrawn",
+    "called": "Called"
   },
   "priority": {
     "low": "Low",
@@ -289,5 +291,20 @@
     "photos": "Photos",
     "correspondence": "Correspondence",
     "permits&Approvals": "Permits & Approvals"
+  },
+  "guaranteeType": {
+    "advancePayment": "Advance payment",
+    "performance": "Performance",
+    "retention": "Retention",
+    "bid": "Bid",
+    "maintenance": "Maintenance"
+  },
+  "insuranceType": {
+    "contractorsAllRisk": "Contractors' all risk",
+    "thirdPartyLiability": "Third-party liability",
+    "workmenCompensation": "Workmen's compensation",
+    "professionalIndemnity": "Professional indemnity",
+    "plantEquipment": "Plant and equipment",
+    "other": "Other"
   }
 }

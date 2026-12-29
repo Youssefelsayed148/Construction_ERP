@@ -61,7 +61,7 @@ describe('project page navigation visibility from effective grants', () => {
   test.each([
     ['qhse', 'tests ncrs itp wirs punch capa mockups calibration certificates inspections'], ['hse', 'dashboard permits incidents nearmisses jsa registers'],
     ['site', 'today reports instructions visits'], ['schedule', 'activities views baselines'],
-    ['operations', 'materials inventory procurement commercial valuations retention finance'],
+    ['operations', 'materials inventory procurement commercial guarantees valuations retention finance'],
     ['documents', 'library rfis submittals register transmittals correspondence search'], ['handover', 'lifecycle package assets warranties claims'],
   ])('%s keeps the section keys that links use', (path, expected) => {
     expect(pageSections(userWith(allGrants), 5, path).map((section) => section.key).sort()).toEqual(expected.split(' ').sort());

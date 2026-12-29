@@ -24,7 +24,9 @@
       "deliveryReceived": "Goods received",
       "variationApproved": "Variation approved",
       "handoverAdvanced": "Handover advanced",
-      "wirSubmitted": "Work inspection request submitted"
+      "wirSubmitted": "Work inspection request submitted",
+      "guaranteeExpiring": "Guarantee expiring",
+      "insuranceExpiring": "Insurance expiring"
     }
   }
 }

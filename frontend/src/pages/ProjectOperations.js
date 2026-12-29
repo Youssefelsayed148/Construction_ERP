@@ -6,6 +6,7 @@ import { formatCurrency, formatDate, formatNumber, localizedName } from '../util
 import { translateStatus } from '../i18n/enums';
 import ProcurementWorkspace from '../components/project/ProcurementWorkspace';
 import ProjectFinanceWorkbench from '../components/project/ProjectFinanceWorkbench';
+import GuaranteesInsurances from '../components/project/GuaranteesInsurances';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
 import { ErrorState } from '../components/common/States';
@@ -64,7 +65,8 @@ function ProjectOperations() {
       retention: `/finance-ledger/retention?project_id=${id}`,
       finance: `/finance/project/${id}`,
     };
-    const entries = await Promise.all(sectionKeys(id).map(async (key) => {
+    // A section without an address here loads its own records.
+    const entries = await Promise.all(sectionKeys(id).filter((key) => paths[key]).map(async (key) => {
       try { return [key, await get(paths[key]), false]; } catch { return [key, null, true]; }
     }));
     const next = { ...EMPTY }; const nextErrors = {};
@@ -99,8 +101,8 @@ function ProjectOperations() {
 
   return (
     <div className="page-container project-operations">
-      {/* Procurement loads its own records and has its own refresh. */}
-      {active !== 'procurement' && <div className="project-page-actions">
+      {/* These load their own records and have their own refresh. */}
+      {!['procurement', 'guarantees'].includes(active) && <div className="project-page-actions">
         <button className="btn" onClick={load} disabled={loading}><RefreshCw size={16} /> {t('projects.operations.refresh')}</button>
       </div>}
 
@@ -110,7 +112,12 @@ function ProjectOperations() {
           {active === 'materials' && <Materials rows={data.materials || []} />}
           {active === 'inventory' && <Inventory rows={data.inventory || []} navigate={navigate} />}
           {active === 'procurement' && <ProcurementWorkspace projectId={id} />}
-          {active === 'commercial' && <Commercial data={data.commercial} />}
+          {active === 'commercial' && <>
+            <Commercial data={data.commercial} />
+            {/* The records are normally under Finance; who works on claims and budgets without that section finds them here. */}
+            {!sectionKeys(id).includes('finance') && <ProjectFinanceWorkbench projectId={id} invoices={data.valuations || []} />}
+          </>}
+          {active === 'guarantees' && <GuaranteesInsurances projectId={id} />}
           {active === 'valuations' && <Valuations rows={data.valuations || []} />}
           {active === 'retention' && <Retention data={data.retention} />}
           {active === 'finance' && <Finance data={data.finance} projectId={id} invoices={data.valuations || []} />}

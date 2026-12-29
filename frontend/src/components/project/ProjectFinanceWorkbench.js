@@ -3,8 +3,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useLocale } from '../../hooks/useLocale';
 import { ErrorState } from '../common/States';
 import ReasonDialog from '../common/ReasonDialog';
+import ConfirmDialog from '../common/ConfirmDialog';
 import useReasonPrompt from '../common/useReasonPrompt';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, localizedName } from '../../utils/formatters';
 import { translateStatus, translateEnum } from '../../i18n/enums';
 import { projectCan } from '../../utils/projectActions';
 
@@ -25,7 +26,7 @@ async function request(path, method = 'GET', payload) {
   return body.data;
 }
 
-const EMPTY = { applications: [], certificates: [], budgets: [], forecasts: [], creditNotes: [], batches: [], releases: [], supplierInvoices: [], commitments: [] };
+const EMPTY = { applications: [], certificates: [], budgets: [], forecasts: [], creditNotes: [], batches: [], releases: [], supplierInvoices: [], commitments: [], costCodes: [] };
 const numberValue = (value) => value === '' ? null : Number(value);
 
 export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
@@ -43,7 +44,9 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const { withReason, reasonDialog } = useReasonPrompt();
-  const [rejectTarget, setRejectTarget] = useState(null);
+  // The action waiting for its confirmation: { key, path, reference, label, success } and, when the API takes a reason,
+  // the body it goes in.
+  const [pending, setPending] = useState(null);
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState('');
   const [application, setApplication] = useState({ party_type: 'client', contract_id: '', claimed_work: '', claimed_variations: '', claimed_materials: '' });
@@ -71,7 +74,8 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
         creditNotes: `/finance-ledger/credit-notes?project_id=${projectId}`,
         batches: '/finance-ledger/payment-batches',
         releases: `/finance-ledger/retention/releases?project_id=${projectId}` } : {}),
-      ...(may('GET /procurement/invoices') ? { supplierInvoices: `/procurement/invoices?project_id=${projectId}` } : {}),
+      ...(may('GET /procurement/invoices') ? { supplierInvoices: `/procurement/invoices?project_id=${projectId}&limit=1000` } : {}),
+      ...(may('GET /costing/codes') ? { costCodes: '/costing/codes?limit=1000' } : {}),
       ...(may('GET /commercial/project/:projectId/commitments') ? { commitments: `/commercial/project/${projectId}/commitments` } : {}),
     };
     const results = await Promise.all(Object.entries(paths).map(async ([key, path]) => {
@@ -94,6 +98,12 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
     } catch (error) {
       setErrors((old) => ({ ...old, action: t(`errors.${error.message}`, { defaultValue: t('finance.workbench.actionError') }) }));
     } finally { setBusy(''); }
+  };
+
+  const ask = (target) => { setErrors((old) => ({ ...old, action: '' })); setPending(target); };
+  // A refused action keeps its dialog open, with the typed reason and the refusal.
+  const confirmPending = async (reason) => {
+    if (await run(pending.key, pending.path, 'POST', pending.body ? pending.body(reason) : {}, pending.success)) setPending(null);
   };
 
   const createApplication = (event) => {
@@ -179,6 +189,16 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
     ? invoices.filter((row) => Number(row.retention_amount) > 0).map((row) => ({ id: row.id, label: row.invoice_number, amount: row.retention_amount }))
     : data.certificates.filter((row) => row.party_type === 'subcontractor' && Number(row.retention_held) > 0).map((row) => ({ id: row.id, label: row.certificate_number, amount: row.retention_held }));
 
+  // Without the list (no permission, or it did not load) the number can still be typed.
+  const costCodeField = (value, onChange) => (data.costCodes.length
+    ? <label>{t('finance.workbench.costCode')}<select value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">{t('finance.workbench.noCostCode')}</option>
+      {data.costCodes.map((code) => <option key={code.id} value={code.id}>{code.code} · {localizedName(code)}</option>)}
+    </select></label>
+    : <label>{t('finance.workbench.costCodeId')}<input type="number" min="1" value={value} onChange={(event) => onChange(event.target.value)} /></label>);
+  const picksInvoice = can('GET /procurement/invoices') && !errors.supplierInvoices;
+  const payableInvoices = data.supplierInvoices.filter((invoice) => invoice.status === 'approved');
+
   const empty = (key) => (errors[key] ? <ErrorState message={t(`finance.workbench.${key === 'batches' ? 'batchScope' : 'projectDataUnavailable'}`)} onRetry={load} /> : !data[key].length && <p className="empty-state">{t('finance.workbench.empty')}</p>);
   if (loading) return <div className="card" role="status" aria-busy="true" style={{ padding: 32, textAlign: 'center' }}><span className="spinner" /></div>;
 
@@ -215,13 +235,15 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
           <td>{row.application_number}</td><td>{t(`finance.workbench.${row.party_type}`)}</td><td>{translateStatus(t, row.status)}</td>
           <td>{formatCurrency(Number(row.claimed_work || 0) + Number(row.claimed_variations || 0) + Number(row.claimed_materials || 0))}</td>
           <td>{row.status === 'draft' && can('POST /commercial/payment-applications/:id/submit') && <button className="btn btn-sm" disabled={busy === `application:${row.id}`} onClick={() => run(`application:${row.id}`, `/commercial/payment-applications/${row.id}/submit`, 'POST', {}, 'submitted')}>{t('finance.workbench.submit')}</button>}
-            {row.status === 'submitted' && can('POST /commercial/payment-applications/:id/certify') && <button className="btn btn-sm btn-primary" disabled={busy === `application:${row.id}`} onClick={() => run(`application:${row.id}`, `/commercial/payment-applications/${row.id}/certify`, 'POST', { certified_work: Number(row.claimed_work || 0), certified_variations: Number(row.claimed_variations || 0), certified_materials: Number(row.claimed_materials || 0) }, 'certified')}>{t('finance.workbench.certify')}</button>}</td>
+            {row.status === 'submitted' && can('POST /commercial/payment-applications/:id/certify') && <button className="btn btn-sm btn-primary" disabled={busy === `application:${row.id}`} onClick={() => run(`application:${row.id}`, `/commercial/payment-applications/${row.id}/certify`, 'POST', { certified_work: Number(row.claimed_work || 0), certified_variations: Number(row.claimed_variations || 0), certified_materials: Number(row.claimed_materials || 0) }, 'certified')}>{t('finance.workbench.certify')}</button>}
+            {row.status === 'submitted' && can('POST /commercial/payment-applications/:id/reject') && <button className="btn btn-sm btn-danger" disabled={busy === `application:${row.id}`} onClick={() => ask({ key: `application:${row.id}`, path: `/commercial/payment-applications/${row.id}/reject`, reference: row.application_number, label: 'reject', success: 'rejected', body: (reason) => ({ reason }) })}>{t('finance.workbench.reject')}</button>}
+            {['draft', 'submitted'].includes(row.status) && can('POST /commercial/payment-applications/:id/withdraw') && <button className="btn btn-sm" disabled={busy === `application:${row.id}`} onClick={() => ask({ key: `application:${row.id}`, path: `/commercial/payment-applications/${row.id}/withdraw`, reference: row.application_number, label: 'withdraw', success: 'withdrawn' })}>{t('finance.workbench.withdraw')}</button>}</td>
         </tr>)}</tbody></table>{empty('applications')}</div>
         <div className="table-container"><h3>{t('finance.workbench.certificates')}</h3><table className="table"><thead><tr><th>{t('finance.workbench.number')}</th><th>{t('finance.workbench.net')}</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
           {data.certificates.map((row) => <tr key={row.id}><td>{row.certificate_number}</td><td>{formatCurrency(row.net_certificate || 0)}</td><td>{translateStatus(t, row.status)}</td><td>
             {row.status === 'draft' && can('POST /commercial/payment-certificates/:id/start') && <button className="btn btn-sm" disabled={busy === `certificate:${row.id}`} onClick={() => run(`certificate:${row.id}`, `/commercial/payment-certificates/${row.id}/start`, 'POST', {}, 'started')}>{t('finance.workbench.startWorkflow')}</button>}
             {row.workflow_instance_id && !['certified', 'rejected', 'void'].includes(row.status) && can('POST /commercial/payment-certificates/:id/decide') && <button className="btn btn-sm btn-primary" disabled={busy === `certificate:${row.id}`} onClick={() => run(`certificate:${row.id}`, `/commercial/payment-certificates/${row.id}/decide`, 'POST', { decision: 'approve' }, 'approved')}>{t('finance.workbench.approve')}</button>}
-            {row.workflow_instance_id && !['certified', 'rejected', 'void'].includes(row.status) && can('POST /commercial/payment-certificates/:id/decide') && <button className="btn btn-sm btn-danger" disabled={busy === `certificate:${row.id}`} onClick={() => setRejectTarget({ key: `certificate:${row.id}`, path: `/commercial/payment-certificates/${row.id}/decide`, reference: row.certificate_number })}>{t('finance.workbench.reject')}</button>}
+            {row.workflow_instance_id && !['certified', 'rejected', 'void'].includes(row.status) && can('POST /commercial/payment-certificates/:id/decide') && <button className="btn btn-sm btn-danger" disabled={busy === `certificate:${row.id}`} onClick={() => ask({ key: `certificate:${row.id}`, path: `/commercial/payment-certificates/${row.id}/decide`, reference: row.certificate_number, label: 'reject', success: 'rejected', body: (comment) => ({ decision: 'reject', comment }) })}>{t('finance.workbench.reject')}</button>}
           </td></tr>)}
         </tbody></table>{empty('certificates')}</div>
       </div>}
@@ -229,14 +251,14 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       {tab === 'versions' && <div className="finance-record-grid">
         {can('POST /commercial/budget-versions') && <form className="card form-grid" onSubmit={createBudget}><h3>{t('finance.workbench.newBudget')}</h3>
           <label>{t('common.name')}<input required value={budget.name} onChange={(event) => setBudget({ ...budget, name: event.target.value })} /></label>
-          <label>{t('finance.workbench.costCodeId')}<input type="number" min="1" value={budget.cost_code_id} onChange={(event) => setBudget({ ...budget, cost_code_id: event.target.value })} /></label>
+          {costCodeField(budget.cost_code_id, (value) => setBudget({ ...budget, cost_code_id: value }))}
           <label>{t('finance.workbench.amount')}<input required type="number" min="0" step="0.01" value={budget.amount} onChange={(event) => setBudget({ ...budget, amount: event.target.value })} /></label>
           <button className="btn btn-primary" disabled={busy === 'budget:create'}>{t('finance.workbench.create')}</button>
         </form>}
         {can('POST /commercial/forecast-versions') && <form className="card form-grid" onSubmit={createForecast}><h3>{t('finance.workbench.newForecast')}</h3>
           <label>{t('common.name')}<input required value={forecastName} onChange={(event) => setForecastName(event.target.value)} /></label>
           {forecastLines.map((line, index) => <div className="finance-forecast-line" key={index}>
-            <label>{t('finance.workbench.costCodeId')}<input type="number" min="1" value={line.cost_code_id} onChange={(event) => setForecastLines((rows) => rows.map((row, i) => i === index ? { ...row, cost_code_id: event.target.value } : row))} /></label>
+            {costCodeField(line.cost_code_id, (value) => setForecastLines((rows) => rows.map((row, i) => i === index ? { ...row, cost_code_id: value } : row)))}
             <label>{t('finance.workbench.estimateToComplete')}<input required type="number" min="0" step="0.01" value={line.forecast_amount} onChange={(event) => setForecastLines((rows) => rows.map((row, i) => i === index ? { ...row, forecast_amount: event.target.value } : row))} /></label>
             {forecastLines.length > 1 && <button type="button" className="btn" onClick={() => setForecastLines((rows) => rows.filter((_, i) => i !== index))}>{t('finance.workbench.removeLine')}</button>}
           </div>)}
@@ -247,7 +269,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
           {row.status === 'draft' && can('POST /commercial/budget-versions/:id/submit') && <button className="btn btn-sm" disabled={busy === `budget:${row.id}`} onClick={() => run(`budget:${row.id}`, `/commercial/budget-versions/${row.id}/submit`, 'POST', {}, 'submitted')}>{t('finance.workbench.submit')}</button>}
           {row.status === 'submitted' && can('POST /commercial/budget-versions/:id/decide') && <>
             <button className="btn btn-sm" disabled={busy === `budget:${row.id}`} onClick={() => run(`budget:${row.id}`, `/commercial/budget-versions/${row.id}/decide`, 'POST', { decision: 'approve' }, 'approved')}>{t('finance.workbench.approve')}</button>
-            <button className="btn btn-sm btn-danger" onClick={() => setRejectTarget({ key: `budget:${row.id}`, path: `/commercial/budget-versions/${row.id}/decide`, reference: `${row.name} · ${row.version_no}` })}>{t('finance.workbench.reject')}</button></>}
+            <button className="btn btn-sm btn-danger" onClick={() => ask({ key: `budget:${row.id}`, path: `/commercial/budget-versions/${row.id}/decide`, reference: `${row.name} · ${row.version_no}`, label: 'reject', success: 'rejected', body: (comment) => ({ decision: 'reject', comment }) })}>{t('finance.workbench.reject')}</button></>}
         </>} />
         {/* A forecast has no submit step: only a draft can be approved. */}
         <VersionTable title={t('finance.workbench.forecasts')} rows={data.forecasts} valueKey="total_forecast" t={t} empty={empty('forecasts')} actions={(row) => (
@@ -272,24 +294,30 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
           <button className="btn btn-primary" disabled={busy === 'credit:create'}>{t('finance.workbench.create')}</button>
         </form>}
         <div className="table-container"><h3>{t('finance.workbench.creditNotes')}</h3><table className="table"><thead><tr><th>{t('finance.workbench.number')}</th><th>{t('finance.workbench.amount')}</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-          {data.creditNotes.map((row) => <tr key={row.id}><td>{row.credit_note_number}</td><td>{formatCurrency(row.amount)}</td><td>{translateStatus(t, row.status)}</td><td>{row.status === 'draft' && can('POST /finance-ledger/credit-notes/:id/issue') && <button className="btn btn-sm btn-primary" disabled={busy === `credit:${row.id}`} onClick={() => run(`credit:${row.id}`, `/finance-ledger/credit-notes/${row.id}/issue`, 'POST', {}, 'issued')}>{t('finance.workbench.issue')}</button>}</td></tr>)}
+          {data.creditNotes.map((row) => <tr key={row.id}><td>{row.credit_note_number}</td><td>{formatCurrency(row.amount)}</td><td>{translateStatus(t, row.status)}</td><td>{row.status === 'draft' && can('POST /finance-ledger/credit-notes/:id/issue') && <button className="btn btn-sm btn-primary" disabled={busy === `credit:${row.id}`} onClick={() => run(`credit:${row.id}`, `/finance-ledger/credit-notes/${row.id}/issue`, 'POST', {}, 'issued')}>{t('finance.workbench.issue')}</button>}
+            {['draft', 'issued'].includes(row.status) && can('POST /finance-ledger/credit-notes/:id/void') && <button className="btn btn-sm btn-danger" disabled={busy === `credit:${row.id}`} onClick={() => ask({ key: `credit:${row.id}`, path: `/finance-ledger/credit-notes/${row.id}/void`, reference: row.credit_note_number, label: 'voidCreditNote', success: 'creditNoteVoided', body: (reason) => ({ reason }) })}>{t('finance.workbench.voidCreditNote')}</button>}</td></tr>)}
         </tbody></table>{empty('creditNotes')}</div>
       </div>}
 
       {tab === 'batches' && <div className="finance-record-grid">
         {can('POST /finance-ledger/payment-batches') && <form className="card form-grid" onSubmit={createBatch}><h3>{t('finance.workbench.newBatch')}</h3>
-          <p>{t('finance.workbench.batchHelp')}</p>
-          <label>{t('finance.workbench.supplierInvoiceId')}<input required type="number" min="1" value={batch.supplier_invoice_id} onChange={(event) => setBatch({ ...batch, supplier_invoice_id: event.target.value })} /></label>
+          <p>{t(`finance.workbench.${picksInvoice ? 'batchPickHelp' : 'batchHelp'}`)}</p>
+          {picksInvoice ? <label>{t('finance.workbench.supplierInvoice')}<select required value={batch.supplier_invoice_id} onChange={(event) => setBatch({ ...batch, supplier_invoice_id: event.target.value })}>
+            <option value="">{t(`finance.workbench.${payableInvoices.length ? 'selectInvoice' : 'noPayableInvoices'}`)}</option>
+            {payableInvoices.map((invoice) => <option key={invoice.id} value={invoice.id}>{[invoice.invoice_number, invoice.supplier_name, formatCurrency(invoice.total_amount)].filter(Boolean).join(' · ')}</option>)}
+          </select></label>
+            : <label>{t('finance.workbench.supplierInvoiceId')}<input required type="number" min="1" value={batch.supplier_invoice_id} onChange={(event) => setBatch({ ...batch, supplier_invoice_id: event.target.value })} /></label>}
           <label>{t('finance.workbench.amount')}<input required type="number" min="0.01" step="0.01" value={batch.amount} onChange={(event) => setBatch({ ...batch, amount: event.target.value })} /></label>
           <label>{t('finance.workbench.currency')}<input required maxLength="3" value={batch.currency} onChange={(event) => setBatch({ ...batch, currency: event.target.value })} /></label>
           <label>{t('finance.workbench.paymentDate')}<input type="date" value={batch.payment_date} onChange={(event) => setBatch({ ...batch, payment_date: event.target.value })} /></label>
           <button className="btn btn-primary" disabled={busy === 'batch:create'}>{t('finance.workbench.create')}</button>
         </form>}
         <div className="table-container"><h3>{t('finance.workbench.batches')}</h3><table className="table"><thead><tr><th>{t('finance.workbench.number')}</th><th>{t('finance.workbench.amount')}</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-          {data.batches.map((row) => <tr key={row.id}><td>{row.batch_number}</td><td>{formatCurrency(row.total_amount)}</td><td>{translateStatus(t, row.status)}</td><td>
+          {data.batches.map((row) => <tr key={row.id}><td>{row.batch_number}</td><td>{formatCurrency(row.total ?? null)}</td><td>{translateStatus(t, row.status)}</td><td>
             {row.status === 'draft' && can('POST /finance-ledger/payment-batches/:id/submit') && <button className="btn btn-sm" disabled={busy === `batch:${row.id}`} onClick={() => run(`batch:${row.id}`, `/finance-ledger/payment-batches/${row.id}/submit`, 'POST', {}, 'submitted')}>{t('finance.workbench.submit')}</button>}
             {row.status === 'submitted' && can('POST /finance-ledger/payment-batches/:id/approve') && <button className="btn btn-sm btn-primary" disabled={busy === `batch:${row.id}`} onClick={() => run(`batch:${row.id}`, `/finance-ledger/payment-batches/${row.id}/approve`, 'POST', {}, 'approved')}>{t('finance.workbench.approve')}</button>}
             {row.status === 'approved' && can('POST /finance-ledger/payment-batches/:id/release') && <button className="btn btn-sm btn-primary" disabled={busy === `batch:${row.id}`} onClick={() => run(`batch:${row.id}`, `/finance-ledger/payment-batches/${row.id}/release`, 'POST', {}, 'released')}>{t('finance.workbench.release')}</button>}
+            {['draft', 'submitted', 'approved'].includes(row.status) && can('POST /finance-ledger/payment-batches/:id/cancel') && <button className="btn btn-sm btn-danger" disabled={busy === `batch:${row.id}`} onClick={() => ask({ key: `batch:${row.id}`, path: `/finance-ledger/payment-batches/${row.id}/cancel`, reference: row.batch_number, label: 'cancelBatch', success: 'batchCancelled', body: (reason) => ({ reason }) })}>{t('finance.workbench.cancelBatch')}</button>}
           </td></tr>)}
         </tbody></table>{empty('batches')}</div>
       </div>}
@@ -345,9 +373,10 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       </div>}
 
       <button className="btn" type="button" onClick={load} disabled={loading}>{t('finance.workbench.refresh')}</button>
-      <ReasonDialog open={Boolean(rejectTarget)} title={t('finance.workbench.reject')} message={rejectTarget?.reference || ''} confirmLabel={t('finance.workbench.reject')} reasonRequired
-        busy={Boolean(busy)} onCancel={() => setRejectTarget(null)}
-        onConfirm={async (reason) => { await run(rejectTarget.key, rejectTarget.path, 'POST', { decision: 'reject', comment: reason }, 'rejected'); setRejectTarget(null); }} />
+      <ReasonDialog open={Boolean(pending?.body)} title={pending ? t(`finance.workbench.${pending.label}`) : ''} message={pending?.reference || ''} confirmLabel={pending ? t(`finance.workbench.${pending.label}`) : ''} reasonRequired
+        busy={Boolean(busy)} error={errors.action} onCancel={() => setPending(null)} onConfirm={confirmPending} />
+      <ConfirmDialog open={Boolean(pending && !pending.body)} title={pending ? t(`finance.workbench.${pending.label}`) : ''} message={t('finance.workbench.withdrawConfirm', { reference: pending?.reference || '' })}
+        confirmLabel={pending ? t(`finance.workbench.${pending.label}`) : ''} destructive onCancel={() => setPending(null)} onConfirm={() => { confirmPending(); setPending(null); }} />
       {reasonDialog}
     </section>
   );

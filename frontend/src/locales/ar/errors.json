@@ -177,5 +177,15 @@
   "approval_record_not_open": "تم اتخاذ القرار في هذا السجل بالفعل.",
   "action_needs_decision": "اعتمد هذه الخطوة أو ارفضها بدلاً من إكمالها.",
   "payroll_finance_only": "المالية فقط يمكنها تسجيل صرف الرواتب أو ترحيلها.",
-  "self_approval_forbidden": "لا يمكنك اعتماد أو رفض قياس قمت بتسجيله بنفسك."
+  "self_approval_forbidden": "لا يمكنك اعتماد أو رفض قياس قمت بتسجيله بنفسك.",
+  "payment_application_not_submitted": "لا يمكن اعتماد أو رفض إلا طلب مرسل.",
+  "payment_application_cannot_withdraw": "تم البت في هذا الطلب ولا يمكن سحبه.",
+  "credit_note_already_void": "هذا الإشعار الدائن ملغى بالفعل.",
+  "credit_note_exceeds_outstanding": "قيمة الإشعار الدائن أكبر من المتبقي على الفاتورة.",
+  "payment_batch_cannot_cancel": "تم صرف هذه الدفعة أو إلغاؤها بالفعل.",
+  "payment_exceeds_payable": "المبلغ أكبر من المتاح دفعه على هذه الفاتورة.",
+  "guarantee_not_active": "خطاب الضمان مغلق بالفعل.",
+  "insurance_not_active": "وثيقة التأمين مغلقة بالفعل.",
+  "contract_project_mismatch": "العقد يخص مشروعًا آخر.",
+  "project_scope_denied": "ليست لديك صلاحية على هذا المشروع."
 }

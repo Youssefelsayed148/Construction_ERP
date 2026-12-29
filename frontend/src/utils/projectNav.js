@@ -38,7 +38,8 @@ export const PROJECT_GROUPS = [
     { key: 'operations', path: 'operations', permission: ['procurement', 'view'], alternative: ['invoices', 'view'], sections: [
       { key: 'procurement', permission: ['procurement', 'view'] }, { key: 'materials', permission: ['materials', 'view'] },
       { key: 'inventory', permission: ['warehouses', 'view'] }, { key: 'valuations', permission: ['invoices', 'view'] },
-      { key: 'commercial', permission: ['commercial', 'view'] }, { key: 'finance', permission: ['finance', 'view'] },
+      { key: 'commercial', permission: ['commercial', 'view'] },
+      { key: 'guarantees', permission: ['commercial', 'view'] }, { key: 'finance', permission: ['finance', 'view'] },
       { key: 'retention', permission: ['finance-ledger', 'view'], more: true },
     ] },
     { key: 'units', path: 'units', permission: ['sales', 'view'] },

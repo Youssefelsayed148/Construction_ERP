@@ -177,5 +177,15 @@
   "approval_record_not_open": "This record has already been decided.",
   "action_needs_decision": "Approve or reject this step instead of completing it.",
   "payroll_finance_only": "Only finance can mark payroll as paid or post it.",
-  "self_approval_forbidden": "You cannot approve or reject a measurement you recorded yourself."
+  "self_approval_forbidden": "You cannot approve or reject a measurement you recorded yourself.",
+  "payment_application_not_submitted": "Only a submitted application can be certified or rejected.",
+  "payment_application_cannot_withdraw": "This application was already decided and cannot be withdrawn.",
+  "credit_note_already_void": "This credit note is already void.",
+  "credit_note_exceeds_outstanding": "The credit note is more than what is still owed on the invoice.",
+  "payment_batch_cannot_cancel": "This payment batch was already released or cancelled.",
+  "payment_exceeds_payable": "The amount is more than what can still be paid on this invoice.",
+  "guarantee_not_active": "This guarantee is already closed.",
+  "insurance_not_active": "This insurance is already closed.",
+  "contract_project_mismatch": "The contract belongs to a different project.",
+  "project_scope_denied": "You do not have access to that project."
 }
