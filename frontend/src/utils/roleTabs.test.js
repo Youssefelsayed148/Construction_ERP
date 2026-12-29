@@ -24,7 +24,7 @@ const ORDER = 'my-actions dashboard projects inventory deliveries reservations p
 const inMenuOrder = (list) => list.split(' ').sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).join(' ');
 const LEGACY_MAIN = 'my-actions dashboard projects inventory deliveries reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal notification-preferences';
 const ALL_MAIN = inMenuOrder(`${LEGACY_MAIN} admin settings agent-activity`);
-const ALL_PROJECT = 'overview schedule boq locations site work-orders qhse hse operations units documents reports handover';
+const ALL_PROJECT = 'overview schedule boq locations site work-orders quantities qhse hse operations units documents reports handover';
 
 const MAIN = {
   owner: ALL_MAIN, admin: ALL_MAIN, owner_ceo: ALL_MAIN, coo: ALL_MAIN,
@@ -46,9 +46,9 @@ const MAIN = {
 };
 const PROJECT = {
   owner: ALL_PROJECT, admin: ALL_PROJECT, owner_ceo: ALL_PROJECT, coo: ALL_PROJECT, project_manager: ALL_PROJECT, finance_manager: ALL_PROJECT,
-  site_manager: 'overview schedule boq locations site work-orders qhse hse documents reports',
-  site_engineer: 'overview schedule boq locations site work-orders qhse hse documents',
-  qa_qc_manager: 'overview schedule site work-orders qhse hse documents reports handover',
+  site_manager: 'overview schedule boq locations site work-orders quantities qhse hse documents reports',
+  site_engineer: 'overview schedule boq locations site work-orders quantities qhse hse documents',
+  qa_qc_manager: 'overview schedule site work-orders quantities qhse hse documents reports handover',
   hse_manager: 'overview schedule site qhse hse reports',
   procurement_manager: 'overview operations reports',
   procurement_officer: 'overview operations',
@@ -56,8 +56,8 @@ const PROJECT = {
   // The accountants hold no projects grant, so they have no way into a project; the API refuses the project itself.
   accountant_ap: 'operations reports',
   accountant_ar: 'operations reports',
-  quantity_surveyor: 'overview schedule boq locations operations documents reports',
-  commercial_manager: 'overview boq locations operations units reports',
+  quantity_surveyor: 'overview schedule boq locations quantities operations documents reports',
+  commercial_manager: 'overview boq locations quantities operations units reports',
   contracts_manager: 'overview boq operations documents reports',
   hr_manager: 'overview reports',
 };

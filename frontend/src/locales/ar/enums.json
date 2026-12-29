@@ -289,5 +289,23 @@
     "photos": "الصور",
     "correspondence": "المراسلات",
     "permits&Approvals": "التصاريح والموافقات"
+  },
+  "locationType": {
+    "site": "الموقع العام",
+    "zone": "منطقة",
+    "building": "مبنى",
+    "floor": "طابق",
+    "block": "بلوك",
+    "wing": "جناح",
+    "area": "مساحة",
+    "room": "غرفة",
+    "unit": "وحدة",
+    "chainage": "محطة طريق"
+  },
+  "measurementSource": {
+    "manual": "إدخال يدوي",
+    "dailyReport": "تقرير يومي",
+    "workCompletion": "أمر عمل",
+    "import": "استيراد"
   }
 }

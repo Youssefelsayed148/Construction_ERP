@@ -374,6 +374,11 @@ router.put('/:woId/completions/:compId/verify', authenticate, authorize(), async
           payload: { work_order_id: comp.rows[0].work_order_id, boq_item_id: comp.rows[0].boq_item_id, quantity: comp.rows[0].quantity_completed }
         }, { query: (text, params) => client.query(text, params) });
       }
+      // A refused completion leaves the reviewers' queue with its measurement.
+      if (status === 'rejected') await client.query(
+        `UPDATE quantity_measurements SET approval_state = 'rejected', reviewed_by = $1, updated_at = NOW()
+         WHERE source_type = 'work_completion' AND source_id = $2 AND approval_state = 'pending'`, [req.user.id, req.params.compId]
+      );
       await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: status, module: 'work_orders', description: `${status === 'verified' ? 'Verified' : 'Rejected'} work completion #${req.params.compId}`, entityId: req.params.compId, entityType: 'work_completion' }, { query: (text, params) => client.query(text, params) });
     });
     res.json({ success: true, message: status === 'verified' ? 'Verified' : 'Rejected' });

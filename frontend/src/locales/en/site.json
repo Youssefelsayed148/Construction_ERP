@@ -116,5 +116,34 @@
       "instructions": "Open Engineer Instructions",
       "photos": "Today's Photos"
     }
+  },
+  "quantities": {
+    "help": "Approved quantities count as executed work and move the BOQ and project progress. Certified ones can also be claimed for payment.",
+    "filter": "Show",
+    "none": "No quantities here.",
+    "nonePending": "No quantities are waiting for review.",
+    "item": "BOQ item",
+    "quantity": "Quantity",
+    "place": "Location",
+    "date": "Measured on",
+    "recordedBy": "Recorded by",
+    "source": "Source",
+    "state": "Status",
+    "own": "You recorded this. Someone else must review it.",
+    "onWorkOrder": "Verify on the work order",
+    "approve": "Approve",
+    "reject": "Reject",
+    "certify": "Certify",
+    "reopen": "Return to pending",
+    "undoCertify": "Undo certification",
+    "confirm": {
+      "reject": "{quantity} of {item} will not count as executed work.",
+      "certify": "{quantity} of {item} can then be claimed for payment.",
+      "reopen": "{quantity} of {item} will wait for review again, and its daily report can be corrected.",
+      "undoCertify": "{quantity} of {item} stays approved but can no longer be claimed."
+    },
+    "waiting": "Site quantities to review",
+    "waitingCount": "{count} waiting",
+    "review": "Review"
   }
 }

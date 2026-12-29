@@ -72,6 +72,8 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'user_own_role_change', 'user_owner_level_required', 'user_last_owner', 'user_self_password_reset', 'user_not_found',
   'password_too_short', 'password_current_incorrect', 'password_unchanged', 'password_change_required',
   'stock_correction_not_authorized', 'adjustment_reason_required', 'movement_belongs_to_document',
+  'self_approval_forbidden', 'location_not_found', 'location_parent_invalid', 'location_parent_inactive', 'location_cycle', 'location_code_exists', 'location_has_children',
+  'location_in_use', 'location_system', 'location_type_unknown', 'measurement_state_conflict', 'measurement_reviewed_in_work_order', 'measurement_already_claimed',
   'return_exceeds_issue', 'issue_not_posted',
   'warehouse_out_of_scope',
   'approval_own_request', 'approval_step_not_yours', 'approval_override_reason_required', 'approval_amount_exceeded',

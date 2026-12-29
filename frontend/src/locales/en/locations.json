@@ -1,4 +1,28 @@
 {
   "title": "Locations & quantities",
-  "empty": "No locations defined."
+  "empty": "No locations defined.",
+  "emptyAdd": "No locations yet. Add the first building or zone.",
+  "add": "Add location",
+  "addInside": "Add inside",
+  "addTitle": "Add location",
+  "editTitle": "Edit location",
+  "noParent": "None (top level)",
+  "inactive": "Inactive",
+  "activate": "Activate",
+  "deactivate": "Deactivate",
+  "deactivateTitle": "Deactivate location?",
+  "deactivateMessage": "\"{name}\" and everything inside it will no longer be offered in daily reports and inspections. Existing records keep it.",
+  "deleteTitle": "Delete location?",
+  "deleteMessage": "\"{name}\" will be deleted. This cannot be undone.",
+  "codeHint": "Short code, for example B1 or F02. Unique inside its parent.",
+  "systemHint": "The system uses this location: only its names and order can change.",
+  "orderHint": "Lower numbers are listed first.",
+  "fields": {
+    "location_type_code": "Type",
+    "parent_id": "Inside",
+    "code": "Code",
+    "name_en": "Name (English)",
+    "name_ar": "Name (Arabic)",
+    "sort_order": "Order"
+  }
 }

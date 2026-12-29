@@ -20,6 +20,9 @@ const { routeFail } = require('../utils/typedRoute');
 
 const MEASUREMENT_SOURCES = ['work_completion', 'daily_report', 'manual', 'import'];
 const APPROVAL_STATES = ['pending', 'approved', 'rejected', 'certified'];
+// What a review may turn a measurement into. Back to pending reopens a rejected one, so its daily report can be corrected.
+const REVIEW_STEPS = { pending: ['approved', 'rejected', 'certified'], approved: ['certified', 'rejected'], rejected: ['pending', 'approved'], certified: ['approved'] };
+const refuseReview = (status, error_code, message, error_params = {}) => Object.assign(new Error(message), { status, error_code, error_params });
 
 function parseJson(v) {
   if (v == null) return [];
@@ -161,7 +164,9 @@ router.put('/allocations/:id', authenticate, authorize(), async (req, res) => {
 // Measurements — the single source of truth for executed quantity.
 // ---------------------------------------------------------------------------
 
-// GET /api/quantities/measurements?project_id=&location_id=&boq_item_id=
+// GET /api/quantities/measurements?project_id=&location_id=&boq_item_id=&state=&reviewable=1
+// reviewable: the pending ones the caller could review: not recorded by them, and not a work completion, which is
+// verified on its work order.
 router.get('/measurements', authenticate, authorize(), async (req, res) => {
   try {
     const { project_id, location_id, boq_item_id, state } = req.query;
@@ -170,11 +175,23 @@ router.get('/measurements', authenticate, authorize(), async (req, res) => {
     if (location_id) { conds.push(`qm.project_location_id = $${i++}`); p.push(parseInt(location_id)); }
     if (boq_item_id) { conds.push(`qm.boq_item_id = $${i++}`); p.push(parseInt(boq_item_id)); }
     if (state && APPROVAL_STATES.includes(state)) { conds.push(`qm.approval_state = $${i++}`); p.push(state); }
+    if (req.query.reviewable === '1') {
+      conds.push(`qm.approval_state = 'pending' AND qm.source_type IS DISTINCT FROM 'work_completion' AND qm.measured_by IS DISTINCT FROM $${i++}`); p.push(req.user.id);
+    }
     const where = conds.length ? ' WHERE ' + conds.join(' AND ') : '';
     const r = await queryPaginated(req, res, query, {
       sql: `SELECT qm.*, pl.name AS location_name, pl.code AS location_code,
-              bi.code AS boq_item_code, bi.description AS boq_item_description
+              bi.code AS boq_item_code, bi.description AS boq_item_description,
+              bi.unit AS boq_unit, pl.name_en AS location_name_en, pl.name_ar AS location_name_ar,
+              u.name AS measured_by_name, rv.name AS reviewed_by_name, pr.code AS project_code,
+              pr.name AS project_name, pr.name_en AS project_name_en, pr.name_ar AS project_name_ar,
+              sdr.report_date AS report_date, wc.work_order_id
        FROM quantity_measurements qm
+       LEFT JOIN projects pr ON pr.id = qm.project_id
+       LEFT JOIN users u ON u.id = qm.measured_by
+       LEFT JOIN users rv ON rv.id = qm.reviewed_by
+       LEFT JOIN site_daily_reports sdr ON qm.source_type = 'daily_report' AND sdr.id = qm.source_id
+       LEFT JOIN work_completions wc ON qm.source_type = 'work_completion' AND wc.id = qm.source_id
        LEFT JOIN project_locations pl ON pl.id = qm.project_location_id
        LEFT JOIN boq_items bi ON bi.id = qm.boq_item_id
        ${where}`,
@@ -243,9 +260,23 @@ router.post('/measurements/:id/review', authenticate, authorize(), async (req, r
       if (existing.measured_by != null && Number(existing.measured_by) === Number(req.user.id)) {
         throw Object.assign(new Error('You cannot review a measurement you recorded'), { status: 403, error_code: 'self_approval_forbidden', error_params: {} });
       }
+      const from = existing.approval_state || 'pending';
+      if (!(REVIEW_STEPS[from] || []).includes(value.state)) {
+        throw refuseReview(409, 'measurement_state_conflict', `A ${from} measurement cannot become ${value.state}`, { from, to: value.state });
+      }
+      // Verifying the completion on its work order approves this measurement and books its cost; doing only half here would not.
+      if (from === 'pending' && existing.source_type === 'work_completion') {
+        throw refuseReview(409, 'measurement_reviewed_in_work_order', 'This quantity is verified on its work order');
+      }
+      // A certified quantity can be claimed for payment; it stays certified while a live application claims it.
+      if (from === 'certified' && (await q(
+        `SELECT 1 FROM payment_application_quantity_lines l JOIN payment_applications a ON a.id = l.payment_application_id
+          WHERE l.quantity_measurement_id = $1 AND a.status NOT IN ('rejected', 'withdrawn') LIMIT 1`, [existing.id])).rows.length) {
+        throw refuseReview(409, 'measurement_already_claimed', 'A payment application claims this quantity');
+      }
       const r = await q(
         `UPDATE quantity_measurements SET approval_state = $1, reviewed_by = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
-        [value.state, req.user.id, req.params.id]
+        [value.state, value.state === 'pending' ? null : req.user.id, req.params.id]
       );
       // The review is a measurement change: allocations, activities and derived progress follow.
       await progressEngine.onMeasurementsChanged(q, { boqItemId: existing.boq_item_id, projectId: existing.project_id });

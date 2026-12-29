@@ -4,12 +4,17 @@ import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { FORMAT_LOCALE } from '../i18n/config';
 import LoadMore from '../components/common/LoadMore';
-import { EmptyState, ErrorState } from '../components/common/States';
+import ConfirmDialog from '../components/common/ConfirmDialog';
+import { EmptyState, ErrorState, LoadingState } from '../components/common/States';
 import { errorMessage } from '../utils/errorMessage';
 import { projectCan } from '../utils/projectActions';
+import { translateEnum } from '../i18n/enums';
+import { localizedName } from '../utils/formatters';
+import { orderedTree } from '../utils/locationTree';
+import LocationForm, { isSystemLocation } from './LocationForm';
 import {
   Building2, Layers, MapPin, AlertTriangle, FileText,
-  Users, Camera, Wallet, RefreshCw,
+  Users, Camera, Wallet, RefreshCw, Plus, Pencil, Trash2, EyeOff, Eye,
 } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -35,7 +40,12 @@ export default function LocationDashboard() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [error, setError] = useState(null);
-  const seesProgress = projectCan(projectId)('GET /quantities/progress/location/:locationId');
+  const [editing, setEditing] = useState(null); // { location } to edit, { parentId } to add
+  const [confirming, setConfirming] = useState(null); // 'deactivate' | 'delete' of the selected place
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState(null);
+  const can = projectCan(projectId);
+  const seesProgress = can('GET /quantities/progress/location/:locationId');
 
   const L = {
     en: {
@@ -63,12 +73,12 @@ export default function LocationDashboard() {
   const loadLocations = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
     try {
-      const params = new URLSearchParams({ limit: '200', offset: String(append ? locationsLength.current : 0) });
+      const params = new URLSearchParams({ limit: '1000', offset: String(append ? locationsLength.current : 0) });
       const r = await fetchApi(`${API_URL}/locations/project/${projectId}?${params}`);
       setLocations(current => append ? [...current, ...(r.data || [])] : (r.data || []));
       setTotalCount(r.totalCount ?? null);
       // Default selection: the project root.
-      if (r.data && r.data.length > 0 && !selected) setSelected(r.data[0]);
+      setSelected((current) => (r.data || []).find((row) => row.id === current?.id) || (append && current) || orderedTree(r.data || [])[0] || null);
       setError(null);
     } catch (e) {
       setError(e);
@@ -76,7 +86,7 @@ export default function LocationDashboard() {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [projectId, selected]);
+  }, [projectId]);
 
   const loadProgress = useCallback(async (locationId) => {
     if (!seesProgress) return;
@@ -95,9 +105,25 @@ export default function LocationDashboard() {
   }, [seesProgress]);
 
   useEffect(() => { loadLocations(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (selected) loadProgress(selected.id); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (selected) loadProgress(selected.id); }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reload = () => { loadLocations(); if (selected) loadProgress(selected.id); };
+
+  const write = (path, method, body) => fetchApi(`${API_URL}/locations${path}`, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const save = async (body) => {
+    if (editing.location) await write(`/${editing.location.id}`, 'PUT', body);
+    else setSelected((await write('', 'POST', { project_id: Number(projectId), ...body })).data);
+    setEditing(null); setActionError(null);
+    await loadLocations();
+  };
+  const change = async (run) => {
+    setConfirming(null); setBusy(true); setActionError(null);
+    try { await run(); await loadLocations(); } catch (e) { setActionError(e); } finally { setBusy(false); }
+  };
+  const setActive = (active) => change(() => write(`/${selected.id}`, 'PUT', { is_active: active }));
+  const remove = () => change(() => write(`/${selected.id}`, 'DELETE'));
+  const active = selected?.is_active !== false;
+  const fixed = isSystemLocation(selected);
 
   const fmt = (n) => (n == null ? '—' : Number(n).toLocaleString(FORMAT_LOCALE[locale], { maximumFractionDigits: 2 }));
   const pct = (n) => (n == null ? '—' : `${Number(n).toFixed(1)}%`);
@@ -112,31 +138,36 @@ export default function LocationDashboard() {
   return (
     <div className="page-container">
       <div className="project-page-actions">
+        {can('POST /locations') && <button type="button" className="btn btn-primary" onClick={() => setEditing({ parentId: null })}><Plus size={14} aria-hidden="true" /> {t('locations.add')}</button>}
         <button className="btn btn-outline" onClick={reload} aria-label={t('common.buttons.refresh')} title={t('common.buttons.refresh')}><RefreshCw size={14} aria-hidden="true" /></button>
       </div>
 
       {error && <ErrorState message={errorMessage(error, t)} onRetry={reload} />}
+
+      {actionError && <div className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
 
       <div className="responsive-grid responsive-grid--sidebar" style={{ gap: 20 }}>
         {/* Location tree */}
         <div className="card" style={{ alignSelf: 'start' }}>
           <div className="card-header"><span className="card-title">{L.select}</span></div>
           <div style={{ padding: 8 }}>
-            {!loading && !error && locations.length === 0 && <EmptyState />}
-            {locations.map((loc) => {
-              const depth = loc.code === 'ROOT' ? 0 : (loc.location_type_name === 'building' ? 1 : 2);
+            {loading && locations.length === 0 && <LoadingState />}
+            {!loading && !error && locations.length === 0 && <EmptyState message={t(can('POST /locations') ? 'locations.emptyAdd' : 'locations.empty')} />}
+            {orderedTree(locations).map((loc) => {
               const Icon = TYPE_ICONS[loc.location_type_code] || MapPin;
-              const active = selected && selected.id === loc.id;
+              const current = selected?.id === loc.id;
               return (
                 <button
                   key={loc.id}
                   onClick={() => setSelected(loc)}
-                  className={active ? 'btn btn-primary' : 'btn'}
-                  style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'start', justifyContent: 'flex-start', paddingInlineStart: `${8 + depth * 16}px`, marginBottom: 2 }}
+                  type="button" aria-pressed={current}
+                  className={current ? 'btn btn-primary' : 'btn'}
+                  style={{ display: 'flex', flexWrap: 'wrap', whiteSpace: 'normal', alignItems: 'center', gap: '2px 6px', width: '100%', textAlign: 'start', justifyContent: 'flex-start', paddingInlineStart: `${8 + Math.min(loc.depth, 6) * 16}px`, marginBottom: 2, opacity: loc.is_active === false ? 0.65 : 1 }}
                 >
-                  <Icon size={14} />
-                  <span style={{ fontSize: 13 }}>{loc.name}</span>
-                  {loc.location_type_name && <span style={{ fontSize: 10, opacity: 0.6 }}>({loc.location_type_name})</span>}
+                  <Icon size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
+                  <span style={{ fontSize: 13 }}>{localizedName(loc, locale)}</span>
+                  {loc.location_type_code && <span style={{ fontSize: 11 }}>({translateEnum(t, 'locationType', loc.location_type_code)})</span>}
+                  {loc.is_active === false && <span style={{ fontSize: 11 }}>· {t('locations.inactive')}</span>}
                 </button>
               );
             })}
@@ -144,7 +175,20 @@ export default function LocationDashboard() {
         </div>
 
         {/* Progress + dashboard sections */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
+          {selected && ['POST /locations', 'PUT /locations/:id', 'DELETE /locations/:id'].some(can) && (
+            <div className="card">
+              <div className="card-header"><span className="card-title"><bdi>{localizedName(selected, locale)}</bdi>{selected.code && <small> <bdi>({selected.code})</bdi></small>}</span></div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {can('POST /locations') && active && selected.code !== 'UNASSIGNED' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setEditing({ parentId: selected.id })}><Plus size={14} aria-hidden="true" /> {t('locations.addInside')}</button>}
+                {can('PUT /locations/:id') && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setEditing({ location: selected })}><Pencil size={14} aria-hidden="true" /> {t('common.edit')}</button>}
+                {can('PUT /locations/:id') && !fixed && (active
+                  ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setConfirming('deactivate')}><EyeOff size={14} aria-hidden="true" /> {t('locations.deactivate')}</button>
+                  : <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setActive(true)}><Eye size={14} aria-hidden="true" /> {t('locations.activate')}</button>)}
+                {can('DELETE /locations/:id') && !fixed && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setConfirming('delete')}><Trash2 size={14} aria-hidden="true" /> {t('common.delete')}</button>}
+              </div>
+            </div>
+          )}
           {seesProgress && !selected && !loading && locations.length > 0 && <div className="card">{L.select}</div>}
 
           {progress && (
@@ -152,7 +196,7 @@ export default function LocationDashboard() {
               <div className="card-header">
                 <span className="card-title">
                   <Building2 size={16} style={{ display: 'inline', marginRight: 6 }} />
-                  {progress.location?.name} — {progress.location?.location_type_name || ''}
+                  {localizedName(progress.location, locale)} — {translateEnum(t, 'locationType', selected?.location_type_code)}
                 </span>
               </div>
               <div className="stats-grid" style={{ marginBottom: 0 }}>
@@ -217,6 +261,11 @@ export default function LocationDashboard() {
           )}
         </div>
       </div>
+      {editing && <LocationForm {...editing} locations={locations} onSubmit={save} onClose={() => setEditing(null)} />}
+      <ConfirmDialog open={Boolean(confirming)} title={confirming === 'delete' ? t('locations.deleteTitle') : t('locations.deactivateTitle')}
+        message={confirming ? t(confirming === 'delete' ? 'locations.deleteMessage' : 'locations.deactivateMessage', { name: localizedName(selected, locale) }) : ''}
+        confirmLabel={confirming === 'delete' ? t('common.delete') : t('locations.deactivate')} destructive={confirming === 'delete'}
+        onConfirm={() => (confirming === 'delete' ? remove() : setActive(false))} onCancel={() => setConfirming(null)} />
     </div>
   );
 }

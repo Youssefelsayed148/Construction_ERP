@@ -1,6 +1,7 @@
 import { formatDate as sharedDate, localizedName } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
 import { ErrorState } from '../components/common/States';
+import { pickable } from '../utils/locationTree';
 import { projectCan } from '../utils/projectActions';
 import { apiFetch } from '../services/apiClient';
 import { projectApi as fetchApi } from '../components/project/projectApi';
@@ -270,7 +271,7 @@ function ReportModal({ projectId, locale, t, onClose, onSave }) {
         fetchApi(`${API_URL}/locations/project/${projectId}`),
         fetchApi(`${API_URL}/boq/items/${projectId}`),
       ]);
-      setCatalog({ locations: locationsRes.data || [], items: itemsRes.data || [], loading: false, error: false });
+      setCatalog({ locations: pickable(locationsRes.data), items: itemsRes.data || [], loading: false, error: false });
     } catch (e) { setCatalog((current) => ({ ...current, loading: false, error: true })); }
   }, [projectId, canMeasure]);
   useEffect(() => { loadCatalog(); }, [loadCatalog]);

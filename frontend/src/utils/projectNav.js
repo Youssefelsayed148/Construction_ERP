@@ -18,6 +18,7 @@ export const PROJECT_GROUPS = [
     { key: 'site', path: 'site', permission: ['site', 'view'],
       sections: [{ key: 'today' }, { key: 'reports', offline: true }, { key: 'instructions' }, { key: 'visits' }] },
     { key: 'workOrders', path: 'work-orders', permission: ['work-orders', 'view'] },
+    { key: 'quantities', path: 'quantities', permission: ['quantities', 'view'] },
   ] },
   { key: 'quality', tabs: [
     { key: 'qhse', path: 'qhse', permission: ['qhse', 'view'], sections: [
