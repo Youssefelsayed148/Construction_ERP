@@ -1,4 +1,4 @@
-import { CANONICAL_FOR, CANONICAL_ROLES, LEGACY_FOR, TOP_ROLES, expandRoles, isTopRole, roleMatches, selectableRoles } from './roles';
+import { CANONICAL_FOR, CANONICAL_ROLES, LEGACY_FOR, PROJECT_STAFF_ROLES, TOP_ROLES, expandRoles, isTopRole, roleMatches, selectableRoles } from './roles';
 import fixture from '../testUtils/roleGrants.json';
 import en from '../locales/en/enums.json';
 import ar from '../locales/ar/enums.json';
@@ -15,6 +15,7 @@ describe('role map', () => {
     expect(plain(CANONICAL_FOR)).toEqual(plain(backend.CANONICAL_FOR));
     expect(plain(LEGACY_FOR)).toEqual(plain(backend.LEGACY_FOR));
     expect([...TOP_ROLES]).toEqual([...backend.TOP_ROLES]);
+    expect([...PROJECT_STAFF_ROLES]).toEqual([...backend.PROJECT_STAFF_ROLES]);
     expect(plain(PORTAL_FAMILY_BY_ROLE)).toEqual(plain(backendPortal.PORTAL_FAMILY_BY_ROLE));
     const keys = [...new Set([...Object.keys(fixture.roles), 'qs'])];
     for (const key of keys) {

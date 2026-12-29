@@ -301,6 +301,8 @@ const ACTION_OVERRIDES = Object.freeze([
   ['work-orders', 'PUT', /^\/:woId\/completions\/:compId\/verify$/, 'approve'],
   ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
   ['projects', 'GET', /^\/assignable-people$/, 'edit'],
+  // Who can be given a seat: only for those who may give one.
+  ['organizations', 'GET', /^\/team\/candidates$/, 'create'],
   // The names-only project list of each form belongs to the record being created (services/projectPicker.js).
   ['invoices', 'GET', /^\/projects$/, 'create'],
   ['expenses', 'GET', /^\/projects$/, 'create'],

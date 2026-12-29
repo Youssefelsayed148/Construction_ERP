@@ -30,10 +30,10 @@
     "reviewDue": "Review due date",
     "confidentiality": "Confidentiality",
     "visibility": "Portal visibility",
-    "locationId": "Project location ID",
+    "locationId": "Place in the project",
     "package": "Package",
-    "originatorId": "Originator organization ID",
-    "recipientId": "Recipient organization ID",
+    "originatorId": "Issued by",
+    "recipientId": "Sent to",
     "confidentialityLevels": {
       "public": "Public",
       "internal": "Internal",

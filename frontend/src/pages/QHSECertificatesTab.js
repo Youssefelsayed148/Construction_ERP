@@ -1,8 +1,10 @@
 import { apiFetch } from '../services/apiClient';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { projectApi } from '../components/project/projectApi';
+import RecordSelect from '../components/project/RecordSelect';
 import LoadMore from '../components/common/LoadMore';
 import { ErrorState } from '../components/common/States';
+import { localizedName } from '../utils/formatters';
 import { projectCan } from '../utils/projectActions';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -108,8 +110,10 @@ export default function QHSECertificatesTab({ projectId, t }) {
         <label>{t('qhse.certificates.issuer')}<input maxLength="255" name="issuer" value={form.issuer} onChange={change} /></label>
         <label>{t('qhse.certificates.issueDate')}<input type="date" name="issue_date" value={form.issue_date} onChange={change} /></label>
         <label>{t('qhse.certificates.expiryDate')}<input type="date" name="expiry_date" value={form.expiry_date} onChange={change} /></label>
-        <label>{t('qhse.certificates.documentId')}<input type="number" min="1" name="project_document_id" value={form.project_document_id} onChange={change} /></label>
-        <label>{t('qhse.certificates.mirId')}<input type="number" min="1" name="mir_id" value={form.mir_id} onChange={change} /></label>
+        {can('GET /docs/documents') && <RecordSelect id="certificate-document" label={t('qhse.certificates.documentId')} value={form.project_document_id} onChange={(value) => setForm((old) => ({ ...old, project_document_id: value }))}
+          load={(offset) => projectApi(`${API_URL}/docs/documents?project_id=${projectId}&limit=200&offset=${offset}`)} labelOf={(row) => [row.doc_number, row.title].filter(Boolean).join(' - ')} />}
+        <RecordSelect id="certificate-mir" label={t('qhse.certificates.mirId')} value={form.mir_id} onChange={(value) => setForm((old) => ({ ...old, mir_id: value }))}
+          load={(offset) => projectApi(`${API_URL}/qhse/mirs?project_id=${projectId}&limit=200&offset=${offset}`)} labelOf={(row, locale) => [row.mir_number, localizedName(row, locale, ['supplier_name'])].filter(Boolean).join(' - ')} />
         <label>{t('qhse.certificates.notes')}<textarea maxLength="10000" name="notes" value={form.notes} onChange={change} /></label>
         <button className="btn btn-primary" disabled={busy || loading}>{t('qhse.certificates.create')}</button>
       </form>}

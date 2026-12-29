@@ -1,4 +1,4 @@
-import { formatDate as sharedDate } from '../utils/formatters';
+import { formatDate as sharedDate, localizedName } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
 import { ErrorState } from '../components/common/States';
 import { projectCan } from '../utils/projectActions';
@@ -13,6 +13,7 @@ import { Plus, Search, X, FileText, FolderOpen, MessageSquare, PackageCheck, His
 import { RegisterTab, TransmittalsTab, CorrespondenceTab, DocSearchTab } from './DocControlExtended';
 import DocumentUpload from '../components/DocumentUpload';
 import { openProtectedFile } from '../components/ProtectedMedia';
+import RecordSelect from '../components/project/RecordSelect';
 import WorkPackageSelect from '../components/project/WorkPackageSelect';
 import { notifyError } from '../components/common/Toast';
 
@@ -244,6 +245,7 @@ function LibraryTab({ projectId, locale, t }) {
 }
 
 function UploadDocModal({ projectId, categories, locale, t, onClose, onSave }) {
+  const may = projectCan(projectId);
   const [form, setForm] = useState({
     title: '', description: '', document_type: 'drawing', doc_type: 'drawing', discipline: 'general',
     category_id: '', tags: '', issue_date: '', review_due_date: '', confidentiality: 'internal',
@@ -340,10 +342,13 @@ function UploadDocModal({ projectId, categories, locale, t, onClose, onSave }) {
                     {['internal', 'client', 'consultant', 'subcontractor', 'all_external'].map(level => <option key={level} value={level}>{t(`documentControl.register.visibilityLevels.${level}`)}</option>)}
                   </select>
                 </label>
-                <label className="form-group">{t('documentControl.register.locationId')}<input className="form-input" type="number" min="1" value={form.project_location_id} onChange={e => handleChange('project_location_id', e.target.value)} /></label>
+                {may('GET /locations/project/:projectId') && <RecordSelect id="document-location" label={t('documentControl.register.locationId')} value={form.project_location_id} onChange={value => handleChange('project_location_id', value)}
+                  load={offset => fetchApi(`${API_URL}/locations/project/${projectId}?limit=200&offset=${offset}`)} labelOf={row => [row.code, localizedName(row, locale)].filter(Boolean).join(' - ')} />}
                 <label className="form-group">{t('documentControl.register.package')}<input className="form-input" maxLength="150" value={form.package} onChange={e => handleChange('package', e.target.value)} /></label>
-                <label className="form-group">{t('documentControl.register.originatorId')}<input className="form-input" type="number" min="1" value={form.originator_organization_id} onChange={e => handleChange('originator_organization_id', e.target.value)} /></label>
-                <label className="form-group">{t('documentControl.register.recipientId')}<input className="form-input" type="number" min="1" value={form.recipient_organization_id} onChange={e => handleChange('recipient_organization_id', e.target.value)} /></label>
+                <RecordSelect id="document-originator" label={t('documentControl.register.originatorId')} value={form.originator_organization_id} onChange={value => handleChange('originator_organization_id', value)}
+                  load={offset => fetchApi(`${API_URL}/docs/transmittal-recipients?project_id=${projectId}&limit=200&offset=${offset}`)} labelOf={row => row.name} />
+                <RecordSelect id="document-recipient" label={t('documentControl.register.recipientId')} value={form.recipient_organization_id} onChange={value => handleChange('recipient_organization_id', value)}
+                  load={offset => fetchApi(`${API_URL}/docs/transmittal-recipients?project_id=${projectId}&limit=200&offset=${offset}`)} labelOf={row => row.name} />
               </div>
               <div className="form-group">
                 <label className="form-label">{t('common.description')}</label>

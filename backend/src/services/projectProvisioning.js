@@ -16,6 +16,7 @@
 
 const numbering = require('./numbering');
 const teamService = require('./teamService');
+const { addSeat } = require('./roleMove');
 
 // Standard content every project gets even without a template.
 const DEFAULT_FOLDERS = [
@@ -257,6 +258,19 @@ async function provisionTeam(client, project, teamMembers) {
 // seat inherits the role's grants and notification subscriptions. The seat is the access grant; it is
 // never copied from the user's legacy global role. A refused seat (inactive user, unknown role) fails the
 // whole wizard transaction: the project is not created half-staffed.
+// Someone who is limited to assigned projects must still reach the project they just created.
+async function seatCreator(q, project, creatorId) {
+  if (creatorId == null) return 0;
+  const creator = (await q(
+    `SELECT u.role FROM users u WHERE u.id = $1
+        AND NOT EXISTS (SELECT 1 FROM user_project_roles x WHERE x.user_id = u.id AND (x.project_id IS NULL OR x.project_id = $2)
+                          AND (x.expires_at IS NULL OR x.expires_at >= CURRENT_DATE))`,
+    [creatorId, project.id])).rows[0];
+  if (!creator) return 0;
+  await addSeat(q, creatorId, { role: creator.role, project_id: project.id, organization_id: null, expires_at: null, granted_by: creatorId });
+  return 1;
+}
+
 async function provisionRoleAssignments(client, project, teamMembers, grantedBy) {
   const q = (text, params) => client.query(text, params);
   const rows = Array.isArray(teamMembers) ? teamMembers : [];
@@ -276,7 +290,7 @@ async function provisionRoleAssignments(client, project, teamMembers, grantedBy)
     await teamService.assignTeamMember(q, { project_id: project.id, user_id: userId, role_key: roleKey, granted_by: grantedBy, new_project: true });
     seated++;
   }
-  return seated;
+  return seated + await seatCreator(q, project, grantedBy);
 }
 
 // Default reports: scheduled through the reports engine, addressed to the creating user.
@@ -515,6 +529,7 @@ module.exports = {
   provisionParticipants,
   provisionWorkflows,
   provisionRoleAssignments,
+  seatCreator,
   provisionDefaultReports,
   provisionFoldersAndRegisters,
   provisionNumbering,

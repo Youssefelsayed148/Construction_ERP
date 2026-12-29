@@ -331,6 +331,8 @@ function Invoices() {
 
 function InvoiceModal({ invoice, locale, t, onClose, onSave }) {
   const isEdit = !!invoice;
+  // The ledger holds the amount of a posted invoice; the API refuses a change.
+  const posted = Boolean(invoice?.is_posted);
   const user = authService.getCurrentUser();
   // The project of an existing invoice is fixed, so only a new one needs the projects.
   // Without projects:view (accounts receivable) the list has code and name only, so the client is chosen by hand.
@@ -427,7 +429,8 @@ function InvoiceModal({ invoice, locale, t, onClose, onSave }) {
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
                   <label className="form-label" htmlFor="invoice-amount">{t('finance.system.amountEgp')} *</label>
-                  <input id="invoice-amount" className="form-input" type="number" inputMode="decimal" step="0.01" min="0.01" value={form.amount} onChange={e => handleChange('amount', e.target.value)} required />
+                  <input id="invoice-amount" className="form-input" type="number" inputMode="decimal" step="0.01" min="0.01" value={form.amount} onChange={e => handleChange('amount', e.target.value)} required disabled={posted} aria-describedby={posted ? 'invoice-amount-hint' : undefined} />
+                  {posted && <p id="invoice-amount-hint" className="form-hint">{t('finance.system.amountPosted')}</p>}
                 </div>
                 <div className="form-group">
                   <label className="form-label" htmlFor="invoice-issue-date">{t('finance.system.issueDate')} *</label>

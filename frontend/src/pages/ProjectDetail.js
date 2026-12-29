@@ -10,6 +10,7 @@ import { authService } from '../services/api';
 import { projectCan } from '../utils/projectActions';
 import { ErrorState } from '../components/common/States';
 import { canSeeProjectMoney, mayLoad } from '../utils/access';
+import { ProjectAccessCard } from '../components/access/ProjectAccess';
 import ProjectCalendars from '../components/project/ProjectCalendars';
 import { notifyError } from '../components/common/Toast';
 
@@ -366,6 +367,8 @@ function ProjectDetail() {
           </div>
         )}
       </div>
+
+      <ProjectAccessCard projectId={Number(id)} user={authService.getCurrentUser()} />
 
       {/* Milestone timeline */}
       <div className="card">

@@ -13,7 +13,8 @@ import { ApiError, apiUrl, parseTotalCount } from '../services/apiClient';
 import { authService } from '../services/api';
 import { can, grantsKnown } from '../utils/access';
 import { portalFamilyOf } from '../utils/portalFamily';
-import { CANONICAL_ROLES, roleMatches, selectableRoles } from '../utils/roles';
+import { UserAccessDialog } from '../components/access/ProjectAccess';
+import { CANONICAL_ROLES, isProjectStaff, roleMatches, selectableRoles } from '../utils/roles';
 
 const approvalActions = ['issue_purchase_order', 'issue_client_invoice', 'record_payment', 'approve_payment_certificate', 'release_retention', 'void_financial_record', 'approve_supplier_invoice'];
 const field = (name, type = 'text', required = false, options) => ({ name, type, required, options });
@@ -38,7 +39,8 @@ export const ADMIN_AREAS = {
   users: {
     title: 'users', module: 'users', roles: ['owner', 'admin', 'owner_ceo', 'coo'], list: '/users', create: '/auth/register', createModule: 'auth', update: id => `/users/${id}`, deactivate: id => `/users/${id}`, deactivateMethod: 'DELETE', deactivateAction: 'delete',
     resetPassword: id => `/users/${id}/reset-password`,
-    fields: [field('name', 'text', true), createOnly(field('email', 'email', true)), createOnly(field('password', 'password', true)), field('role', 'select', true, CANONICAL_ROLES), field('department'), editOnly(field('is_active', 'checkbox'))],
+    fields: [field('name', 'text', true), createOnly(field('email', 'email', true)), createOnly(field('password', 'password', true)), field('role', 'select', true, CANONICAL_ROLES), field('department'), createOnly(field('all_projects', 'checkbox')), createOnly(field('project_ids', 'checklist')), editOnly(field('is_active', 'checkbox'))],
+    projectAccess: true,
     columns: ['name', 'email', 'role', 'is_active'],
   },
   delegations: {
@@ -203,6 +205,7 @@ export default function AdminWorkspace() {
   const [oneTimeSecret, setOneTimeSecret] = useState('');
   const [slaDetails, setSlaDetails] = useState(null);
   const [resetTarget, setResetTarget] = useState(null);
+  const [accessTarget, setAccessTarget] = useState(null);
   const [temporaryPassword, setTemporaryPassword] = useState('');
   const [stepTemplate, setStepTemplate] = useState(null);
   const [stepEdits, setStepEdits] = useState({});
@@ -239,7 +242,7 @@ export default function AdminWorkspace() {
   }, [area, config, location.search, request, user]);
 
   useEffect(() => { paging.current = { offset: 0, total: null }; setRows([]); refresh(); }, [refresh]);
-  useEffect(() => { setOneTimeSecret(''); setSlaDetails(null); setStepTemplate(null); setStepEdits({}); setResetTarget(null); setTemporaryPassword(''); }, [area]);
+  useEffect(() => { setOneTimeSecret(''); setSlaDetails(null); setStepTemplate(null); setStepEdits({}); setResetTarget(null); setAccessTarget(null); setTemporaryPassword(''); }, [area]);
 
   const save = useCallback(async values => {
     const payload = { ...values };
@@ -257,9 +260,15 @@ export default function AdminWorkspace() {
     if (area === 'webhooks' && !payload.project_ids?.length) {
       if (editing?.project_ids?.length) payload.project_ids = null; else delete payload.project_ids;
     }
+    // A portal account gets its project together with its organization, in Project access.
+    if (area === 'users' && !editing) {
+      const portal = portalFamilyOf(payload.role);
+      if (portal || payload.all_projects || !payload.project_ids?.length) delete payload.project_ids;
+      if (portal) delete payload.all_projects;
+    }
     config.fields.forEach(item => {
       if (['number', 'lookup'].includes(item.type) && payload[item.name] !== '') payload[item.name] = Number(payload[item.name]);
-      if (item.type === 'checkbox') payload[item.name] = Boolean(payload[item.name]);
+      if (item.type === 'checkbox' && item.name in payload) payload[item.name] = Boolean(payload[item.name]);
       if (payload[item.name] === '') {
         // Emptying a stored value clears it: '' for words, null for everything else.
         const stored = editing?.[item.name];
@@ -280,7 +289,8 @@ export default function AdminWorkspace() {
     for (const line of area === 'materials-recipes' && editing ? removedLines(editing.lines, payload.lines) : []) {
       await parseResponse(await request(apiUrl(`/materials/recipes/${editing.id}/lines/${line.id}`), { method: 'DELETE' }));
     }
-    setNotice(body.message || t('admin.messages.saved'));
+    const noProject = area === 'users' && !editing && !payload.all_projects && !payload.project_ids;
+    setNotice(noProject ? t('admin.users.noProjectYet') : body.message || t('admin.messages.saved'));
     setEditing(null);
     await refresh();
   }, [area, config, editing, location.search, refresh, request, t]);
@@ -394,12 +404,14 @@ export default function AdminWorkspace() {
     form.change(name, value);
     // What was chosen inside the previous project, or for the previous kind of policy, no longer applies.
     if (name === 'project_id') config.fields.filter(item => LOOKUPS[item.source]?.project).forEach(item => form.change(item.name, ''));
+    // Head office opens every project unless the administrator chooses; site and project staff start with none.
+    if (name === 'role' && area === 'users' && !editing) form.change('all_projects', Boolean(value) && !isProjectStaff(value) && !portalFamilyOf(value));
     if (name === 'scope' && area === 'replenishment') form.change('ref', '');
   };
   const choiceField = item => {
     const props = { id: `admin-${item.name}`, label: t(`admin.fields.${item.name}`), required: item.required, error: form.errors[item.name], value: form.values[item.name], onChange: value => changeField(item.name, value) };
     if (item.type === 'lookup') return <LookupField key={item.name} {...props} source={item.source} user={user} projectId={form.values.project_id ?? scopedProjectId} disabled={Boolean(editing && item.createOnly)} />;
-    if (item.type === 'checklist') return <ChecklistField key={item.name} {...props} source={item.name} user={user} hint={item.name === 'project_ids' ? t('admin.lookup.allProjects') : undefined} />;
+    if (item.type === 'checklist') return <ChecklistField key={item.name} {...props} source={item.name} user={user} hint={item.name === 'project_ids' ? t(area === 'users' ? 'admin.users.projectsHint' : 'admin.lookup.allProjects') : undefined} />;
     if (item.type === 'policyTarget') return <PolicyTargetField key={item.name} {...props} scope={form.values.scope} user={user} disabled={Boolean(editing)} />;
     if (item.type === 'recipeLines') return <RecipeLinesField key={item.name} {...props} mayRemove={may('delete')} />;
     return null;
@@ -466,7 +478,9 @@ export default function AdminWorkspace() {
       </form>}
       {config.fields.length > 0 && !showingAlerts && (editing ? config.update : config.create && mayWrite(config.createMethod || 'POST')) && <form onSubmit={async event => { if (await form.submit(event) && !editing) resetForm(initialFormValues); }} className="card admin-form">
         <h2>{t(formTitleKey)}</h2>
-        {config.fields.filter(item => (editing ? item.type !== 'password' : !item.editOnly)).map(item => {
+        {config.fields.filter(item => (editing ? item.type !== 'password' && !(area === 'users' && ['all_projects', 'project_ids'].includes(item.name)) : !item.editOnly))
+          .filter(item => area !== 'users' || editing || !['all_projects', 'project_ids'].includes(item.name)
+            || (form.values.role && !portalFamilyOf(form.values.role) && !(item.name === 'project_ids' && form.values.all_projects))).map(item => {
           const choice = choiceField(item);
           if (choice) return choice;
           const options = item.name === 'role' ? selectableRoles(availableRoles, area === 'approval-limits' ? rows.map(row => row.role) : [editing?.role]) : (item.options || []);
@@ -474,6 +488,7 @@ export default function AdminWorkspace() {
             {item.type === 'select' && <><option key="empty" value="">{t('common.select', 'Select')}</option>{options.map(option => <option key={option} value={option}>{item.name === 'role' ? translateEnum(t, 'role', option) : option === '*' ? t('admin.lookup.allApprovals') : t(`admin.options.${option}`, option)}</option>)}</>}
           </FormField>;
         })}
+        {area === 'users' && !editing && portalFamilyOf(form.values.role) && <p className="form-hint">{t('admin.users.portalHint')}</p>}
         <FormActions saving={form.saving} error={form.submitError} onCancel={editing ? () => setEditing(null) : undefined} submitLabel={t('common.save')} />
       </form>}
       {loadError && <ErrorState message={t(loadError.translationKey || 'common.states.error')} onRetry={() => refresh()} />}
@@ -483,12 +498,14 @@ export default function AdminWorkspace() {
           {config.detail && <button type="button" className="btn btn-sm" onClick={() => showSla(row)}>{t('admin.actions.viewSla')}</button>}
           {config.update && !showingAlerts && mayWrite(config.updateMethod || 'PUT') && <button type="button" className="btn btn-sm" onClick={() => editRow(row)}>{t('common.edit')}</button>}
           {config.rotate && may('create') && <button type="button" className="btn btn-sm" onClick={() => rotateSecret(row)}>{t('admin.actions.rotateSecret')}</button>}
+          {config.projectAccess && row.is_active !== false && can(user, 'team') && <button type="button" className="btn btn-sm" onClick={() => setAccessTarget(row)}>{t('admin.actions.projectAccess')}</button>}
           {config.resetPassword && may('create') && row.id !== user?.id && <button type="button" className="btn btn-sm" onClick={() => { setTemporaryPassword(''); setResetTarget(row); }}>{t('admin.actions.resetPassword')}</button>}
           {config.deactivate && mayDeactivate(user, config) && !showingAlerts && !(area === 'replenishment' && row.rule_key === 'replenishment_policy:default') && row.is_active !== false && row.status !== 'inactive' && !row.revoked_at && <button type="button" className="btn btn-sm" onClick={() => deactivate(row)}>{t('admin.actions.deactivate')}</button>}
           {config.stepsDetail && <button type="button" className="btn btn-sm" onClick={() => showSteps(row)}>{t('admin.actions.viewSteps')}</button>}
           {config.toggleActive && may('edit') && <button type="button" className="btn btn-sm" onClick={() => toggleTemplate(row)}>{t(row.is_active === false ? 'admin.actions.activate' : 'admin.actions.deactivate')}</button>}
         </td></tr>)}
       </tbody></table></div>}
+      {accessTarget && <UserAccessDialog user={user} person={accessTarget} onClose={() => setAccessTarget(null)} />}
       <LoadMore loadedCount={rows.length} totalCount={totalCount} loading={loading} t={t} onLoadMore={() => refresh({ append: true })} />
     </main>
   );

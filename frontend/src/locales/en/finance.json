@@ -165,6 +165,7 @@
     "addNewInvoice": "Add New Invoice",
     "selectProject": "Select Project",
     "selectClient": "Select Client",
+    "amountPosted": "This invoice is in the ledger, so its amount is fixed. To change it, void the invoice and issue a new one.",
     "amountEgp": "Amount (EGP)",
     "issueDate": "Issue Date",
     "dueDate": "Due Date",

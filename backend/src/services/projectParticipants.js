@@ -29,6 +29,18 @@ const LEGACY = {
   },
 };
 
+// The organization's legacy record ids, with the one this participant type needs created and linked when it is missing.
+async function linkLegacy(q, org, type) {
+  const legacy = { legacy_client_id: org.legacy_client_id, legacy_supplier_id: org.legacy_supplier_id, legacy_subcontractor_id: org.legacy_subcontractor_id };
+  const rule = LEGACY[type];
+  if (!rule || legacy[rule.col] != null) return legacy;
+  let id = (await q(rule.sql, [org.id])).rows[0]?.id;
+  if (id == null) id = (await q(rule.byCode, [org.id])).rows[0]?.id; // a legacy record with this code already exists: link it
+  if (id == null) throw err(409, 'Could not link the organization to its portal record', 'legacy_link_failed');
+  await q(`UPDATE organizations SET ${rule.col} = $1, updated_at = NOW() WHERE id = $2`, [id, org.id]);
+  return { ...legacy, [rule.col]: id };
+}
+
 async function addParticipant(q, projectId, payload) {
   const project = (await q('SELECT id FROM projects WHERE id = $1', [projectId])).rows[0];
   if (!project) throw err(404, 'Project not found', 'project_not_found');
@@ -41,15 +53,7 @@ async function addParticipant(q, projectId, payload) {
     [projectId, org.id, type])).rows[0];
   if (dup) throw err(409, 'This organization is already an active participant of the project', 'participant_exists');
 
-  let legacy = { legacy_client_id: org.legacy_client_id, legacy_supplier_id: org.legacy_supplier_id, legacy_subcontractor_id: org.legacy_subcontractor_id };
-  const rule = LEGACY[type];
-  if (rule && legacy[rule.col] == null) {
-    let id = (await q(rule.sql, [org.id])).rows[0]?.id;
-    if (id == null) id = (await q(rule.byCode, [org.id])).rows[0]?.id; // a legacy record with this code already exists: link it
-    if (id == null) throw err(409, 'Could not link the organization to its portal record', 'legacy_link_failed');
-    await q(`UPDATE organizations SET ${rule.col} = $1, updated_at = NOW() WHERE id = $2`, [id, org.id]);
-    legacy = { ...legacy, [rule.col]: id };
-  }
+  const legacy = await linkLegacy(q, org, type);
   const row = (await q(
     `INSERT INTO project_participants (project_id, organization_id, participant_type, role_label, contract_reference, active_from, portal_access_enabled,
         visibility_policy, legacy_client_id, legacy_supplier_id, legacy_subcontractor_id)
@@ -61,4 +65,26 @@ async function addParticipant(q, projectId, payload) {
   return row;
 }
 
-module.exports = { addParticipant, PARTICIPANT_TYPES };
+// The organization takes part in the project and its portal is open, for this user too. Returns the participant row.
+async function ensurePortalParticipant(q, { projectId, organizationId, type, userId }) {
+  const org = (await q('SELECT * FROM organizations WHERE id = $1 FOR UPDATE', [organizationId])).rows[0];
+  if (!org) throw err(404, 'Organization not found', 'organization_not_found');
+  let row = (await q(
+    `SELECT * FROM project_participants WHERE project_id = $1 AND organization_id = $2 AND participant_type = $3
+        AND (active_to IS NULL OR active_to >= CURRENT_DATE) ORDER BY id LIMIT 1 FOR UPDATE`,
+    [projectId, org.id, type])).rows[0];
+  if (!row) row = await addParticipant(q, projectId, { organization_id: org.id, participant_type: type, portal_access_enabled: true });
+  const col = LEGACY[type]?.col;
+  if (row.portal_access_enabled === false || (col && row[col] == null)) {
+    const legacy = await linkLegacy(q, org, type);
+    row = (await q(`UPDATE project_participants SET portal_access_enabled = true${col ? `, ${col} = COALESCE(${col}, $2)` : ''}, updated_at = NOW() WHERE id = $1 RETURNING *`,
+      col ? [row.id, legacy[col]] : [row.id])).rows[0];
+  }
+  // A participant with a named user list admits only those users.
+  await q(`INSERT INTO project_participant_users (project_participant_id, user_id)
+    SELECT $1, $2 WHERE EXISTS (SELECT 1 FROM project_participant_users WHERE project_participant_id = $1)
+      AND NOT EXISTS (SELECT 1 FROM project_participant_users WHERE project_participant_id = $1 AND user_id = $2)`, [row.id, userId]);
+  return row;
+}
+
+module.exports = { addParticipant, ensurePortalParticipant, PARTICIPANT_TYPES };

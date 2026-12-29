@@ -257,6 +257,7 @@ const legacyCreate = async (req, res) => {
         [value.code, value.name_ar, value.name_ar, value.name_en || value.name_ar, value.address, value.city, value.project_type, value.client_id, value.project_manager_id, value.contract_value, value.budget, value.start_date, value.expected_completion, value.status]
       );
       const createdProject = project.rows[0];
+      await provisioning.seatCreator(client.query.bind(client), createdProject, req.user.id);
       await fireEvent({ eventType: 'project.created', entityType: 'project', entityId: createdProject.id, userId: req.user.id, userName: req.user.name, userRole: req.user.role, payload: { project_id: createdProject.id, code: createdProject.code, name: createdProject.name } }, { query: client.query.bind(client) });
       await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'projects', description: `Created project ${value.code}`, entityId: createdProject.id, entityType: 'project' }, { query: client.query.bind(client) });
       return createdProject;

@@ -77,6 +77,7 @@
   "quantity_valuation_other_amounts_unsupported": "Quantity-based applications cannot include separate variation or material amounts.",
   "certified_quantity_amount_override": "Certified work is calculated from certified quantities and contract rates.",
   "invoice_not_found": "The invoice could not be found.",
+  "invoice_client_mismatch": "This client does not belong to the chosen project.",
   "invoice_posted": "This invoice is already posted to the ledger. Void it and issue a new one instead of changing its amount.",
   "void_reason_required": "Enter a reason to void this record.",
   "invoice_already_terminal": "This invoice is already voided or credited.",
@@ -177,5 +178,12 @@
   "approval_record_not_open": "This record has already been decided.",
   "action_needs_decision": "Approve or reject this step instead of completing it.",
   "payroll_finance_only": "Only finance can mark payroll as paid or post it.",
-  "self_approval_forbidden": "You cannot approve or reject a measurement you recorded yourself."
+  "self_approval_forbidden": "You cannot approve or reject a measurement you recorded yourself.",
+  "team_organization_mismatch": "This organization is not of the same kind as the account.",
+  "team_organization_link_required": "This person is not linked to that organization yet. An administrator must give the first access.",
+  "team_portal_project_required": "Portal accounts are given access project by project.",
+  "team_limit_forbidden": "Only an owner, admin, CEO or COO can limit someone to assigned projects.",
+  "team_limit_top_role": "An owner, admin, CEO or COO always has access to every project.",
+  "team_assignment_exists": "This person already has this role there.",
+  "organization_inactive": "This organization is not active."
 }

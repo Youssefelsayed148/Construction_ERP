@@ -504,7 +504,7 @@ describe('R5 administrative workspaces', () => {
     expect(calls).toHaveLength(1);
     expect(String(calls[0][0])).toMatch(/\/api\/auth\/register$/);
     const body = JSON.parse(calls[0][1].body);
-    expect(Object.keys(body).sort()).toEqual(['email', 'name', 'password', 'role']);
+    expect(Object.keys(body).sort()).toEqual(['all_projects', 'email', 'name', 'password', 'role']);
     act(() => root.unmount()); container.remove();
 
     localStorage.setItem('user', JSON.stringify({ id: 1, role: 'owner_ceo', policy_modules: ['users'], policy_permissions: ['view', 'create', 'edit', 'delete'].map(action => ({ module: 'users', action })) }));

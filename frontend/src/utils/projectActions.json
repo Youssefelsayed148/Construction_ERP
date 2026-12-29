@@ -81,6 +81,7 @@
   "POST /hse/toolbox-talks": "hse:create",
   "GET /invoices": "invoices:view",
   "GET /items": "items:view",
+  "GET /docs/documents": "docs:view",
   "GET /locations/project/:projectId": "locations:view",
   "POST /payments": "payments:create",
   "GET /procurement/analytics/spend": "procurement:see_supplier_value",

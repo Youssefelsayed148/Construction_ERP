@@ -3,6 +3,7 @@
 // Moves a user's role assignments (user_project_roles) from one role to another. An assignment keeps its project,
 // organization and expiry: a person limited to two projects stays limited to them.
 const { isExternalPortalRole } = require('./portalFamily');
+const { isProjectStaff } = require('./roles');
 
 // The original internal roles that open almost every screen. Owner and admin are not here: keeping them is a valid choice.
 const RETIRED_ROLES = Object.freeze(['manager', 'accountant', 'engineer', 'site_supervisor', 'purchasing_mgr', 'legal_mgr', 'maintenance_mgr', 'staff']);
@@ -30,7 +31,8 @@ async function moveSeats(q, { userId, from, to, projectIds = null, grantedBy }) 
   // A permanent company-wide assignment already covers every project.
   const everywhere = old.filter((seat) => seat.project_id == null && seat.expires_at == null);
   let next = everywhere.length ? everywhere : old;
-  if (!next.length) next = [companyWide];
+  // Site and project staff without an assignment get none: they are assigned per project.
+  if (!next.length && !isProjectStaff(to)) next = [companyWide];
   if (projectIds && projectIds.length) next = projectIds.map((id) => ({ ...companyWide, project_id: id }));
   for (const seat of next) await addSeat(q, userId, { ...seat, role: to, granted_by: grantedBy });
 }

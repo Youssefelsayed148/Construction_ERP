@@ -1,6 +1,6 @@
 {
   "nav": { "areas": "Administration areas" },
-  "actions": { "create": "Create record", "edit": "Edit record", "runSweep": "Run replenishment sweep", "viewSla": "View SLA", "rotateSecret": "Rotate secret", "deactivate": "Deactivate", "policies": "Policies", "alerts": "Alerts", "viewSteps": "Steps", "activate": "Activate", "resetPassword": "Reset password", "confirmReset": "Set temporary password" },
+  "actions": { "projectAccess": "Project access", "create": "Create record", "edit": "Edit record", "runSweep": "Run replenishment sweep", "viewSla": "View SLA", "rotateSecret": "Rotate secret", "deactivate": "Deactivate", "policies": "Policies", "alerts": "Alerts", "viewSteps": "Steps", "activate": "Activate", "resetPassword": "Reset password", "confirmReset": "Set temporary password" },
   "messages": {
     "unknownArea": "This administration screen is unavailable.",
     "permissionDenied": "You do not have permission to view this administration screen.",
@@ -9,7 +9,7 @@
     "passwordReset": "Temporary password set. Give it to the user privately: they must choose their own at the next sign-in."
   },
   "organizations": { "title": "Organizations" },
-  "users": { "title": "Users and roles", "resetTitle": "Reset the password of {name}", "passwordHint": "At least 12 characters. Give it to the user privately: they must choose their own at the first sign-in.", "resetHint": "At least 12 characters. It is not shown again, and it ends every open session of this user." },
+  "users": { "projectsHint": "This person can open only the projects ticked here. You can change this later under Project access.", "portalHint": "After saving, use Project access to choose the project and the organization.", "noProjectYet": "Account created. This person cannot open any project yet: use Project access in the list.", "title": "Users and roles", "resetTitle": "Reset the password of {name}", "passwordHint": "At least 12 characters. Give it to the user privately: they must choose their own at the first sign-in.", "resetHint": "At least 12 characters. It is not shown again, and it ends every open session of this user." },
   "delegations": { "title": "Delegations" },
   "approvalLimits": { "title": "Approval limits" },
   "inventoryDocuments": { "title": "Inventory documents" },
@@ -39,7 +39,7 @@
     "linesIncomplete": "Every line needs an item and a quantity."
   },
   "fields": {
-    "rule_type": "Rule type", "key": "Event", "label": "Label", "roles": "Notified roles", "role_name": "Role name", "module": "Module",
+    "all_projects": "Access to all projects", "rule_type": "Rule type", "key": "Event", "label": "Label", "roles": "Notified roles", "role_name": "Role name", "module": "Module",
     "parent_id": "Parent cost code", "level": "Level",
     "client_id": "Client", "original_value": "Original value", "retention_percent": "Retention %", "advance_percent": "Advance %", "advance_amount": "Advance amount", "contract_date": "Contract date", "start_date": "Start date", "end_date": "End date", "contract_number": "Contract number",
     "subcontractor_id": "Subcontractor", "contract_value": "Contract value", "sub_contract_id": "Subcontract", "period_from": "Period from", "period_to": "Period to", "quantity_claimed": "Quantity claimed", "quantity_verified": "Quantity verified", "sub_name": "Subcontractor",
