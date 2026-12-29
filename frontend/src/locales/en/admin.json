@@ -18,7 +18,7 @@
   "webhooks": { "title": "Webhooks" },
   "apiTokens": { "title": "API tokens", "scopesHint": "For example: projects:read, invoices:write" },
   "numbering": { "title": "Document numbering" },
-  "replenishment": { "title": "Replenishment", "views": "Replenishment views" },
+  "replenishment": { "title": "Replenishment", "allItems": "All other items", "ceiling": "up to {amount}", "maxStock": "stock up to {quantity}", "views": "Replenishment views" },
   "materialsRecipes": { "title": "Material recipes" },
   "maintenance": { "title": "Equipment maintenance" },
   "costCodes": { "title": "Cost codes" },
@@ -51,8 +51,12 @@
     "name": "Name", "role": "Role", "password": "Password", "temporary_password": "Temporary password", "department": "Department", "job_title": "Job title", "is_active": "Active",
     "delegate_from_name": "Delegated by", "delegate_name": "Delegate", "delegate_user_id": "Delegate",
     "module_scope": "Module scope", "max_amount": "Maximum amount", "valid_from": "Valid from", "valid_to": "Valid to", "notes": "Notes",
-    "action": "Action", "currency": "Currency", "enabled": "Enabled", "project_id": "Project", "warehouse_id": "Warehouse ID", "reason": "Reason", "type": "Type", "lines": "Materials per unit of output", "factor_per_unit": "Quantity per unit", "wastage_pct": "Waste %", "unit": "Unit", "variation_number": "Variation", "title": "Title", "amount": "Amount", "description": "Description", "created_at": "Created", "claim_number": "Claim", "sla_days": "SLA days", "due_date": "Due date", "url": "Webhook URL", "project_ids": "Projects", "events": "Events", "token_prefix": "Token prefix", "scopes": "Scopes", "scopes_text": "Scopes (comma separated)", "expires_at": "Expires", "revoked_at": "Revoked", "doc_prefix": "Document prefix", "include_discipline": "Include discipline", "include_type": "Include document type", "seq_pad": "Sequence padding", "rev_prefix": "Revision prefix", "rule_key": "Policy key", "rule_value": "Policy", "scope": "Scope", "ref": "Applies to", "mode": "Policy mode",
+    "action": "Action", "currency": "Currency", "enabled": "Enabled", "project_id": "Project", "warehouse_id": "Warehouse ID", "reason": "Reason", "type": "Type", "lines": "Materials per unit of output", "factor_per_unit": "Quantity per unit", "wastage_pct": "Waste %", "unit": "Unit", "variation_number": "Variation", "title": "Title", "amount": "Amount", "description": "Description", "created_at": "Created", "claim_number": "Claim", "sla_days": "SLA days", "due_date": "Due date", "url": "Webhook URL", "project_ids": "Projects", "events": "Events", "token_prefix": "Token prefix", "scopes": "Scopes", "scopes_text": "Scopes (comma separated)", "expires_at": "Expires", "revoked_at": "Revoked", "doc_prefix": "Document prefix", "include_discipline": "Include discipline", "include_type": "Include document type", "seq_pad": "Sequence padding", "rev_prefix": "Revision prefix", "updated_at": "Updated", "alert_type": "Alert", "material_id": "Item", "rule_key": "Applies to", "rule_value": "Policy", "scope": "Scope", "ref": "Applies to", "mode": "Policy mode",
     "entity_type_scope": "Entity scope", "step_count": "Steps", "step_key": "Step key", "sort_order": "Order", "resolver_type": "Resolver type", "resolver_value": "Approver / resolver", "sla_hours": "SLA (hours)", "is_terminal": "Terminal"
+  },
+  "hints": {
+    "emptyIsZero": "Leave empty for 0%.", "emptyIsDefault": "Leave empty to use the company's default.",
+    "rev_prefix": "At most 5 characters.", "interval_value": "A whole number, such as 3."
   },
   "options": {
     "client": "Client", "supplier": "Supplier", "subcontractor": "Subcontractor", "consultant": "Consultant", "other": "Other",

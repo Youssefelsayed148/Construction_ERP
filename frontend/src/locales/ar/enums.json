@@ -324,5 +324,23 @@
     "professionalIndemnity": "المسؤولية المهنية",
     "plantEquipment": "المعدات والآلات",
     "other": "أخرى"
+  },
+  "itemCategory": {
+    "rawMaterial": "مواد خام",
+    "finishedMaterial": "مواد مصنعة",
+    "equipmentRental": "تأجير معدات",
+    "consumable": "مواد استهلاكية",
+    "tool": "أدوات",
+    "safety": "سلامة",
+    "other": "أخرى"
+  },
+  "replenishmentAlert": {
+    "belowMinimum": "أقل من حد إعادة الطلب",
+    "projectedShortage": "نقص متوقع",
+    "excessSlowMoving": "مخزون زائد بطيء الحركة",
+    "rejectedDelivery": "توريد مرفوض",
+    "delayedPo": "أمر شراء متأخر",
+    "abnormalWastage": "هالك غير معتاد",
+    "expiringMaterial": "تنتهي صلاحيته قريبًا"
   }
 }

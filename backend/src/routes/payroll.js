@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Joi = require('joi');
 const { query, transaction } = require('../config/database');
-const { queryPaginated } = require('../utils/pagination');
+const { queryPaginated, searchPattern } = require('../utils/pagination');
 const { authenticate, authorize } = require('../middleware/auth');
 const { isReferenceViolation, recordInUse } = require('../utils/references');
 const { logActivity } = require('../utils/activity');
@@ -23,6 +23,12 @@ const PAYING_ROLES = ['finance_manager', 'accountant'];
 // draft -> approved -> paid, then posted to finance (posted_to_finance). A rejected period goes back to draft.
 const NEXT_STATUS = { draft: ['approved', 'rejected'], rejected: ['draft'], approved: ['paid'], paid: [] };
 
+// Periods are looked for by the month as the screen writes it, in either language.
+const MONTHS = [
+  ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
+].map((names) => `(ARRAY[${names.map((name) => `'${name}'`).join(',')}])[month] || ' ' || year`);
+
 router.get('/', authenticate, authorize(), async (req, res) => {
   try {
     const { month, year, status } = req.query;
@@ -30,6 +36,8 @@ router.get('/', authenticate, authorize(), async (req, res) => {
     if (month) { conds.push(`month = $${i++}`); p.push(parseInt(month)); }
     if (year) { conds.push(`year = $${i++}`); p.push(parseInt(year)); }
     if (status) { conds.push(`status = $${i++}`); p.push(status); }
+    const search = searchPattern(req.query.search);
+    if (search) { conds.push(`(${['period_name', "month || '/' || year", ...MONTHS].map((c) => `${c} ILIKE $${i}`).join(' OR ')})`); p.push(search); i++; }
     const w = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const data = await queryPaginated(req, res, query, { sql: `SELECT * FROM payroll_periods ${w}`, params: p, orderBy: [{ column: 'year', direction: 'DESC' }, { column: 'month', direction: 'DESC' }] });
     res.json({ success: true, data: data.rows });

@@ -29,6 +29,6 @@ module.exports = {
   })),
   ...group(['PUT /api/work-orders/:woId/completions/:compId/verify'], async ctx => {
     const { wo: w, completion: c } = await completion(ctx);
-    return { params: { woId: w.id, compId: c.id }, body: { status: 'verified' } };
+    return { params: { woId: w.id, compId: c.id }, body: { status: 'verified', comment: 'recorded by the same user' } };
   }),
 };

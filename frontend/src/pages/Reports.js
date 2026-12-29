@@ -33,7 +33,7 @@ function download(url, filename, t) {
 
 export default function Reports() {
   const { id } = useParams();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const can = projectCan(id);
   const [catalog, setCatalog] = useState(null);
   const [savedViews, setSavedViews] = useState([]);
@@ -205,7 +205,7 @@ export default function Reports() {
               <h3 className="card-title" style={{ fontSize: 14, marginBottom: 8 }}>
                 {t('reports.system.automaticProjectReport')} — {projectReport?.project_name || ''}
               </h3>
-              <button className="btn" onClick={() => download(`${API_URL}/reports/project-report/${id}/pdf`, `project-report-${id}.pdf`, t)}><Save size={14} /> PDF</button>
+              <button className="btn" onClick={() => download(`${API_URL}/reports/project-report/${id}/pdf?lang=${locale}`, `project-report-${id}.pdf`, t)}><Save size={14} /> PDF</button>
               {failed.project && <ErrorState onRetry={loadProjectReport} />}
               <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
                 {(projectReport?.sections || []).map(s => (

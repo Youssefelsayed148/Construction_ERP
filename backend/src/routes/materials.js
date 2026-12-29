@@ -318,7 +318,10 @@ router.get('/replenishment/alerts', authenticate, authorize(), async (req, res) 
 router.get('/replenishment/policies', authenticate, authorize(), async (req, res) => {
   try {
     const rows = (await queryPaginated(req, res, query, {
-      sql: "SELECT rule_key, rule_value, is_active, updated_at FROM business_rules WHERE rule_key LIKE 'replenishment_policy:%'",
+      sql: `SELECT br.rule_key, br.rule_value, br.is_active, br.updated_at,
+                   im.code AS material_code, im.name_en AS material_name_en, im.name_ar AS material_name_ar
+              FROM business_rules br LEFT JOIN item_master im ON br.rule_key = 'replenishment_policy:material:' || im.id
+             WHERE br.rule_key LIKE 'replenishment_policy:%'`,
       orderBy: [{ column: 'rule_key' }],
       tieBreaker: 'rule_key',
     })).rows;

@@ -2,6 +2,8 @@ import { projectApi as fetchApi } from '../components/project/projectApi';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
+import ConfirmDialog from '../components/common/ConfirmDialog';
+import useReasonPrompt from '../components/common/useReasonPrompt';
 import ReasonDialog from '../components/common/ReasonDialog';
 import LoadMore from '../components/common/LoadMore';
 import { ErrorState } from '../components/common/States';
@@ -801,12 +803,15 @@ function WOEquipmentFormModal({ wo, equipment, lookupsFailed, onRetryLookups, lo
   );
 }
 
-function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
+export function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
   const [completions, setCompletions] = useState([]);
   const [loadError, setLoadError] = useState(null);
   const can = projectCan(projectId);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [deciding, setDeciding] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const { withReason, reasonDialog } = useReasonPrompt();
   const lookups = useLookups(projectId, { boqItems: ['GET /boq/items/:projectId', () => fetchApi(`${API_URL}/boq/items/${projectId}?limit=500`)] });
 
   const loadCompletions = useCallback(async () => {
@@ -820,23 +825,18 @@ function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
 
   useEffect(() => { loadCompletions(); }, [loadCompletions]);
 
-  const boqItemDesc = (c) => localizedName(c, locale, 'boq_item_description');
+  const boqItemDesc = (c) => [c.boq_item_code, localizedName(c, locale, 'boq_item_description')].filter(Boolean).join(' - ');
 
-  const handleVerify = async (compId) => {
+  const decide = async (status, comment) => {
+    const { comp } = deciding;
+    setBusy(true);
     try {
-      await fetchApi(`${API_URL}/work-orders/${wo.id}/completions/${compId}/verify`, { method: 'PUT', body: JSON.stringify({ status: 'verified' }) });
-      loadCompletions();
+      await withReason((extra) => fetchApi(`${API_URL}/work-orders/${wo.id}/completions/${comp.id}/verify`, { method: 'PUT', body: JSON.stringify({ status, ...(comment ? { comment } : {}), ...extra }) }));
       loadWorkOrders();
     } catch (e) { notifyError(errorMessage(e, t)); }
+    finally { setBusy(false); setDeciding(null); loadCompletions(); }
   };
-
-  const handleReject = async (compId) => {
-    try {
-      await fetchApi(`${API_URL}/work-orders/${wo.id}/completions/${compId}/verify`, { method: 'PUT', body: JSON.stringify({ status: 'rejected' }) });
-      loadCompletions();
-      loadWorkOrders();
-    } catch (e) { notifyError(errorMessage(e, t)); }
-  };
+  const decidingText = deciding && `${boqItemDesc(deciding.comp)}: ${deciding.comp.quantity_completed}`;
 
   return (
     <div>
@@ -884,18 +884,19 @@ function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
                   </td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {comp.status === 'pending' && can('PUT /work-orders/:woId/completions/:compId/verify') && (
+                      {comp.can_decide && can('PUT /work-orders/:woId/completions/:compId/verify') && (
                         <>
-                          <button className="btn btn-success" style={{ padding: '4px 10px', fontSize: '12px' }} onClick={() => handleVerify(comp.id)}>
+                          <button className="btn btn-success" style={{ padding: '4px 10px', fontSize: '12px' }} disabled={busy} onClick={() => setDeciding({ comp, status: 'verified' })}>
                             <CheckCircle size={12} />
                             {t('workorders.system.verify')}
                           </button>
-                          <button className="btn btn-danger" style={{ padding: '4px 10px', fontSize: '12px' }} onClick={() => handleReject(comp.id)}>
+                          <button className="btn btn-danger" style={{ padding: '4px 10px', fontSize: '12px' }} disabled={busy} onClick={() => setDeciding({ comp, status: 'rejected' })}>
                             <XCircle size={12} />
                             {t('workorders.system.reject')}
                           </button>
                         </>
                       )}
+                      {comp.recorded_by_me && !comp.can_decide && !['verified', 'rejected'].includes(comp.status) && <span className="form-hint">{t('workorders.system.recordedByYou')}</span>}
                     </div>
                   </td>
                 </tr>
@@ -917,6 +918,11 @@ function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
           onSave={() => { loadCompletions(); loadWorkOrders(); }}
         />
       )}
+      <ConfirmDialog open={deciding?.status === 'verified' && !busy} title={t('workorders.system.verifyTitle')} message={`${decidingText}. ${t('workorders.system.decisionFinal')}`}
+        confirmLabel={t('workorders.system.verify')} onConfirm={() => decide('verified')} onCancel={() => setDeciding(null)} />
+      <ReasonDialog open={deciding?.status === 'rejected' && !busy} title={t('workorders.system.rejectTitle')} message={`${decidingText}. ${t('workorders.system.decisionFinal')}`}
+        confirmLabel={t('workorders.system.reject')} onConfirm={(reason) => decide('rejected', reason)} onCancel={() => setDeciding(null)} />
+      {reasonDialog}
     </div>
   );
 }

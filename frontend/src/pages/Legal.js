@@ -5,7 +5,7 @@ import { useLocale } from '../hooks/useLocale';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import LoadMore from '../components/common/LoadMore';
 import { mayLoad } from '../utils/access';
-import { matchesSearch, useSideList } from './company/shared';
+import { codesNamed, useDebounced, useSideList } from './company/shared';
 import { authService } from '../services/api';
 import { errorMessage } from '../utils/errorMessage';
 import { EmptyState, ErrorState } from '../components/common/States';
@@ -56,6 +56,8 @@ function Legal() {
   const [totalCount, setTotalCount] = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const search = useDebounced(searchQuery.trim());
+  const latest = useRef(0);
   const [showModal, setShowModal] = useState(false);
   const [editingDocument, setEditingDocument] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -63,19 +65,26 @@ function Legal() {
   const loadDocuments = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
     setLoadError(null);
+    // An answer to an earlier search must not replace the list of the current one.
+    latest.current += 1;
+    const request = latest.current;
     try {
       const params = new URLSearchParams();
       if (statusFilter !== 'all') params.append('status', statusFilter);
+      if (search) {
+        params.append('search', search);
+        params.append('search_types', codesNamed(search, docTypes, (code) => DOC_TYPE_LABELS[locale]?.[code] || code).join(','));
+      }
       params.append('limit', '200');
       params.append('offset', String(append ? documentsLength.current : 0));
       const res = await fetchApi(`${API_URL}/legal?${params}`);
-      if (res.success) {
+      if (res.success && request === latest.current) {
         setDocuments(current => append ? [...current, ...(res.data || [])] : (res.data || []));
         setTotalCount(res.totalCount ?? null);
       }
-    } catch (e) { setLoadError(e); }
-    finally { setLoading(false); setLoadingMore(false); }
-  }, [statusFilter]);
+    } catch (e) { if (request === latest.current) setLoadError(e); }
+    finally { if (request === latest.current) { setLoading(false); setLoadingMore(false); } }
+  }, [statusFilter, search, locale]);
 
   useEffect(() => { loadDocuments(); }, [loadDocuments]);
 
@@ -115,9 +124,6 @@ function Legal() {
     if (s === 'rejected') return t('legal.system.rejected');
     return t('legal.system.pending');
   };
-
-  // The API has no search for legal documents.
-  const shown = documents.filter((doc) => matchesSearch(searchQuery, [doc.title, doc.description, doc.submitted_by, docTypeLabel(doc.document_type)]));
 
   const formatDate = sharedDate;
 
@@ -176,14 +182,14 @@ function Legal() {
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
           <span className="spinner" />
         </div>
-      ) : documents.length === 0 ? !loadError && (
+      ) : documents.length === 0 ? !loadError && (search ? <EmptyState filtered /> :
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <Shield size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
             {t('legal.system.noDocumentsFoundAddYourFirstDocument')}
           </p>
         </div>
-      ) : shown.length === 0 ? <EmptyState filtered /> : (
+      ) : (
         <div className="table-container">
           <table className="table table-cards" role="table">
             <thead>
@@ -197,7 +203,7 @@ function Legal() {
               </tr>
             </thead>
             <tbody>
-              {shown.map(doc => (
+              {documents.map(doc => (
                 <tr role="row" key={doc.id} data-item-id={doc.id}>
                   <td role="cell" className="cell-title" style={{ fontWeight: 500 }}>{doc.title}</td>
                   <td role="cell" data-label={t('common.category')} style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>

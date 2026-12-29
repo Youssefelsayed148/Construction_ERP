@@ -1,5 +1,5 @@
 import { apiFetch } from '../services/apiClient';
-import React, { useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { Upload, X, FileText, Image } from 'lucide-react';
 import { useLocale } from '../hooks/useLocale';
 
@@ -9,6 +9,7 @@ const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 function DocumentUpload({ onUploaded, multiple = true, accept, label, maxFiles = 5, maxFileSizeBytes = 10 * 1024 * 1024 }) {
   const { t } = useLocale();
   const inputRef = useRef(null);
+  const id = useId();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [uploaded, setUploaded] = useState([]);
@@ -58,15 +59,15 @@ function DocumentUpload({ onUploaded, multiple = true, accept, label, maxFiles =
 
   return (
     <div className="form-group">
-      <label className="form-label">{label || t('common.upload.attachments')}</label>
-      <input ref={inputRef} type="file" multiple={multiple} accept={accept} aria-label={label || t('common.upload.attachments')}
+      <label className="form-label" id={`${id}-label`} htmlFor={id}>{label || t('common.upload.attachments')}</label>
+      <input ref={inputRef} id={id} type="file" multiple={multiple} accept={accept}
         style={{ display: 'none' }} onChange={(e) => handleFiles(e.target.files)} />
-      <button type="button" className="btn" onClick={() => inputRef.current?.click()} disabled={uploading}
+      <button type="button" className="btn" onClick={() => inputRef.current?.click()} disabled={uploading} aria-describedby={`${id}-label ${id}-limits`}
         style={{ width: '100%', justifyContent: 'center', border: '1px dashed var(--color-surface-raised)' }}>
         {uploading ? <span className="spinner" aria-hidden="true" /> : <Upload size={16} aria-hidden="true" />}
         {uploading ? t('common.upload.uploading') : t('common.upload.choose')}
       </button>
-      <div className="form-hint">{t('common.upload.limits', { count: maxFiles, size: Math.round(maxFileSizeBytes / (1024 * 1024)) })}</div>
+      <div className="form-hint" id={`${id}-limits`}>{t('common.upload.limits', { count: maxFiles, size: Math.round(maxFileSizeBytes / (1024 * 1024)) })}</div>
       {error && <div className="alert alert-danger" role="alert" style={{ marginTop: '8px' }}>{error}</div>}
       {uploaded.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }}>

@@ -196,8 +196,8 @@ export function PolicyTargetField({ scope, user, value, onChange, disabled, ...f
     return <FormField {...field} label={t('admin.options.category')} as="select" required value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
       <>
         <option key="empty" value="">{t('common.select')}</option>
-        {value && !categories.includes(value) && <option key="current" value={value}>{value}</option>}
-        {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+        {value && !categories.includes(value) && <option key="current" value={value}>{translateEnum(t, 'itemCategory', value)}</option>}
+        {categories.map((category) => <option key={category} value={category}>{translateEnum(t, 'itemCategory', category)}</option>)}
       </>
     </FormField>;
   }

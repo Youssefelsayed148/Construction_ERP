@@ -7,7 +7,7 @@ import { Search, Plus, DollarSign, CheckCircle, ChevronDown, ChevronLeft, Chevro
 import { formatCurrency, localizedName } from '../utils/formatters';
 import { useToast } from '../components/common/Toast';
 import { can } from '../utils/access';
-import { mayAct, matchesSearch } from './company/shared';
+import { mayAct, useDebounced } from './company/shared';
 import { isTopRole } from '../utils/roles';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
@@ -49,6 +49,8 @@ function Payroll() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const search = useDebounced(searchQuery.trim());
+  const latest = useRef(0);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [expandedRows, setExpandedRows] = useState({});
   const [expandedData, setExpandedData] = useState({});
@@ -58,15 +60,19 @@ function Payroll() {
   const loadPeriods = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
     setLoadError(null);
+    // An answer to an earlier search must not replace the list of the current one.
+    latest.current += 1;
+    const request = latest.current;
     try {
       const params = new URLSearchParams();
+      if (search) params.append('search', search);
       params.append('limit', '200');
       params.append('offset', String(append ? rowsLength.current : 0));
       const res = await fetchApi(`${API_URL}/payroll?${params}`);
-      if (res.success) { setPeriods(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { setLoadError(e); }
-    finally { setLoading(false); setLoadingMore(false); }
-  }, []);
+      if (res.success && request === latest.current) { setPeriods(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
+    } catch (e) { if (request === latest.current) setLoadError(e); }
+    finally { if (request === latest.current) { setLoading(false); setLoadingMore(false); } }
+  }, [search]);
 
   useEffect(() => { loadPeriods(); }, [loadPeriods]);
 
@@ -109,9 +115,6 @@ function Payroll() {
     const n = Number(num);
     return MONTH_LABELS[locale]?.[n - 1] || num;
   };
-  // The API has no search for payroll periods.
-  const shown = periods.filter((period) => matchesSearch(searchQuery, [period.period_name, `${monthLabel(period.month)} ${period.year}`, `${period.month}/${period.year}`]));
-
   return (
     <div className="page-container">
       <div className="page-header">
@@ -153,14 +156,14 @@ function Payroll() {
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
           <span className="spinner" />
         </div>
-      ) : periods.length === 0 ? !loadError && (
+      ) : periods.length === 0 ? !loadError && (search ? <EmptyState filtered /> :
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <DollarSign size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
             {t('payroll.system.noPayrollPeriodsFoundCreateYourFirstPayroll')}
           </p>
         </div>
-      ) : shown.length === 0 ? <EmptyState filtered /> : (
+      ) : (
         <div className="table-container">
           <table className="table table-cards" role="table">
             <thead>
@@ -175,7 +178,7 @@ function Payroll() {
               </tr>
             </thead>
             <tbody>
-              {shown.map(period => (
+              {periods.map(period => (
                 <React.Fragment key={period.id}>
                   <tr role="row" data-item-id={period.id} onClick={() => toggleExpand(period.id)} style={{ cursor: 'pointer' }}>
                     <td role="cell" className="cell-corner">

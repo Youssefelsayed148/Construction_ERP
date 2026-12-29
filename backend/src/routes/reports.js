@@ -16,6 +16,7 @@ const { auditedMutation } = require('../utils/auditedMutation');
 const { REPORTS, REPORT_PACKS, parseListQuery, toCsv, visibleColumns, csvField } = require('../utils/reporting');
 const { queryPaginated } = require('../utils/pagination');
 const { renderDocument } = require('../utils/procurementPdf');
+const { arabicProjectReport } = require('../utils/projectReportArabic');
 const sweepLeader = require('../services/sweepLeader');
 const policy = require('../services/policy');
 const { routeFail } = require('../utils/typedRoute');
@@ -25,10 +26,11 @@ const { seesProjectMoney } = require('../services/projectMoneyVisibility');
 
 const PORTAL_ROLES = ['consultant', 'client', 'subcontractor', 'supplier'];
 
-async function projectNameFor(q, projectId) {
+async function projectNameFor(q, projectId, lang = 'en') {
   try {
     const r = await q('SELECT name_en, name_ar FROM projects WHERE id = $1', [projectId]);
-    return r.rows[0] ? (r.rows[0].name_en || r.rows[0].name_ar || `Project #${projectId}`) : `Project #${projectId}`;
+    const { name_en: en, name_ar: ar } = r.rows[0] || {};
+    return (lang === 'ar' ? ar || en : en || ar) || `Project #${projectId}`;
   } catch (e) { return `Project #${projectId}`; }
 }
 
@@ -307,13 +309,15 @@ router.get('/project-report/:projectId', authenticate, authorize(), async (req, 
   } catch (error) { if (error.error_code) return next(error); res.status(500).json({ success: false, error: error.message }); }
 });
 
+// ?lang=ar gives the Arabic, right-to-left document; anything else the English one.
 router.get('/project-report/:projectId/pdf', authenticate, authorize(), async (req, res, next) => {
   try {
     const projectId = parseInt(req.params.projectId, 10);
+    const lang = req.query.lang === 'ar' ? 'ar' : 'en';
     const cancellableQuery = (sql, params) => queryCancellable(req, res, sql, params);
-    const projectName = await projectNameFor(cancellableQuery, projectId);
+    const projectName = await projectNameFor(cancellableQuery, projectId, lang);
     const sections = await autoProjectReport(cancellableQuery, projectId, { showMoney: await seesProjectMoney(req) });
-    const pdf = await renderDocument({
+    const pdf = await renderDocument(lang === 'ar' ? arabicProjectReport({ sections, projectName, userName: req.user.name, date: new Date() }) : {
       docType: `PROJECT REPORT — ${projectName}`,
       number: `PR-${new Date().toISOString().slice(0, 10)}`,
       date: new Date(),

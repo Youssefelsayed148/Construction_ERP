@@ -7,6 +7,7 @@
 const policy = require('./policy');
 const { scopedQuery } = require('./projectReadScope');
 const { accessFrom, linkFor } = require('./entityLinks');
+const { escapeLike } = require('../utils/pagination');
 
 const PER_TYPE = 5;
 const name = (alias) => ({
@@ -40,7 +41,6 @@ const TYPES = [
     subtitle: both("CONCAT_WS(' · ', r.code, r.designation)") },
 ];
 
-const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
 
 function sqlFor(spec, locale) {
   const matches = (n) => spec.match.map((column) => `${column} ILIKE $${n}`).join(' OR ');

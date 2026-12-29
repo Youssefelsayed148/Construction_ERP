@@ -324,5 +324,23 @@
     "professionalIndemnity": "Professional indemnity",
     "plantEquipment": "Plant and equipment",
     "other": "Other"
+  },
+  "itemCategory": {
+    "rawMaterial": "Raw Materials",
+    "finishedMaterial": "Finished Materials",
+    "equipmentRental": "Equipment Rental",
+    "consumable": "Consumables",
+    "tool": "Tools",
+    "safety": "Safety",
+    "other": "Other"
+  },
+  "replenishmentAlert": {
+    "belowMinimum": "Below the reorder level",
+    "projectedShortage": "Shortage expected",
+    "excessSlowMoving": "Too much slow-moving stock",
+    "rejectedDelivery": "Delivery rejected",
+    "delayedPo": "Purchase order late",
+    "abnormalWastage": "Unusual waste",
+    "expiringMaterial": "Expiring soon"
   }
 }

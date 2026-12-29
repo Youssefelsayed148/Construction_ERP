@@ -205,7 +205,7 @@ describePg('A2.6 daily-report measurements and weighted progress (real PostgreSQ
     });
     expect(measured.status).toBe(201);
     expect(await percent('schedule_activities', w.actA.id)).toBe(0);           // still pending
-    expect((await call('PUT', `/api/work-orders/${wo.id}/completions/${completion.id}/verify`, { status: 'verified' })).status).toBe(200);
+    expect((await call('PUT', `/api/work-orders/${wo.id}/completions/${completion.id}/verify`, { status: 'verified', comment: 'only person on site' })).status).toBe(200);
     expect(await percent('schedule_activities', w.actA.id)).toBe(100);
     expect(await percent('projects', w.project.id)).toBe(10);
   });

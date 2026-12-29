@@ -18,7 +18,7 @@
   "webhooks": { "title": "إشعارات الويب" },
   "apiTokens": { "title": "رموز واجهة البرمجة", "scopesHint": "مثال: projects:read, invoices:write" },
   "numbering": { "title": "ترقيم المستندات" },
-  "replenishment": { "title": "إعادة التوريد", "views": "طرق عرض إعادة التوريد" },
+  "replenishment": { "title": "إعادة التوريد", "allItems": "كل المواد الأخرى", "ceiling": "حتى {amount}", "maxStock": "مخزون حتى {quantity}", "views": "طرق عرض إعادة التوريد" },
   "materialsRecipes": { "title": "تركيبات المواد" },
   "maintenance": { "title": "صيانة المعدات" },
   "costCodes": { "title": "رموز التكلفة" },
@@ -51,8 +51,12 @@
     "name": "الاسم", "role": "الدور", "password": "كلمة المرور", "temporary_password": "كلمة المرور المؤقتة", "department": "القسم", "job_title": "المسمى الوظيفي", "is_active": "نشط",
     "delegate_from_name": "المفوِّض", "delegate_name": "المفوَّض إليه", "delegate_user_id": "المستخدم المفوَّض إليه",
     "module_scope": "نطاق الوحدة", "max_amount": "الحد الأقصى للمبلغ", "valid_from": "ساري من", "valid_to": "ساري حتى", "notes": "ملاحظات",
-    "action": "الإجراء", "currency": "العملة", "enabled": "مفعّل", "project_id": "المشروع", "warehouse_id": "معرّف المخزن", "reason": "السبب", "type": "النوع", "lines": "المواد لكل وحدة من المخرجات", "factor_per_unit": "الكمية لكل وحدة", "wastage_pct": "الهالك %", "unit": "الوحدة", "variation_number": "التغيير", "title": "العنوان", "amount": "المبلغ", "description": "الوصف", "created_at": "تاريخ الإنشاء", "claim_number": "المطالبة", "sla_days": "أيام الاستجابة", "due_date": "تاريخ الاستحقاق", "url": "عنوان إشعار الويب", "project_ids": "المشاريع", "events": "الأحداث", "token_prefix": "بادئة الرمز", "scopes": "النطاقات", "scopes_text": "النطاقات (مفصولة بفواصل)", "expires_at": "تاريخ الانتهاء", "revoked_at": "تاريخ الإلغاء", "doc_prefix": "بادئة المستند", "include_discipline": "تضمين التخصص", "include_type": "تضمين نوع المستند", "seq_pad": "طول الرقم التسلسلي", "rev_prefix": "بادئة المراجعة", "rule_key": "مفتاح السياسة", "rule_value": "السياسة", "scope": "النطاق", "ref": "ينطبق على", "mode": "وضع السياسة",
+    "action": "الإجراء", "currency": "العملة", "enabled": "مفعّل", "project_id": "المشروع", "warehouse_id": "معرّف المخزن", "reason": "السبب", "type": "النوع", "lines": "المواد لكل وحدة من المخرجات", "factor_per_unit": "الكمية لكل وحدة", "wastage_pct": "الهالك %", "unit": "الوحدة", "variation_number": "التغيير", "title": "العنوان", "amount": "المبلغ", "description": "الوصف", "created_at": "تاريخ الإنشاء", "claim_number": "المطالبة", "sla_days": "أيام الاستجابة", "due_date": "تاريخ الاستحقاق", "url": "عنوان إشعار الويب", "project_ids": "المشاريع", "events": "الأحداث", "token_prefix": "بادئة الرمز", "scopes": "النطاقات", "scopes_text": "النطاقات (مفصولة بفواصل)", "expires_at": "تاريخ الانتهاء", "revoked_at": "تاريخ الإلغاء", "doc_prefix": "بادئة المستند", "include_discipline": "تضمين التخصص", "include_type": "تضمين نوع المستند", "seq_pad": "طول الرقم التسلسلي", "rev_prefix": "بادئة المراجعة", "updated_at": "آخر تحديث", "alert_type": "التنبيه", "material_id": "المادة", "rule_key": "ينطبق على", "rule_value": "السياسة", "scope": "النطاق", "ref": "ينطبق على", "mode": "وضع السياسة",
     "entity_type_scope": "نطاق الكيان", "step_count": "عدد الخطوات", "step_key": "مفتاح الخطوة", "sort_order": "الترتيب", "resolver_type": "نوع المعتمِد", "resolver_value": "المعتمِد / المُحلِّد", "sla_hours": "مدة SLA (ساعات)", "is_terminal": "خطوة نهائية"
+  },
+  "hints": {
+    "emptyIsZero": "اتركه فارغًا ليكون 0%.", "emptyIsDefault": "اتركه فارغًا لاستخدام النسبة الافتراضية للشركة.",
+    "rev_prefix": "5 أحرف على الأكثر.", "interval_value": "رقم صحيح بدون كسور، مثل 3."
   },
   "options": {
     "client": "عميل", "supplier": "مورد", "subcontractor": "مقاول من الباطن", "consultant": "استشاري", "other": "أخرى",

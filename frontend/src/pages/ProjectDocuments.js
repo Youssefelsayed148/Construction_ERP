@@ -676,8 +676,8 @@ function RfiModal({ projectId, locale, t, onClose, onSave }) {
                 {locationOptions.failed && <ErrorState message={t('documentControl.rfiImpacts.locationsUnavailable')} onRetry={loadLocations} />}
               </div>}
               <div className="form-group">
-                <label className="form-label">{t('documentControl.rfiImpacts.workPackage')}</label>
-                <WorkPackageSelect projectId={projectId} value={form.work_package_id} onChange={(value) => handleChange('work_package_id', value)} className="form-select" />
+                <label className="form-label" htmlFor="rfi-work-package">{t('documentControl.rfiImpacts.workPackage')}</label>
+                <WorkPackageSelect id="rfi-work-package" projectId={projectId} value={form.work_package_id} onChange={(value) => handleChange('work_package_id', value)} className="form-select" />
               </div>
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group"><label className="form-label">{t('documentControl.rfiImpacts.cost')}</label><input className="form-input" type="number" step="0.01" value={form.cost_impact} onChange={e => handleChange('cost_impact', e.target.value)} /></div>

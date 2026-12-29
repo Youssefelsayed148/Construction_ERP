@@ -265,7 +265,8 @@ router.post('/measurements/:id/review', authenticate, authorize(), async (req, r
         throw refuseReview(409, 'measurement_state_conflict', `A ${from} measurement cannot become ${value.state}`, { from, to: value.state });
       }
       // Verifying the completion on its work order approves this measurement and books its cost; doing only half here would not.
-      if (from === 'pending' && existing.source_type === 'work_completion') {
+      // Its refusal stands too: reviving the quantity here would leave the completion refused and its cost out.
+      if (['pending', 'rejected'].includes(from) && existing.source_type === 'work_completion') {
         throw refuseReview(409, 'measurement_reviewed_in_work_order', 'This quantity is verified on its work order');
       }
       // A certified quantity can be claimed for payment; it stays certified while a live application claims it.

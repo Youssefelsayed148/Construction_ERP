@@ -108,4 +108,24 @@ describe('Payroll screen', () => {
     await act(async () => { toggle.click(); });
     expect(container.textContent).not.toContain('Mona');
   });
+
+  test('the search asks the API once the typing stops, and says when nothing matches', async () => {
+    jest.useFakeTimers();
+    try {
+      global.fetch = jest.fn((url) => Promise.resolve(ok({ success: true, data: url.includes('search=') ? [] : [{ id: 1, month: 1, year: 2026, status: 'draft' }] })));
+      await act(async () => render());
+      const type = (value) => act(async () => {
+        const input = container.querySelector('input[type="search"], input[placeholder*="earch"]');
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await type('Ma'); await type('March');
+      const searches = () => global.fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost').searchParams).filter((params) => params.has('search'));
+      expect(searches()).toEqual([]);
+      await act(async () => { jest.advanceTimersByTime(300); });
+      expect(searches().map((params) => params.get('search'))).toEqual(['March']);
+      expect(container.querySelector('tbody')).toBe(null);
+      expect(container.textContent).toContain('common.states.noResults');
+    } finally { jest.useRealTimers(); }
+  });
 });

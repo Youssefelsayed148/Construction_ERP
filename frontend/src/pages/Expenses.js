@@ -6,7 +6,7 @@ import ConfirmDialog from '../components/common/ConfirmDialog';
 import { errorMessage } from '../utils/errorMessage';
 import { useToast } from '../components/common/Toast';
 import { can, mayLoad } from '../utils/access';
-import { matchesSearch, useSideList } from './company/shared';
+import { codesNamed, useDebounced, useSideList } from './company/shared';
 import { authService } from '../services/api';
 import LoadMore from '../components/common/LoadMore';
 import { EmptyState, ErrorState } from '../components/common/States';
@@ -64,6 +64,8 @@ function Expenses() {
   const [totalCount, setTotalCount] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const search = useDebounced(searchQuery.trim());
+  const latest = useRef(0);
   const [showModal, setShowModal] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -71,19 +73,26 @@ function Expenses() {
   const loadExpenses = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
     setLoadError(null);
+    // An answer to an earlier search must not replace the list of the current one.
+    latest.current += 1;
+    const request = latest.current;
     try {
       const params = new URLSearchParams();
       if (selectedCategory) params.append('category', selectedCategory);
+      if (search) {
+        params.append('search', search);
+        params.append('search_categories', codesNamed(search, categories, (code) => CATEGORY_LABELS[locale]?.[code] || code).join(','));
+      }
       params.append('limit', '200');
       params.append('offset', String(append ? expensesLength.current : 0));
       const res = await fetchApi(`${API_URL}/expenses?${params}`);
-      if (res.success) {
+      if (res.success && request === latest.current) {
         setExpenses(current => append ? [...current, ...(res.data || [])] : (res.data || []));
         setTotalCount(res.totalCount ?? null);
       }
-    } catch (e) { setLoadError(e); }
-    finally { setLoading(false); setLoadingMore(false); }
-  }, [selectedCategory]);
+    } catch (e) { if (request === latest.current) setLoadError(e); }
+    finally { if (request === latest.current) { setLoading(false); setLoadingMore(false); } }
+  }, [selectedCategory, search, locale]);
 
   useEffect(() => { loadExpenses(); }, [loadExpenses]);
 
@@ -101,9 +110,6 @@ function Expenses() {
   };
 
   const categoryLabel = (cat) => CATEGORY_LABELS[locale]?.[cat] || cat;
-
-  // The API has no search for expenses.
-  const shown = expenses.filter((e) => matchesSearch(searchQuery, [e.description, e.notes, e.paid_by, e.project_code, e.project_name_en, e.project_name_ar, categoryLabel(e.category), e.amount]));
 
   const formatDate = sharedDate;
 
@@ -196,14 +202,14 @@ function Expenses() {
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}>
           <span className="spinner" />
         </div>
-      ) : expenses.length === 0 ? !loadError && (
+      ) : expenses.length === 0 ? !loadError && (search ? <EmptyState filtered /> :
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <DollarSign size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
             {t('expenses.system.noExpensesFoundAddYourFirstExpense')}
           </p>
         </div>
-      ) : shown.length === 0 ? <EmptyState filtered /> : (
+      ) : (
         <div className="table-container">
           <table className="table table-cards" role="table">
             <thead>
@@ -218,7 +224,7 @@ function Expenses() {
               </tr>
             </thead>
             <tbody>
-              {shown.map(e => (
+              {expenses.map(e => (
                 <tr role="row" key={e.id} data-item-id={e.id}>
                   <td role="cell" data-label={t('common.category')} style={{ color: 'var(--color-text-secondary)', fontSize: '13px' }}>
                     {categoryLabel(e.category)}

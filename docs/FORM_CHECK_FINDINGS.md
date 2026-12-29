@@ -26,10 +26,10 @@
 - Tax ID is the company's tax number, not a database id. Commitment adjustment reason is stored (`commitment_adjustments`).
 - Payroll and invoice-payment windows stay open on purpose to show the result.
 
-**Real, not fixed**
-- Client contract retention and advance % cannot be emptied (type 0).
-- Numbering revision prefix (max 5) and maintenance interval (whole number) are only checked by the server.
-- A few file pickers and the RFI work package have visible text that is not linked to the field for screen readers.
+**Fixed on `ui2/fixes`**
+- Client contract retention and advance %: emptied while editing they are saved as 0, and the field says so. On a new contract an empty retention still means the company's default.
+- Numbering revision prefix (max 5), number of digits (whole, 1-10), document prefix (max 30) and maintenance interval (whole number, at least 1) are checked in the form before sending.
+- The shared file picker and the RFI work package have their visible text linked to the field.
 
 **Not verified by the runner**
 - Retention release, schedule resource assignment (no resource in the test data), BOQ item reopen, stock issue and adjustment (moved to `/inventory/documents`; the page was opened, not submitted). Their server rules have their own tests.

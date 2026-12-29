@@ -28,6 +28,7 @@ export function validateValues(values, rules = {}) {
     if (rule.required && !text) errors[name] = 'required';
     else if (text && rule.maxLength && text.length > rule.maxLength) errors[name] = 'maxLength';
     else if (text && rule.pattern && !rule.pattern.test(text)) errors[name] = 'format';
+    else if (text && rule.integer && !Number.isInteger(Number(text))) errors[name] = 'wholeNumber';
     else if (text && rule.min != null && Number(value) < rule.min) errors[name] = 'min';
     else if (text && rule.max != null && Number(value) > rule.max) errors[name] = 'max';
   });

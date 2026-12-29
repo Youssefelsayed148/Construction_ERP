@@ -525,4 +525,38 @@ describe('R5 administrative workspaces', () => {
     expect(body).not.toHaveProperty('password');
     expect(body).not.toHaveProperty('email');
   });
+
+  async function editForm(area, row, changes) {
+    window.fetch.mockImplementation(async (url, options = {}) => response(200, { success: true, data: (options.method || 'GET') === 'GET' ? [row] : row }, '1'));
+    ({ container, root } = mount(`/admin/${area}?project_id=7`));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'common.edit').click());
+    for (const [name, value] of Object.entries(changes)) await act(async () => setValue(container.querySelector(`#admin-${name}`), value));
+    await act(async () => container.querySelector('form.admin-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    const put = window.fetch.mock.calls.find(([, options = {}]) => options.method === 'PUT');
+    return put && JSON.parse(put[1].body);
+  }
+
+  test('an emptied contract percentage is saved as 0 and the field says so', async () => {
+    const sent = await editForm('commercial-contracts', { id: 41, contract_number: 'C-1', title: 'Main', client_id: 41, original_value: 100, retention_percent: '10.000', advance_percent: '5.000', status: 'active' }, { retention_percent: '', advance_percent: '' });
+    expect(sent).toMatchObject({ retention_percent: 0, advance_percent: 0 });
+  });
+
+  test.each([
+    ['numbering', { id: 41, doc_type: 'rfi', seq_pad: 4, rev_prefix: 'R' }, { rev_prefix: 'TOOLONG' }],
+    ['numbering', { id: 41, doc_type: 'rfi', seq_pad: 4, rev_prefix: 'R' }, { seq_pad: '2.5' }],
+    ['maintenance', { id: 41, asset_id: 41, scheduled_date: '2026-12-01', interval_value: 3 }, { interval_value: '1.5' }],
+  ])('%s: a value the API refuses is stopped in the form', async (area, row, changes) => {
+    expect(await editForm(area, row, changes)).toBeUndefined();
+    expect(container.querySelector(`#admin-${Object.keys(changes)[0]}`).getAttribute('aria-invalid')).toBe('true');
+  });
+
+  test('replenishment policies are words, and an edit keeps the limits the form does not show', async () => {
+    const row = { id: 41, rule_key: 'replenishment_policy:material:9', material_code: 'CEM', material_name_en: 'Cement', rule_value: { mode: 'auto_draft_po', authority_ceiling: 5000, target_max_stock: 80, enabled: false }, is_active: true, updated_at: '2026-12-01' };
+    const sent = await editForm('replenishment', row, { mode: 'alert_only' });
+    expect(sent).toEqual({ scope: 'material', ref: '9', mode: 'alert_only', authority_ceiling: 5000, target_max_stock: 80, enabled: false });
+    const cells = [...container.querySelectorAll('tbody td')].map(cell => cell.textContent);
+    expect(cells.slice(0, 4)).toEqual(['admin.options.material: CEM - Cement', 'admin.options.auto_draft_po · admin.replenishment.ceiling · admin.replenishment.maxStock', 'common.no', '01/12/2026']);
+  });
 });

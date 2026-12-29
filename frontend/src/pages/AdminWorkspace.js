@@ -6,6 +6,7 @@ import FormField from '../components/common/FormField';
 import LoadMore from '../components/common/LoadMore';
 import { EmptyState, ErrorState, LoadingState } from '../components/common/States';
 import { ChecklistField, LOOKUPS, LookupField, PolicyTargetField, RecipeLinesField, recipeLinesComplete, recipeLinesFrom, recipeLinesPayload } from './admin/AdminFields';
+import { policyOf, replenishmentCell } from './admin/replenishment';
 import { useManagedForm } from '../hooks/useManagedForm';
 import { useApiClient } from '../hooks/useApiClient';
 import { useLocale } from '../hooks/useLocale';
@@ -24,6 +25,9 @@ const lookup = (name, source, required = false) => ({ name, type: 'lookup', requ
 const createOnly = item => ({ ...item, createOnly: true });
 // Fields whose update route accepts an empty value, so emptying them on an edit is saved.
 const clearable = (names, fields) => fields.map(item => (names.includes(item.name) ? { ...item, clearable: true } : item));
+// Limits the API sets on a value, checked before it is sent; the hint says them (admin.hints.<field>).
+const limited = (item, rule) => ({ ...item, rule });
+const percent = name => limited(field(name, 'number'), { min: 0, max: 100 });
 const editOnly = item => ({ ...item, editOnly: true });
 
 // `module` is the policy module the area's API is judged under. `roles` are the roles named for the area (either
@@ -79,11 +83,11 @@ export const ADMIN_AREAS = {
   numbering: {
     title: 'numbering', module: 'docs', roles: ['owner', 'admin', 'project_manager'], manage: ['edit'],
     list: params => `/docs/numbering/${encodeURIComponent(params.get('project_id') || '')}`, update: (_id, params) => `/docs/numbering/${encodeURIComponent(params.get('project_id') || '')}`, updateMethod: 'PUT', single: true,
-    fields: [field('doc_prefix'), field('include_discipline', 'checkbox'), field('include_type', 'checkbox'), field('seq_pad', 'number'), field('rev_prefix')], columns: ['doc_prefix', 'include_discipline', 'include_type', 'seq_pad', 'rev_prefix'], projectScoped: true,
+    fields: [limited(field('doc_prefix'), { maxLength: 30 }), field('include_discipline', 'checkbox'), field('include_type', 'checkbox'), limited(field('seq_pad', 'number'), { integer: true, min: 1, max: 10 }), limited(field('rev_prefix'), { maxLength: 5 })], columns: ['doc_prefix', 'include_discipline', 'include_type', 'seq_pad', 'rev_prefix'], projectScoped: true,
   },
   replenishment: {
     title: 'replenishment', module: 'materials', roles: ['owner', 'admin', 'storekeeper', 'purchasing_mgr'], manage: ['edit', 'approve'], list: params => `/materials/replenishment/${params.get('view') === 'alerts' ? 'alerts' : 'policies'}`, create: '/materials/replenishment/policies', createMethod: 'PUT', update: () => '/materials/replenishment/policies', updateMethod: 'PUT', deactivate: () => '/materials/replenishment/policies', deactivateMethod: 'DELETE', sweep: '/materials/replenishment/sweep',
-    fields: [field('scope', 'select', true, ['default', 'material', 'category']), field('ref', 'policyTarget'), field('mode', 'select', true, ['alert_only', 'auto_draft_pr', 'auto_draft_po', 'auto_issue_po'])], columns: ['rule_key', 'rule_value', 'is_active', 'updated_at'],
+    fields: [field('scope', 'select', true, ['default', 'material', 'category']), field('ref', 'policyTarget'), field('mode', 'select', true, ['alert_only', 'auto_draft_pr', 'auto_draft_po', 'auto_issue_po'])], columns: ['rule_key', 'rule_value', 'is_active', 'updated_at'], alertColumns: ['material_id', 'alert_type', 'status', 'created_at'],
   },
   'materials-recipes': {
     title: 'materialsRecipes', module: 'materials', roles: ['owner', 'admin', 'storekeeper', 'purchasing_mgr', 'project_manager'], manage: ['create', 'edit'],
@@ -94,7 +98,7 @@ export const ADMIN_AREAS = {
   maintenance: {
     title: 'maintenance', module: 'maintenance', roles: ['owner', 'admin', 'project_manager', 'site_engineer'], manage: ['create', 'edit'],
     list: '/maintenance', create: '/maintenance', update: id => `/maintenance/${id}`,
-    fields: clearable(['description', 'maintenance_type', 'next_due_date', 'interval_value', 'interval_unit', 'estimated_hours', 'estimated_cost', 'assigned_tech', 'actual_hours', 'actual_cost', 'completion_date', 'completion_notes'], [createOnly(lookup('project_id', 'project', true)), createOnly(lookup('asset_id', 'asset', true)), field('title', 'text', true), field('description', 'textarea'), field('maintenance_type'), field('priority'), field('scheduled_date', 'date', true), field('next_due_date', 'date'), field('interval_value', 'number'), field('interval_unit'), field('estimated_hours', 'number'), field('estimated_cost', 'number'), field('assigned_tech'), editOnly(field('status', 'select', false, ['scheduled', 'in_progress', 'completed', 'overdue', 'cancelled'])), editOnly(field('actual_hours', 'number')), editOnly(field('actual_cost', 'number')), editOnly(field('completion_date', 'date')), editOnly(field('completion_notes', 'textarea'))]),
+    fields: clearable(['description', 'maintenance_type', 'next_due_date', 'interval_value', 'interval_unit', 'estimated_hours', 'estimated_cost', 'assigned_tech', 'actual_hours', 'actual_cost', 'completion_date', 'completion_notes'], [createOnly(lookup('project_id', 'project', true)), createOnly(lookup('asset_id', 'asset', true)), field('title', 'text', true), field('description', 'textarea'), field('maintenance_type'), field('priority'), field('scheduled_date', 'date', true), field('next_due_date', 'date'), limited(field('interval_value', 'number'), { integer: true, min: 1 }), field('interval_unit'), field('estimated_hours', 'number'), field('estimated_cost', 'number'), field('assigned_tech'), editOnly(field('status', 'select', false, ['scheduled', 'in_progress', 'completed', 'overdue', 'cancelled'])), editOnly(field('actual_hours', 'number')), editOnly(field('actual_cost', 'number')), editOnly(field('completion_date', 'date')), editOnly(field('completion_notes', 'textarea'))]),
     columns: ['title', 'asset_name', 'status', 'scheduled_date', 'next_due_date'], projectScoped: true,
   },
   'cost-codes': {
@@ -107,14 +111,14 @@ export const ADMIN_AREAS = {
     title: 'commercialContracts', module: 'commercial', roles: ['owner', 'admin', 'project_manager', 'engineer'], manage: ['create', 'edit'],
     list: params => `/commercial/contracts/${encodeURIComponent(params.get('project_id') || '')}`,
     create: '/commercial/contracts', update: id => `/commercial/contracts/${id}`,
-    fields: clearable(['title', 'advance_amount', 'end_date', 'notes'], [createOnly(lookup('project_id', 'project', true)), createOnly(lookup('client_id', 'client')), field('title', 'text'), createOnly(field('original_value', 'number', true)), field('retention_percent', 'number'), field('advance_percent', 'number'), field('advance_amount', 'number'), createOnly(field('contract_date', 'date')), createOnly(field('start_date', 'date')), field('end_date', 'date'), editOnly(field('status', 'select', false, ['active', 'closed', 'terminated'])), field('notes', 'textarea')]),
+    fields: clearable(['title', 'advance_amount', 'end_date', 'notes'], [createOnly(lookup('project_id', 'project', true)), createOnly(lookup('client_id', 'client')), field('title', 'text'), createOnly(field('original_value', 'number', true)), { ...percent('retention_percent'), emptyIsZero: true }, { ...percent('advance_percent'), emptyIsZero: true }, field('advance_amount', 'number'), createOnly(field('contract_date', 'date')), createOnly(field('start_date', 'date')), field('end_date', 'date'), editOnly(field('status', 'select', false, ['active', 'closed', 'terminated'])), field('notes', 'textarea')]),
     columns: ['contract_number', 'title', 'original_value', 'retention_percent', 'status'], projectScoped: true,
   },
   'subcontractor-contracts': {
     title: 'subcontractorContracts', module: 'subcontractors', roles: ['owner', 'admin', 'project_manager', 'engineer'], manage: ['create', 'edit'],
     list: params => `/subcontractors/contracts/${encodeURIComponent(params.get('project_id') || '')}`,
     create: '/subcontractors/contracts',
-    fields: [lookup('project_id', 'project', true), lookup('subcontractor_id', 'subcontractor', true), lookup('boq_item_id', 'boqItem'), field('scope', 'textarea'), field('contract_value', 'number'), field('start_date', 'date'), field('end_date', 'date'), field('retention_percent', 'number'), field('advance_percent', 'number'), field('advance_amount', 'number')],
+    fields: [lookup('project_id', 'project', true), lookup('subcontractor_id', 'subcontractor', true), lookup('boq_item_id', 'boqItem'), field('scope', 'textarea'), field('contract_value', 'number'), field('start_date', 'date'), field('end_date', 'date'), percent('retention_percent'), percent('advance_percent'), field('advance_amount', 'number')],
     columns: ['contract_number', 'sub_name', 'contract_value', 'status', 'retention_percent'], projectScoped: true,
   },
   'subcontractor-verifications': {
@@ -189,7 +193,7 @@ export const permittedAdminAreas = user => Object.keys(ADMIN_AREAS).filter(area 
 export default function AdminWorkspace() {
   const { area } = useParams();
   const config = ADMIN_AREAS[area];
-  const { t, dir } = useLocale();
+  const { t, dir, locale } = useLocale();
   const user = useMemo(() => authService.getCurrentUser(), []);
   const request = useApiClient();
   const location = useLocation();
@@ -255,7 +259,12 @@ export default function AdminWorkspace() {
       payload.lines = recipeLinesPayload(payload.lines || []);
       if (!payload.lines.length) delete payload.lines;
     }
-    if (area === 'replenishment' && payload.scope === 'default') delete payload.ref;
+    if (area === 'replenishment') {
+      if (payload.scope === 'default') delete payload.ref;
+      // The update replaces the whole rule: what this form does not show goes back as it was.
+      const stored = editing ? policyOf(editing).rule : {};
+      ['authority_ceiling', 'target_max_stock', 'enabled'].forEach(key => { if (stored[key] !== undefined) payload[key] = stored[key]; });
+    }
     // An emptied list lifts the limit to certain projects; an untouched one is not sent.
     if (area === 'webhooks' && !payload.project_ids?.length) {
       if (editing?.project_ids?.length) payload.project_ids = null; else delete payload.project_ids;
@@ -272,7 +281,8 @@ export default function AdminWorkspace() {
       if (payload[item.name] === '') {
         // Emptying a stored value clears it: '' for words, null for everything else.
         const stored = editing?.[item.name];
-        if (item.clearable && stored !== undefined && stored !== null && stored !== '') payload[item.name] = ['text', 'textarea', 'email'].includes(item.type) ? '' : null;
+        if (item.emptyIsZero && editing) { if (stored !== undefined && stored !== null) payload[item.name] = 0; else delete payload[item.name]; }
+        else if (item.clearable && stored !== undefined && stored !== null && stored !== '') payload[item.name] = ['text', 'textarea', 'email'].includes(item.type) ? '' : null;
         else if (item.required) payload[item.name] = null;
         else delete payload[item.name];
       }
@@ -296,7 +306,7 @@ export default function AdminWorkspace() {
   }, [area, config, editing, location.search, refresh, request, t]);
 
   const initialFormValues = useMemo(() => editing ? valuesOf(config, editing) : emptyValues(config || { fields: [] }, scopedProjectId), [config, editing, scopedProjectId]);
-  const validationRules = useMemo(() => Object.fromEntries(config?.fields?.map(item => [item.name, { required: item.required && !(editing && item.createOnly) }]) || []), [config, editing]);
+  const validationRules = useMemo(() => Object.fromEntries(config?.fields?.map(item => [item.name, { ...item.rule, required: item.required && !(editing && item.createOnly) }]) || []), [config, editing]);
   const form = useManagedForm({ initialValues: initialFormValues, rules: validationRules, onSubmit: save });
   const resetForm = form.reset;
 
@@ -304,12 +314,8 @@ export default function AdminWorkspace() {
 
   const editRow = row => {
     if (area === 'replenishment') {
-      const parts = String(row.rule_key || '').split(':');
-      const scope = parts[1] === 'default' ? 'default' : (parts[1] || 'default');
-      const ref = scope === 'default' ? '' : parts.slice(2).join(':');
-      let policy = {};
-      try { policy = typeof row.rule_value === 'string' ? JSON.parse(row.rule_value) : row.rule_value || {}; } catch { /* keep an editable empty policy */ }
-      row = { ...row, scope, ref, mode: policy.mode || 'alert_only' };
+      const { scope, ref, rule } = policyOf(row);
+      row = { ...row, scope, ref, mode: rule.mode || 'alert_only' };
     }
     setEditing(row);
   };
@@ -320,9 +326,7 @@ export default function AdminWorkspace() {
       const endpoint = typeof config.deactivate === 'function' ? config.deactivate(row.id, params) : config.deactivate;
       let query = '';
       if (config.deactivateMethod === 'DELETE' && area === 'replenishment') {
-        const parts = String(row.rule_key || '').split(':');
-        const scope = parts[1] === 'default' ? 'default' : parts[1];
-        const ref = scope === 'default' ? '' : parts.slice(2).join(':');
+        const { scope, ref } = policyOf(row);
         query = `?scope=${encodeURIComponent(scope)}&ref=${encodeURIComponent(ref)}`;
       }
       await parseResponse(await request(apiUrl(`${endpoint}${query}`), { method: config.deactivateMethod || 'POST', body: '{}' }));
@@ -390,9 +394,23 @@ export default function AdminWorkspace() {
     catch (error) { setLoadError(error); }
   };
 
-  const columns = useMemo(() => config?.columns || [], [config]);
   const paramsForView = new URLSearchParams(location.search);
   const showingAlerts = area === 'replenishment' && paramsForView.get('view') === 'alerts';
+  const columns = (showingAlerts ? config?.alertColumns : config?.columns) || [];
+  const cell = (row, key) => {
+    const readable = area === 'replenishment' ? replenishmentCell(key, row, t, locale) : undefined;
+    if (readable !== undefined) return readable;
+    if (row[key] == null) return '—';
+    if (['status', 'role'].includes(key)) return translateEnum(t, key, row[key]);
+    return typeof row[key] === 'object' ? JSON.stringify(row[key]) : String(row[key]);
+  };
+  const hintOf = item => {
+    if (item.type === 'password') return t('admin.users.passwordHint');
+    if (item.name === 'scopes_text') return t('admin.apiTokens.scopesHint');
+    if (item.name === 'retention_percent') return t(editing ? 'admin.hints.emptyIsZero' : 'admin.hints.emptyIsDefault');
+    if (item.name === 'advance_percent') return t('admin.hints.emptyIsZero');
+    return ['rev_prefix', 'interval_value'].includes(item.name) ? t(`admin.hints.${item.name}`) : undefined;
+  };
   const formTitleKey = editing ? 'admin.actions.edit' : config?.create ? 'admin.actions.create' : 'admin.actions.edit';
   const applyProjectScope = projectId => {
     const params = new URLSearchParams(location.search);
@@ -484,7 +502,7 @@ export default function AdminWorkspace() {
           const choice = choiceField(item);
           if (choice) return choice;
           const options = item.name === 'role' ? selectableRoles(availableRoles, area === 'approval-limits' ? rows.map(row => row.role) : [editing?.role]) : (item.options || []);
-          return <FormField key={item.name} disabled={Boolean(editing && item.createOnly)} id={`admin-${item.name}`} label={t(`admin.fields.${item.name}`)} hint={item.type === 'password' ? t('admin.users.passwordHint') : item.name === 'scopes_text' ? t('admin.apiTokens.scopesHint') : undefined} minLength={item.type === 'password' ? 12 : undefined} autoComplete={item.type === 'password' ? 'new-password' : undefined} required={item.required} as={item.type === 'textarea' ? 'textarea' : item.type === 'select' ? 'select' : 'input'} type={item.type === 'checkbox' ? 'checkbox' : ['textarea', 'select'].includes(item.type) ? undefined : item.type} checked={item.type === 'checkbox' ? !!form.values[item.name] : undefined} value={item.type === 'checkbox' ? undefined : form.values[item.name]} error={form.errors[item.name]} onChange={event => changeField(item.name, item.type === 'checkbox' ? event.target.checked : event.target.value)}>
+          return <FormField key={item.name} disabled={Boolean(editing && item.createOnly)} id={`admin-${item.name}`} label={t(`admin.fields.${item.name}`)} hint={hintOf(item)} minLength={item.type === 'password' ? 12 : undefined} autoComplete={item.type === 'password' ? 'new-password' : undefined} required={item.required} as={item.type === 'textarea' ? 'textarea' : item.type === 'select' ? 'select' : 'input'} type={item.type === 'checkbox' ? 'checkbox' : ['textarea', 'select'].includes(item.type) ? undefined : item.type} checked={item.type === 'checkbox' ? !!form.values[item.name] : undefined} value={item.type === 'checkbox' ? undefined : form.values[item.name]} error={form.errors[item.name]} onChange={event => changeField(item.name, item.type === 'checkbox' ? event.target.checked : event.target.value)}>
             {item.type === 'select' && <><option key="empty" value="">{t('common.select', 'Select')}</option>{options.map(option => <option key={option} value={option}>{item.name === 'role' ? translateEnum(t, 'role', option) : option === '*' ? t('admin.lookup.allApprovals') : t(`admin.options.${option}`, option)}</option>)}</>}
           </FormField>;
         })}
@@ -494,7 +512,7 @@ export default function AdminWorkspace() {
       {loadError && <ErrorState message={t(loadError.translationKey || 'common.states.error')} onRetry={() => refresh()} />}
       {config.sweep && may('approve') && <button type="button" className="btn" onClick={runSweep} disabled={loading}>{t('admin.actions.runSweep')}</button>}
       {loading && rows.length === 0 ? <LoadingState /> : rows.length === 0 ? <EmptyState message={NEEDS_PROJECT.includes(area) && !scopedProjectId ? t('admin.lookup.projectFirst') : undefined} /> : <div className="table-responsive"><table className="data-table"><thead><tr>{columns.map(key => <th key={key}>{t(`admin.fields.${key}`)}</th>)}<th>{t('common.actions')}</th></tr></thead><tbody>
-        {rows.map((row, index) => <tr key={row.id ?? index}>{columns.map(key => <td key={key}>{row[key] == null ? '—' : ['status', 'role'].includes(key) ? translateEnum(t, key, row[key]) : typeof row[key] === 'object' ? JSON.stringify(row[key]) : String(row[key])}</td>)}<td className="admin-row-actions">
+        {rows.map((row, index) => <tr key={row.id ?? index}>{columns.map(key => <td key={key}>{cell(row, key)}</td>)}<td className="admin-row-actions">
           {config.detail && <button type="button" className="btn btn-sm" onClick={() => showSla(row)}>{t('admin.actions.viewSla')}</button>}
           {config.update && !showingAlerts && mayWrite(config.updateMethod || 'PUT') && <button type="button" className="btn btn-sm" onClick={() => editRow(row)}>{t('common.edit')}</button>}
           {config.rotate && may('create') && <button type="button" className="btn btn-sm" onClick={() => rotateSecret(row)}>{t('admin.actions.rotateSecret')}</button>}

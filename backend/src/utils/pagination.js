@@ -99,4 +99,13 @@ function paginateRows(req, res, rows, { orderBy = [{ column: 'id' }], tieBreaker
   return { rows: sorted.slice(offset, offset + limit), total: rows.length, limit, offset };
 }
 
-module.exports = { parsePagination, orderClause, withoutTopLevelOrderBy, queryPaginated, paginateRows };
+// % and _ typed by a user are ordinary characters.
+const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
+
+// The `search` parameter of a list as an ILIKE pattern, or null without one.
+function searchPattern(value) {
+  const text = typeof value === 'string' ? value.trim().slice(0, 200) : '';
+  return text ? `%${escapeLike(text)}%` : null;
+}
+
+module.exports = { escapeLike, searchPattern, parsePagination, orderClause, withoutTopLevelOrderBy, queryPaginated, paginateRows };

@@ -26,8 +26,15 @@ export function useSideList(path, wanted = true) {
   return { rows, error, reload };
 }
 
-// Search for lists whose API has no search: it looks through the rows already loaded.
-export const matchesSearch = (search, values) => {
-  const wanted = search.trim().toLowerCase();
-  return !wanted || values.some((value) => value != null && String(value).toLowerCase().includes(wanted));
-};
+// The text of a search box once the person stops typing, so a word is one request and not one per letter.
+export function useDebounced(value, wait = 300) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), wait);
+    return () => clearTimeout(timer);
+  }, [value, wait]);
+  return settled;
+}
+
+// The codes whose shown name contains the search text: the API stores the codes, the names are translated here.
+export const codesNamed = (search, codes, nameOf) => codes.filter((code) => nameOf(code).toLowerCase().includes(search.toLowerCase()));
