@@ -185,5 +185,7 @@
   "team_limit_forbidden": "Only an owner, admin, CEO or COO can limit someone to assigned projects.",
   "team_limit_top_role": "An owner, admin, CEO or COO always has access to every project.",
   "team_assignment_exists": "This person already has this role there.",
-  "organization_inactive": "This organization is not active."
+  "organization_inactive": "This organization is not active.",
+  "warehouse_project_in_use": "This warehouse already has stock history, so it cannot move to another project.",
+  "transfer_same_warehouse": "Choose two different warehouses."
 }

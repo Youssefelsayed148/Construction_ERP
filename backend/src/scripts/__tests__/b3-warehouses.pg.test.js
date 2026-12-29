@@ -42,6 +42,7 @@ describePg('B3 warehouses master surface (real PostgreSQL, real app)', () => {
       [`b3proj-${tag}`, `B3W${tag}`.slice(0, 20)])).id;
     await makeUser('storekeeper', 'storekeeper');
     await makeUser('viewer', 'viewer');
+    await makeUser('bound', 'storekeeper', ids.project);
     await makeUser('owner', 'owner');
     const { app } = require('../../../server');
     await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
@@ -75,6 +76,31 @@ describePg('B3 warehouses master surface (real PostgreSQL, real app)', () => {
 
     const denied = await call('POST', '/api/warehouses', users.viewer.token, { name: `wh-denied-${tag}` });
     expect(denied.status).toBe(403); // viewer holds no warehouses create grant
+  });
+
+  test('changing the type keeps both type columns in step, and an emptied name is stored as empty', async () => {
+    const res = await call('PUT', `/api/warehouses/${ids.warehouse}`, users.storekeeper.token, { warehouse_type: 'central', name_ar: '' });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ type: 'central', warehouse_type: 'central', name_ar: null });
+  });
+
+  test('a project-bound storekeeper cannot create a company-level warehouse', async () => {
+    for (const body of [{ name: `co-${tag}` }, { name: `co-${tag}`, project_id: null }]) {
+      const res = await call('POST', '/api/warehouses', users.bound.token, body);
+      expect([res.status, res.body.error_code]).toEqual([403, 'warehouse_out_of_scope']);
+    }
+    expect((await call('POST', '/api/warehouses', users.bound.token, { name: `own-${tag}`, project_id: ids.project })).status).toBe(201);
+  });
+
+  test('a warehouse changes project only while it has no stock history', async () => {
+    const wh = (await call('POST', '/api/warehouses', users.storekeeper.token, { name: `mv-${tag}`, project_id: null })).body.data.id;
+    const move = (project_id) => call('PUT', `/api/warehouses/${wh}`, users.storekeeper.token, { project_id });
+    expect((await move(ids.project)).status).toBe(200);
+    const item = (await one("INSERT INTO item_master (code, category, name_en, name_ar, unit) VALUES ($1, 'test', $1, $1, 'pcs') RETURNING id", [`b3mv-${tag}`])).id;
+    expect((await call('POST', `/api/warehouses/${wh}/movements`, users.storekeeper.token, { material_id: item, movement_type: 'quarantine', quantity: 1 })).status).toBe(201);
+    const refused = await move(null);
+    expect([refused.status, refused.body.error_code]).toEqual([409, 'warehouse_project_in_use']);
+    expect((await call('PUT', `/api/warehouses/${wh}`, users.storekeeper.token, { project_id: ids.project, name: `mv2-${tag}` })).status).toBe(200);
   });
 
   test('reorder level is settable, survives a later movement, and the low-stock widget reacts', async () => {

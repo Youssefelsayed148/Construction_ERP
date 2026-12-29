@@ -29,6 +29,7 @@ const Expenses = lazyPage(() => import('./pages/Expenses'));
 const Invoices = lazyPage(() => import('./pages/Invoices'));
 const CashFlow = lazyPage(() => import('./pages/CashFlow'));
 const Reservations = lazyPage(() => import('./pages/Reservations'));
+const Warehouses = lazyPage(() => import('./pages/Warehouses'));
 const Deliveries = lazyPage(() => import('./pages/Deliveries'));
 const StockDocuments = lazyPage(() => import('./pages/StockDocuments'));
 const NotificationPreferences = lazyPage(() => import('./pages/NotificationPreferences'));
@@ -187,6 +188,7 @@ function App() {
           <Route path="invoices" element={page('/invoices', <Invoices />)} />
           <Route path="cash-flow" element={page('/cash-flow', <CashFlow />)} />
           <Route path="deliveries" element={page('/deliveries', <Deliveries />)} />
+          <Route path="warehouses" element={page('/warehouses', <Warehouses />)} />
           <Route path="reservations" element={page('/reservations', <Reservations />)} />
           <Route path="notification-preferences" element={page('/notification-preferences', <NotificationPreferences />)} />
           <Route path="assets" element={page('/assets', <Assets />)} />

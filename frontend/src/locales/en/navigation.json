@@ -19,6 +19,7 @@
     "adminWorkspaces": "Administration",
     "cashFlow": "Cash flow",
     "deliveries": "Deliveries",
+    "warehouses": "Warehouses & transfers",
     "reservations": "Stock reservations",
     "notificationPreferences": "Notification preferences"
   },

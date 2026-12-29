@@ -8,7 +8,7 @@ import { translateRole } from '../../i18n/enums';
 import { can, isMenuItemVisible } from '../../utils/access';
 import { permittedAdminAreas } from '../../pages/AdminWorkspace';
 import { otherLocale, LOCALE_BADGE } from '../../i18n/config';
-import { LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, PackageCheck, KeyRound, LogOut, Globe, HardHat, Bot, ChevronDown, Settings as SettingsIcon, SlidersHorizontal, Warehouse, TrendingUp, Wallet } from 'lucide-react';
+import { Boxes, LayoutDashboard, Briefcase, Users, Package, Truck, Wrench, Shield, DollarSign, Receipt, ClipboardList, ListChecks, PackageCheck, KeyRound, LogOut, Globe, HardHat, Bot, ChevronDown, Settings as SettingsIcon, SlidersHorizontal, Warehouse, TrendingUp, Wallet } from 'lucide-react';
 
 // Labels are catalog keys (navigation.items.*), never literal text. App.js guards each page with the same item.
 // The first visible item is the role's start page. `group` puts an item under a heading, `account` in the footer.
@@ -19,7 +19,8 @@ export const mainMenuItems = [
   { path: '/projects', icon: Briefcase, labelKey: 'projects', module: 'projects' },
   { path: '/inventory', group: 'supply', icon: Package, labelKey: 'inventory', module: 'inventory', openWith: ['items', 'view'] },
   { path: '/deliveries', group: 'supply', icon: PackageCheck, labelKey: 'deliveries', module: 'procurement', action: 'receive' },
-  { path: '/reservations', group: 'supply', icon: Warehouse, labelKey: 'reservations', module: 'warehouses' },
+  { path: '/warehouses', group: 'supply', icon: Warehouse, labelKey: 'warehouses', module: 'warehouses' },
+  { path: '/reservations', group: 'supply', icon: Boxes, labelKey: 'reservations', module: 'warehouses' },
   { path: '/procurement/comparison', group: 'supply', icon: ClipboardList, labelKey: 'procurementComparison', module: 'procurement', action: 'see_supplier_value' },
   { path: '/suppliers', group: 'supply', icon: Truck, labelKey: 'suppliers', module: 'suppliers' },
   { path: '/assets', group: 'supply', icon: Wrench, labelKey: 'assets', module: 'assets' },

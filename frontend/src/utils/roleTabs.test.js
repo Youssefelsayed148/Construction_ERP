@@ -20,23 +20,23 @@ const mainTabs = (user) => mainMenuItems.filter((item) => isMenuItemVisible(user
 const projectTabs = (user) => visibleGroups(user, 5, 'mixed').flatMap((group) => (group.key === 'overview' ? ['overview'] : group.tabs.map((tab) => tab.path)));
 
 // The menu's own order. Approvals are a tab of My Work (/my-actions).
-const ORDER = 'my-actions dashboard projects inventory deliveries reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal admin settings agent-activity notification-preferences'.split(' ');
+const ORDER = 'my-actions dashboard projects inventory deliveries warehouses reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal admin settings agent-activity notification-preferences'.split(' ');
 const inMenuOrder = (list) => list.split(' ').sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).join(' ');
-const LEGACY_MAIN = 'my-actions dashboard projects inventory deliveries reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal notification-preferences';
+const LEGACY_MAIN = 'my-actions dashboard projects inventory deliveries warehouses reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal notification-preferences';
 const ALL_MAIN = inMenuOrder(`${LEGACY_MAIN} admin settings agent-activity`);
 const ALL_PROJECT = 'overview schedule boq locations site work-orders qhse hse operations units documents reports handover';
 
 const MAIN = {
   owner: ALL_MAIN, admin: ALL_MAIN, owner_ceo: ALL_MAIN, coo: ALL_MAIN,
-  project_manager: 'my-actions dashboard projects inventory deliveries reservations suppliers invoices clients admin notification-preferences',
-  site_manager: 'my-actions dashboard projects reservations notification-preferences',
-  site_engineer: 'my-actions projects reservations notification-preferences',
+  project_manager: 'my-actions dashboard projects inventory deliveries warehouses reservations suppliers invoices clients admin notification-preferences',
+  site_manager: 'my-actions dashboard projects warehouses reservations notification-preferences',
+  site_engineer: 'my-actions projects warehouses reservations notification-preferences',
   qa_qc_manager: 'my-actions dashboard projects admin notification-preferences',
   hse_manager: 'my-actions dashboard projects notification-preferences',
-  procurement_manager: 'my-actions dashboard projects inventory deliveries reservations procurement/comparison suppliers invoices admin notification-preferences',
-  procurement_officer: 'my-actions projects inventory deliveries reservations procurement/comparison suppliers notification-preferences',
-  storekeeper: 'my-actions projects inventory deliveries reservations admin notification-preferences',
-  finance_manager: 'my-actions dashboard projects inventory reservations procurement/comparison suppliers invoices expenses cash-flow hr hr/payroll clients admin notification-preferences',
+  procurement_manager: 'my-actions dashboard projects inventory deliveries warehouses reservations procurement/comparison suppliers invoices admin notification-preferences',
+  procurement_officer: 'my-actions projects inventory deliveries warehouses reservations procurement/comparison suppliers notification-preferences',
+  storekeeper: 'my-actions projects inventory deliveries warehouses reservations admin notification-preferences',
+  finance_manager: 'my-actions dashboard projects inventory warehouses reservations procurement/comparison suppliers invoices expenses cash-flow hr hr/payroll clients admin notification-preferences',
   accountant_ap: 'my-actions dashboard inventory procurement/comparison suppliers invoices expenses cash-flow notification-preferences',
   accountant_ar: 'my-actions dashboard invoices expenses cash-flow clients notification-preferences',
   quantity_surveyor: 'my-actions projects procurement/comparison invoices admin notification-preferences',

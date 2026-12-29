@@ -274,13 +274,17 @@ router.get('/transfers', authenticate, authorize(), async (req, res) => {
     }
     const w = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const data = await queryPaginated(req, res, query, {
-      sql: `SELECT t.*, fw.name as from_name, tw.name as to_name
+      sql: `SELECT t.*, fw.name as from_name, fw.name_en AS from_name_en, fw.name_ar AS from_name_ar, fw.project_id AS from_project_id,
+              tw.name as to_name, tw.name_en AS to_name_en, tw.name_ar AS to_name_ar, tw.project_id AS to_project_id,
+              (SELECT COALESCE(json_agg(json_build_object('item_id', ti.item_id, 'quantity', ti.quantity, 'code', im.code,
+                        'name_en', im.name_en, 'name_ar', im.name_ar, 'unit', im.unit) ORDER BY ti.id), '[]'::json)
+                 FROM inventory_transfer_items ti LEFT JOIN item_master im ON im.id = ti.item_id WHERE ti.transfer_id = t.id) AS items
        FROM inventory_transfers t
        LEFT JOIN warehouses fw ON t.from_warehouse_id = fw.id
        LEFT JOIN warehouses tw ON t.to_warehouse_id = tw.id
        ${w}`,
       params: p,
-      orderBy: [{ column: 't.created_at', direction: 'DESC' }],
+      orderBy: [{ column: 't.created_at', direction: 'DESC' }, { column: 't.id', direction: 'DESC' }],
     });
     res.json({ success: true, data: data.rows });
   } catch (e) { return routeFail(res, e, 'WAREHOUSES', req); }
@@ -295,6 +299,10 @@ router.post('/transfers', authenticate, authorize(), async (req, res) => {
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
+
+    if (value.from_warehouse_id === value.to_warehouse_id) {
+      throw svcError(400, 'transfer_same_warehouse', 'A transfer needs two different warehouses', { warehouse_id: value.from_warehouse_id });
+    }
 
     const result = await transaction(async (client) => {
       await requireWarehousesInScope(req, client.query.bind(client), [value.from_warehouse_id, value.to_warehouse_id]);
@@ -345,7 +353,8 @@ router.put('/transfers/:id/complete', authenticate, authorize(), async (req, res
       for (const item of items.rows) {
         const balances = await engine.getBalances(txQuery, transfer.rows[0].from_warehouse_id, item.item_id);
         if (balances.available < engine.toNum(item.quantity)) {
-          throw svcError(400, 'insufficient_stock', `Insufficient stock for item #${item.item_id}: ${balances.available} available, ${item.quantity} requested`);
+          throw svcError(400, 'insufficient_stock', `Insufficient stock for item #${item.item_id}: ${balances.available} available, ${item.quantity} requested`,
+            { usable: balances.available, requested: engine.toNum(item.quantity), material_id: item.item_id });
         }
       }
       // Paired movements in one transaction: transfer_out + transfer_in.
@@ -493,8 +502,12 @@ router.post('/', authenticate, authorize(), async (req, res) => {
     // Project scope through the central check when the body names a project.
     authorizeProjectPayload(req, value);
     // The project id always comes from the authorized helper (lint guard
-    // direct-project-id); an omitted project_id means a company-level warehouse.
+    // direct-project-id); an omitted project_id means a company-level warehouse,
+    // which only a company-wide seat may create.
     const projectId = Object.prototype.hasOwnProperty.call(value, 'project_id') ? authorizedProjectId(req, value) : null;
+    if (projectId == null && !req.accessScope?.companyWide) {
+      throw svcError(403, 'warehouse_out_of_scope', 'Choose one of your projects for this warehouse');
+    }
 
     const created = await auditedTransaction(
       (q) => q(
@@ -526,10 +539,21 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
     const updated = await auditedTransaction(async (q) => {
       const existing = (await q('SELECT * FROM warehouses WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
       if (!existing) return null;
+      const destination = authorizedProjectId(req, value); // undefined: the project stays as it is
+      const moving = destination !== undefined && Number(destination || 0) !== Number(existing.project_id || 0);
+      // Stock costs, deliveries and documents were booked to the project the warehouse had at the time.
+      if (moving && (await q(
+        `SELECT 1 WHERE EXISTS (SELECT 1 FROM stock_movements WHERE warehouse_id = $1)
+            OR EXISTS (SELECT 1 FROM inventory_documents WHERE warehouse_id = $1)
+            OR EXISTS (SELECT 1 FROM deliveries WHERE warehouse_id = $1)`, [existing.id])).rows.length) {
+        throw svcError(409, 'warehouse_project_in_use', 'A warehouse with stock history cannot move to another project', { warehouse_id: existing.id });
+      }
+      // `type` is the older copy of warehouse_type; the list still filters and sorts by it.
+      const changes = { ...value, ...(value.warehouse_type ? { type: value.warehouse_type } : {}) };
       const sets = []; const params = []; let i = 1;
-      for (const [k, v] of Object.entries(value)) {
+      for (const [k, v] of Object.entries(changes)) {
         sets.push(`${k} = $${i++}`);
-        params.push(k === 'name_ar' ? (v == null || v === '' ? null : v) : v);
+        params.push(v === '' ? null : v);
       }
       if (sets.length) {
         params.push(req.params.id);
