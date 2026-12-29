@@ -343,6 +343,7 @@ function UploadDocModal({ projectId, categories, locale, t, onClose, onSave }) {
                   </select>
                 </label>
                 {may('GET /locations/project/:projectId') && <RecordSelect id="document-location" label={t('documentControl.register.locationId')} value={form.project_location_id} onChange={value => handleChange('project_location_id', value)}
+                  keep={row => row.is_active !== false}
                   load={offset => fetchApi(`${API_URL}/locations/project/${projectId}?limit=200&offset=${offset}`)} labelOf={row => [row.code, localizedName(row, locale)].filter(Boolean).join(' - ')} />}
                 <label className="form-group">{t('documentControl.register.package')}<input className="form-input" maxLength="150" value={form.package} onChange={e => handleChange('package', e.target.value)} /></label>
                 <RecordSelect id="document-originator" label={t('documentControl.register.originatorId')} value={form.originator_organization_id} onChange={value => handleChange('originator_organization_id', value)}
@@ -606,7 +607,7 @@ function RfiModal({ projectId, locale, t, onClose, onSave }) {
     if (!pickLocation) return;
     setLocationOptions({ loading: true, failed: false, rows: [] });
     fetchApi(`${API_URL}/locations/project/${projectId}`)
-      .then((res) => setLocationOptions({ loading: false, failed: false, rows: res.data || [] }))
+      .then((res) => setLocationOptions({ loading: false, failed: false, rows: (res.data || []).filter((row) => row.is_active !== false) }))
       .catch(() => setLocationOptions({ loading: false, failed: true, rows: [] }));
   }, [projectId, pickLocation]);
   useEffect(() => { loadLocations(); }, [loadLocations]);

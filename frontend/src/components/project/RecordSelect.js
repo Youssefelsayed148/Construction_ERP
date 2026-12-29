@@ -5,7 +5,7 @@ import FormField from '../common/FormField';
 
 // Another record of the project, chosen by name instead of typing its number. `load(offset)` returns one page of the
 // API list ({ data, totalCount }); every page is read, so an older record can still be chosen.
-export default function RecordSelect({ id, label, value, onChange, load, labelOf, ...field }) {
+export default function RecordSelect({ id, label, value, onChange, load, labelOf, keep = () => true, ...field }) {
   const { t, locale } = useLocale();
   const [state, setState] = useState({ rows: null, error: null });
   const source = useRef(load);
@@ -21,7 +21,7 @@ export default function RecordSelect({ id, label, value, onChange, load, labelOf
         rows = [...rows, ...added];
         if (!added.length || page.totalCount == null || rows.length >= page.totalCount) break;
       }
-      if (live.current) setState({ rows, error: null });
+      if (live.current) setState({ rows: rows.filter(keep), error: null });
     } catch (error) { if (live.current) setState({ rows: [], error }); }
   }, []);
   useEffect(() => { live.current = true; read(); return () => { live.current = false; }; }, [read]);
