@@ -165,6 +165,7 @@ function startBackgroundServices() {
   require('./src/services/escalationScheduler').initEscalationScheduler();
   require('./src/services/replenishment').initReplenishmentScheduler();
   require('./src/services/financeEngine').initReceivableReminderScheduler();
+  require('./src/services/commercialExpiry').initCommercialExpiryScheduler();
   require('./src/services/hseEngine').initPermitExpiryScheduler();
   require('./src/services/webhookService').initWebhookDeliveryScheduler();
   require('./src/routes/reports').initScheduledReportScheduler();

@@ -130,7 +130,12 @@ async function voidCreditNote(q, id, user, reason) {
         const invoice = (await q('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [cn.invoice_id])).rows[0];
         await glPosting.reverseClientCreditNote(q, cn, { userId: user.id });
         await q('UPDATE invoices SET credited_amount = GREATEST(COALESCE(credited_amount, 0) - $2, 0), updated_at = NOW() WHERE id = $1', [invoice.id, cn.amount]);
-        if (invoice.status === 'credited') await q("UPDATE invoices SET status = 'issued', updated_at = NOW() WHERE id = $1", [invoice.id]);
+        // The credit had closed the invoice ('credited', or 'paid' when payments covered the rest): what is owed again
+        // reopens it.
+        const bal = await finance.invoiceOutstanding(q, invoice.id);
+        if (invoice.status === 'credited' || (invoice.status === 'paid' && bal.outstanding > 1e-9)) {
+          await q('UPDATE invoices SET status = $2, updated_at = NOW() WHERE id = $1', [invoice.id, bal.allocated > 0 ? 'partially_paid' : 'issued']);
+        }
       } else {
         const invoice = (await q('SELECT * FROM supplier_invoices WHERE id = $1 FOR UPDATE', [cn.supplier_invoice_id])).rows[0];
         await costAccrual.restoreSupplierInvoiceCostForVoidedCreditNote(q, cn, { userId: user.id });
