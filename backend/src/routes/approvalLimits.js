@@ -9,7 +9,9 @@ const { logActivity } = require('../utils/activity');
 const approvalLimits = require('../services/approvalLimits');
 const { typedFail } = require('../utils/typedRoute');
 
-const filterSchema = Joi.object({ role: Joi.string().max(80), action: Joi.string().valid(...approvalLimits.MONEY_TOOLS) });
+const filterSchema = Joi.object({ role: Joi.string().max(80), action: Joi.string().valid(...approvalLimits.MONEY_TOOLS),
+  // Every list screen sends these; the limits are a short fixed list, returned whole.
+  limit: Joi.number().integer().min(1), offset: Joi.number().integer().min(0) });
 const updateSchema = Joi.object({
   role: Joi.string().trim().min(1).max(80).required(),
   action: Joi.string().valid(...approvalLimits.MONEY_TOOLS).required(),
