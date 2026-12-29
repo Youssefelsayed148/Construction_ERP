@@ -1,10 +1,10 @@
-# 2026-12-29 - Daily-work UI and the essential screens (Claude Code, cloud) - PUSHED, NOT DEPLOYED, NO PULL REQUEST
+# 2026-12-29 - Daily-work UI and the essential screens (Claude Code, cloud) - PULL REQUEST 62 (DRAFT), NOT DEPLOYED
 
 Branch `feature/daily-work-ui`, from `main` after pull request 61.
 
 ## START HERE
-1. Nothing is half done. The next step is the owner's: answer "Decisions needed", then say whether to open a pull request to `main` and deploy.
-2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. The only new migrations are 0098 and 0099 (permissions only); the screens below needed none.
+1. Nothing is half done. The next step is the owner's: review and merge pull request 62 to `main`, answer "Decisions needed", then say whether to deploy.
+2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. The new migrations are 0098, 0099 and 0100 (permissions only).
 3. Live form runner: `frontend/e2e/forms-live.config.js`, needs `E2E_FORMS_PG` and `E2E_FORMS_BUILD` (see the head of `forms-live.spec.js`).
 
 ## Done
@@ -18,19 +18,15 @@ Branch `feature/daily-work-ui`, from `main` after pull request 61.
 - [x] 8. **Payment application reject/withdraw, credit note void, payment batch cancel.**
 - [x] 9. Lists instead of typed numbers (documents, certificates, payment batch, cost codes); the amount of a posted invoice is locked; the server checks that an invoice's client belongs to the project.
 - [x] 10. Server faults found and fixed on the way: a project seat could create a company warehouse or record a guarantee on another project's contract; a voided credit note left a part-paid invoice marked paid; a location could be placed under itself or deleted while in use; a refused work completion left its quantity pending.
+- [x] 11. Owner approvals of 2026-12-29 (migration 0100): CEO and COO create accounts; CEO, COO and project managers add warehouses and transfer stock (new permission `warehouses:manage`, no other stock postings); site managers and site engineers add locations; project and contracts managers withdraw claims and close guarantees and insurances; the accountants void credit notes and cancel payment batches; names-only lists of supplier invoices and cost codes. A new payment claim picks its contract from a list.
 
 ## Checks run
-See the end of `docs/CLOSEOUT_LOG.md`. Not run: full unit suites, Docker, PostgreSQL 17, a live or staging server, a real phone, a native Arabic reader.
+See the end of `docs/CLOSEOUT_LOG.md`. The full suites and the Docker image test run in CI on pull request 62: check its latest result. Not run here: full suites, Docker, PostgreSQL 17, a live or staging server, a real phone, a native Arabic reader.
 
 ## Backend features still without a screen (owner: list only)
 Leave requests; stock lots and unit conversions; subcontractor payment certificates; contract parties; WBS; schedule links, calendars and import; task comments and delegation; document submit and supersede; company profile, departments and bank accounts; sign out everywhere.
 
 ## Decisions needed from the owner
-- Accounts: owner_ceo and coo cannot create user accounts; only the old `owner` and `admin` roles can. Allow them?
-- Warehouses: only storekeeper (and owner/admin) can add a warehouse or transfer stock; owner_ceo, coo and project_manager can only look. Intended?
-- Locations: site_manager and site_engineer cannot add them; only project_manager can delete. Intended?
-- Commercial: project_manager, contracts_manager and quantity_surveyor cannot withdraw claims or close guarantees/insurances; accountant_ap and accountant_ar cannot cancel batches or void credit notes. Intended?
-- accountant_ar cannot read supplier invoices and contracts_manager cannot read cost codes, so they still type the number there. Give a names-only list, like the project one?
 - May owner_ceo and coo decide agent requests? They can open them only (`backend/src/routes/agents.js:152`).
 - project_manager and site roles lack `assets:view`; owner_ceo and coo lack `docs:create`; project_manager, projects_director and site_manager lack `reports:export`. Intended?
 - `accountant_ap` cannot change the project of an existing expense. Keep?
@@ -38,7 +34,7 @@ Leave requests; stock lots and unit conversions; subcontractor payment certifica
 - From hardening, still open: approval limits per role, new role for each current user, finance owner for stock costing and labour posting, service supplier invoices without a purchase order, goods receipt without a separate inspection, off-server backup location, `TRUST_PROXY=2` on the VPS, removing seeded test accounts.
 
 ## Known smaller gaps
-- Forms: see "Real, not fixed" in `docs/FORM_CHECK_FINDINGS.md`. A new payment application still needs a typed contract number.
+- Forms: see "Real, not fixed" in `docs/FORM_CHECK_FINDINGS.md`.
 - A draft stock transfer cannot be cancelled (no API). Verifying a work order completion has no self-approval check.
 - technical_office_engineer cannot open the project's Operations pages, so does not see guarantees.
 - A project_manager can add a portal person only when an administrator linked that person to the organization before.

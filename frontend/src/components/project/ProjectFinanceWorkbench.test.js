@@ -215,6 +215,8 @@ describe('ProjectFinanceWorkbench', () => {
       '/finance-ledger/credit-notes': [{ id: 4, credit_note_number: 'CN-4', amount: 5, status: 'issued' }, { id: 5, credit_note_number: 'CN-5', amount: 5, status: 'void' }],
       '/finance-ledger/payment-batches': [{ id: 6, batch_number: 'PB-6', total: '1234.00', status: 'approved' }, { id: 7, batch_number: 'PB-7', total: 5, status: 'released' }],
       '/procurement/invoices': [{ id: 31, invoice_number: 'INV-31', supplier_name: 'Steel Co', total_amount: 90, status: 'approved' }, { id: 32, invoice_number: 'INV-32', total_amount: 80, status: 'received' }],
+      '/finance-ledger/supplier-invoice-choices': [{ id: 31, invoice_number: 'INV-31', supplier_name_en: 'Steel Co', status: 'approved' }],
+      '/commercial/contracts/42': [{ id: 8, contract_number: 'CC-8', title: 'Main works' }],
       '/costing/codes': [{ id: 41, code: '03-100', name_en: 'Concrete' }],
     };
     let refuse;
@@ -271,17 +273,20 @@ describe('ProjectFinanceWorkbench', () => {
       expect(posts()).toEqual([[path, { reason: 'raised twice' }]]);
     });
 
-    test('the grants decide: a project manager rejects but does not withdraw, the payables accountant does not cancel', async () => {
+    test('the grants decide: a project manager rejects and withdraws, a quantity surveyor does not withdraw, the payables accountant cancels a batch', async () => {
       await show('applications', 'project_manager');
       expect(button('reject', row('PAP-1'))).toBeTruthy();
+      expect(button('withdraw', row('PAP-1'))).toBeTruthy();
+      act(() => root.unmount()); root = createRoot(container);
+      await show('applications', 'quantity_surveyor');
       expect(button('withdraw', row('PAP-1'))).toBeUndefined();
       act(() => root.unmount()); root = createRoot(container);
       await show('batches', 'accountant_ap');
-      expect(button('cancelBatch', row('PB-6'))).toBeUndefined();
+      expect(button('cancelBatch', row('PB-6'))).toBeTruthy();
       expect(row('PB-6').textContent).toContain('1,234.00');
     });
 
-    test('a batch picks an approved supplier invoice and a budget picks its cost code; without the lists a number is typed', async () => {
+    test('a batch picks an approved supplier invoice and a budget picks its cost code; the receivables accountant picks without seeing amounts', async () => {
       await show('batches');
       const batch = () => [...container.querySelectorAll('form')].find((form) => form.textContent.includes('newBatch'));
       expect([...batch().querySelectorAll('option')].map((option) => option.value)).toEqual(['', '31']);
@@ -294,7 +299,16 @@ describe('ProjectFinanceWorkbench', () => {
       expect(container.querySelectorAll('option[value="41"]')).toHaveLength(2);
       act(() => root.unmount()); root = createRoot(container);
       await show('batches', 'accountant_ar');
-      expect(batch().querySelector('select')).toBeNull();
+      expect(batch().querySelector('option[value="31"]').textContent).toBe('INV-31 · Steel Co');
+    });
+
+    test('a new payment claim picks its contract from the project', async () => {
+      await show('applications'); await flush();
+      const form = [...container.querySelectorAll('form')].find((node) => node.querySelector('#application-contract'));
+      await set(form.querySelector('#application-contract'), '8');
+      await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+      await flush();
+      expect(posts()[0]).toEqual(['/commercial/payment-applications', expect.objectContaining({ client_contract_id: 8, sub_contract_id: null })]);
     });
   });
 });

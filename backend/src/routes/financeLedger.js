@@ -325,6 +325,23 @@ router.post('/credit-notes/:id/void', authenticate, authorize(), async (req, res
   } catch (e) { return failFin(res, e); }
 });
 
+// The supplier invoices of one project to choose from: number, supplier and status, no amounts.
+router.get('/supplier-invoice-choices', authenticate, authorize(), async (req, res) => {
+  try {
+    const projectId = Number(req.query.project_id);
+    if (!Number.isInteger(projectId) || projectId < 1) {
+      return res.status(400).json({ success: false, error: 'A valid project_id is required', error_code: 'validation_error', error_params: { field: 'project_id' } });
+    }
+    const page = await queryPaginated(req, res, query, {
+      sql: `SELECT si.id, si.invoice_number, si.status, s.name_en AS supplier_name_en, s.name_ar AS supplier_name_ar
+              FROM supplier_invoices si JOIN purchase_orders po ON po.id = si.purchase_order_id
+              LEFT JOIN suppliers s ON s.id = si.supplier_id WHERE po.project_id = $1`,
+      params: [projectId], orderBy: [{ column: 'si.created_at', direction: 'DESC' }, { column: 'si.id', direction: 'DESC' }],
+    });
+    res.json({ success: true, data: page.rows });
+  } catch (e) { return failFin(res, e); }
+});
+
 router.get('/payment-batches', authenticate, authorize(), companyOnly, async (req, res) => {
   try { res.json({ success: true, data: await docs.listBatches(query, req.query) }); } catch (e) { return failFin(res, e); }
 });

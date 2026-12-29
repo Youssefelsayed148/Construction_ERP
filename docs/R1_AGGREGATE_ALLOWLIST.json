@@ -1,4 +1,7 @@
 {
+  "/api/commercial/cost-code-choices": { "kind": "reference", "reason": "Code and name of the shared cost codes (see /api/costing/codes), without budgets or costs." },
+  "/api/projects/assignable-people": { "kind": "reference", "reason": "Names and job titles of active employees, for choosing a project manager; five columns, no HR or project figures. Needs projects edit; choosing someone new needs people outside the project." },
+  "/api/organizations/team/candidates": { "kind": "reference", "reason": "Names, roles and organizations of active accounts, for giving a person access to a project; no emails or project figures. Needs team create on the project; adding someone new needs people outside it." },
   "/api/items": { "kind": "reference", "reason": "Shared item_master catalog without project ownership; project stock and movements are separately scoped. Verified in routes/items.js and schema inventory after Date serialization stopped masking identical catalogs." },
   "/api/v1/materials/": { "kind": "reference", "reason": "Remount of the shared item_master catalog; project stock and movements are separate scoped resources." },
   "/api/inventory/conversions": { "kind": "reference", "reason": "Shared unit conversion factors; no project quantities or financial totals." },

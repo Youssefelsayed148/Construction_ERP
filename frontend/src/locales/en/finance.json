@@ -19,6 +19,7 @@
     "client": "Client",
     "supplier": "Supplier",
     "subcontractor": "Subcontractor",
+    "contract": "Contract",
     "contractId": "Contract ID",
     "claimed_work": "Claimed work",
     "claimed_variations": "Claimed variations",

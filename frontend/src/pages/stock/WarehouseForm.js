@@ -15,7 +15,7 @@ const valuesOf = (row) => ({
 export default function WarehouseForm({ warehouse = null, user, projects, projectsError, onSaved, onCancel, onDirty }) {
   const { t, locale } = useLocale();
   const W = (key, values) => t(`inventory.warehouses.${key}`, values);
-  const action = warehouse ? 'edit' : 'create';
+  const action = 'manage';
   const [saved] = useState(() => valuesOf(warehouse));
   const [values, setValues] = useState(saved);
   const [error, setError] = useState(null);

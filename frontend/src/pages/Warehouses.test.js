@@ -12,7 +12,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const session = (grants, projectId = null) => ({ id: 1, role: 'custom', policy_modules: [...new Set(grants.map((g) => g.split(':')[0]))],
   policy_permissions: grants.map((g) => ({ module: g.split(':')[0], action: g.split(':')[1], project_id: projectId })) });
-const KEEPER = ['warehouses:view', 'warehouses:create', 'warehouses:edit', 'projects:view'];
+const KEEPER = ['warehouses:view', 'warehouses:create', 'warehouses:edit', 'warehouses:manage', 'projects:view'];
 const MAIN = { id: 3, name: 'Main store', name_en: 'Main store', name_ar: 'الرئيسي', warehouse_type: 'central', type: 'central', project_id: null, storage_capacity: '100.000' };
 const SITE = { id: 4, name: 'Tower store', name_en: 'Tower store', name_ar: null, warehouse_type: 'site', type: 'site', project_id: 5, project_name: 'Tower', storage_capacity: null };
 const CEMENT = { item_id: 7, item_code: 'CEM', name_en: 'Cement', unit: 'bag', quantity: '50', reserved_quantity: '10', quarantined_quantity: '0', available_quantity: '40', reorder_level: '5' };

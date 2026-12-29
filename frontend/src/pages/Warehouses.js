@@ -30,7 +30,7 @@ export default function Warehouses() {
   const dirty = useRef(false);
   const onDirty = useCallback((value) => { dirty.current = value; }, []);
 
-  const mayCreate = mayDoWarehouse(user, 'create');
+  const mayCreate = mayDoWarehouse(user, 'manage');
   const creating = params.get('new') === '1' && mayCreate;
   const item = tab === 'warehouses' && /^\d+$/.test(params.get('item') || '') ? params.get('item') : '';
   const projectId = /^\d+$/.test(params.get('project_id') || '') ? params.get('project_id') : '';

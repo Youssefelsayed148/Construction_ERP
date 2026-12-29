@@ -262,7 +262,14 @@ const ACTION_OVERRIDES = Object.freeze([
   ['finance-ledger', 'POST', /^\/payment-batches\/:id\/cancel$/, 'void'],
   ['finance-ledger', 'POST', /^\/retention\/releases$/, 'record_payment'],
   ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/approve$/, 'approve'],
-  ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/void$/, 'void'],
+  // Undoing a release belongs to who approves it; 'void' is for credit notes and payment batches.
+  ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/void$/, 'approve'],
+  // Names-only choices for the forms of roles that may not read the records themselves.
+  ['finance-ledger', 'GET', /^\/supplier-invoice-choices$/, 'create'],
+  ['commercial', 'GET', /^\/cost-code-choices$/, 'create'],
+  // Adding or editing a warehouse and moving stock between warehouses, not posting single movements.
+  ['warehouses', 'POST', /^\/(?:transfers)?$/, 'manage'],
+  ['warehouses', 'PUT', /^\/(?::id|transfers\/:id\/complete)$/, 'manage'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/start$/, 'submit'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/decide$/, 'decide_step'],
   ['docs', 'POST', /^\/documents\/:id\/submit$/, 'submit'],

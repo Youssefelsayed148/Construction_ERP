@@ -63,7 +63,7 @@ export default function TransferForm({ user, warehouses, warehousesError, onSave
   const [touched, setTouched] = useState(false);
   const [asking, setAsking] = useState(false);
   const stock = useStock(user, from);
-  const allowed = useMemo(() => warehouses.filter((item) => mayDoWarehouse(user, 'create', item.project_id ?? null)), [warehouses, user]);
+  const allowed = useMemo(() => warehouses.filter((item) => mayDoWarehouse(user, 'manage', item.project_id ?? null)), [warehouses, user]);
   const changed = () => { setTouched(true); onDirty(true); };
   const nameOf = (item) => [localizedName(item, locale), item.project_name].filter(Boolean).join(' · ');
 

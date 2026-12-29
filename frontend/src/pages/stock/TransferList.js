@@ -15,7 +15,7 @@ const STATUSES = ['draft', 'completed'];
 
 // Completing changes both warehouses, and the server judges it by the source's project first.
 const canComplete = (user, row) => row.status === 'draft'
-  && [row.from_project_id, row.to_project_id].every((id) => mayDoWarehouse(user, 'edit', id ?? null));
+  && [row.from_project_id, row.to_project_id].every((id) => mayDoWarehouse(user, 'manage', id ?? null));
 
 export default function TransferList({ user, notice, onNotice }) {
   const { t, locale } = useLocale();

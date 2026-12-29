@@ -536,6 +536,14 @@ router.post('/payment-certificates/:id/void', authenticate, authorize('owner', '
 
 // --- budget versions (internal cost: see_internal_cost) ---
 const lineSchema = (field) => Joi.array().items(Joi.object({ cost_code_id: Joi.number().integer().allow(null), [field]: money.required(), notes: Joi.string().allow('', null) }));
+// Code and name of the cost codes, for the budget and forecast forms.
+router.get('/cost-code-choices', authenticate, authorize(), async (req, res) => {
+  try {
+    const page = await queryPaginated(req, res, query, { sql: 'SELECT id, code, name, name_en, name_ar FROM cost_codes', orderBy: [{ column: 'code' }] });
+    res.json({ success: true, data: page.rows });
+  } catch (e) { return fail(res, e); }
+});
+
 router.get('/project/:projectId/budget-versions', authenticate, authorize(), async (req, res) => {
   try { res.json({ success: true, data: await budgeting.listBudgetVersions(query, req.params.projectId) }); } catch (e) { return fail(res, e); }
 });

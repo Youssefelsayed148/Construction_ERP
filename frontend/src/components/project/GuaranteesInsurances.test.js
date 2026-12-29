@@ -96,12 +96,12 @@ describe('guarantees and insurances of a project', () => {
     expect(writes()).toEqual([['POST', '/commercial/insurances/6/cancel', { reason: 'replaced' }]]);
   });
 
-  test('buttons follow the grants: the project manager edits but cannot close, the finance manager only reads', async () => {
+  test('buttons follow the grants: the project manager edits and closes, the finance manager only reads', async () => {
     signInAs('project_manager', { projectId: 7 });
     await open();
     expect(button('guarantees.guarantees.add')).toBeTruthy();
     expect(button('common.edit')).toBeTruthy();
-    expect(button('actions.released')).toBeUndefined();
+    expect(button('actions.released')).toBeTruthy();
     act(() => root.unmount()); root = createRoot(container);
     signInAs('finance_manager');
     await open();

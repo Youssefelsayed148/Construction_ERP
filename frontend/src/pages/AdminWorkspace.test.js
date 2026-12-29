@@ -499,7 +499,7 @@ describe('R5 administrative workspaces', () => {
     expect(writesOf()[0][2]).toMatchObject({ events: ['rfi.*'], project_ids: null });
   });
 
-  test('users: an administrator creates an account; the CEO, whom the API refuses, gets no form', async () => {
+  test('users: an administrator and the CEO create accounts; someone without auth:create gets no form', async () => {
     const { calls } = await executeWrite('users', 'create');
     expect(calls).toHaveLength(1);
     expect(String(calls[0][0])).toMatch(/\/api\/auth\/register$/);
@@ -507,7 +507,13 @@ describe('R5 administrative workspaces', () => {
     expect(Object.keys(body).sort()).toEqual(['all_projects', 'email', 'name', 'password', 'role']);
     act(() => root.unmount()); container.remove();
 
-    localStorage.setItem('user', JSON.stringify({ id: 1, role: 'owner_ceo', policy_modules: ['users'], policy_permissions: ['view', 'create', 'edit', 'delete'].map(action => ({ module: 'users', action })) }));
+    localStorage.setItem('user', JSON.stringify({ id: 1, role: 'owner_ceo', policy_modules: ['users', 'auth'], policy_permissions: [{ module: 'auth', action: 'create' }, ...['view', 'create', 'edit', 'delete'].map(action => ({ module: 'users', action }))] }));
+    ({ container, root } = mount('/admin/users'));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(container.querySelector('form.admin-form')).not.toBeNull();
+    act(() => root.unmount()); container.remove();
+
+    localStorage.setItem('user', JSON.stringify({ id: 1, role: 'owner_ceo', policy_modules: ['users'], policy_permissions: ['view', 'create', 'edit'].map(action => ({ module: 'users', action })) }));
     ({ container, root } = mount('/admin/users'));
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(container.querySelector('form.admin-form')).toBeNull();

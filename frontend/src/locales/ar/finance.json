@@ -19,6 +19,7 @@
     "client": "العميل",
     "supplier": "المورد",
     "subcontractor": "مقاول الباطن",
+    "contract": "العقد",
     "contractId": "معرّف العقد",
     "claimed_work": "الأعمال المطالب بها",
     "claimed_variations": "التغييرات المطالب بها",

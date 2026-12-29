@@ -1,8 +1,10 @@
-import { apiFetch } from '../../services/apiClient';
+import { apiFetch, apiUrl } from '../../services/apiClient';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLocale } from '../../hooks/useLocale';
 import { ErrorState } from '../common/States';
 import ReasonDialog from '../common/ReasonDialog';
+import RecordSelect from './RecordSelect';
+import { projectApi } from './projectApi';
 import ConfirmDialog from '../common/ConfirmDialog';
 import useReasonPrompt from '../common/useReasonPrompt';
 import { formatCurrency, localizedName } from '../../utils/formatters';
@@ -26,6 +28,7 @@ async function request(path, method = 'GET', payload) {
   return body.data;
 }
 
+const contractRoute = (party) => (party === 'client' ? 'GET /commercial/contracts/:projectId' : 'GET /subcontractors/contracts/:projectId');
 const EMPTY = { applications: [], certificates: [], budgets: [], forecasts: [], creditNotes: [], batches: [], releases: [], supplierInvoices: [], commitments: [], costCodes: [] };
 const numberValue = (value) => value === '' ? null : Number(value);
 
@@ -74,8 +77,10 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
         creditNotes: `/finance-ledger/credit-notes?project_id=${projectId}`,
         batches: '/finance-ledger/payment-batches',
         releases: `/finance-ledger/retention/releases?project_id=${projectId}` } : {}),
-      ...(may('GET /procurement/invoices') ? { supplierInvoices: `/procurement/invoices?project_id=${projectId}&limit=1000` } : {}),
-      ...(may('GET /costing/codes') ? { costCodes: '/costing/codes?limit=1000' } : {}),
+      ...(may('GET /procurement/invoices') ? { supplierInvoices: `/procurement/invoices?project_id=${projectId}&limit=1000` }
+        : may('GET /finance-ledger/supplier-invoice-choices') ? { supplierInvoices: `/finance-ledger/supplier-invoice-choices?project_id=${projectId}&limit=1000` } : {}),
+      ...(may('GET /costing/codes') ? { costCodes: '/costing/codes?limit=1000' }
+        : may('GET /commercial/cost-code-choices') ? { costCodes: '/commercial/cost-code-choices?limit=1000' } : {}),
       ...(may('GET /commercial/project/:projectId/commitments') ? { commitments: `/commercial/project/${projectId}/commitments` } : {}),
     };
     const results = await Promise.all(Object.entries(paths).map(async ([key, path]) => {
@@ -196,7 +201,9 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
       {data.costCodes.map((code) => <option key={code.id} value={code.id}>{code.code} · {localizedName(code)}</option>)}
     </select></label>
     : <label>{t('finance.workbench.costCodeId')}<input type="number" min="1" value={value} onChange={(event) => onChange(event.target.value)} /></label>);
-  const picksInvoice = can('GET /procurement/invoices') && !errors.supplierInvoices;
+  const picksInvoice = (can('GET /procurement/invoices') || can('GET /finance-ledger/supplier-invoice-choices')) && !errors.supplierInvoices;
+  // Roles that may not read the invoices get a list without amounts.
+  const supplierOf = (invoice) => localizedName({ name: invoice.supplier_name, name_en: invoice.supplier_name_en, name_ar: invoice.supplier_name_ar });
   const payableInvoices = data.supplierInvoices.filter((invoice) => invoice.status === 'approved');
 
   const empty = (key) => (errors[key] ? <ErrorState message={t(`finance.workbench.${key === 'batches' ? 'batchScope' : 'projectDataUnavailable'}`)} onRetry={load} /> : !data[key].length && <p className="empty-state">{t('finance.workbench.empty')}</p>);
@@ -223,7 +230,10 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
               <option value="client">{t('finance.workbench.client')}</option><option value="subcontractor">{t('finance.workbench.subcontractor')}</option>
             </select>
           </label>
-          <label>{t('finance.workbench.contractId')}<input required type="number" min="1" value={application.contract_id} onChange={(event) => setApplication({ ...application, contract_id: event.target.value })} /></label>
+          {can(contractRoute(application.party_type)) ? <RecordSelect key={application.party_type} id="application-contract" required label={t('finance.workbench.contract')} value={application.contract_id}
+            onChange={(value) => setApplication((old) => ({ ...old, contract_id: value }))} labelOf={(row) => [row.contract_number, row.title || localizedName(row, undefined, ['sub_name'])].filter(Boolean).join(' · ')}
+            load={async (offset) => projectApi(apiUrl(`${application.party_type === 'client' ? '/commercial' : '/subcontractors'}/contracts/${projectId}?limit=200&offset=${offset}`))} />
+            : <label>{t('finance.workbench.contractId')}<input required type="number" min="1" value={application.contract_id} onChange={(event) => setApplication({ ...application, contract_id: event.target.value })} /></label>}
           {['claimed_work', 'claimed_variations', 'claimed_materials'].map((field) => <label key={field}>{t(`finance.workbench.${field}`)}
             <input type="number" min="0" step="0.01" value={application[field]} onChange={(event) => setApplication({ ...application, [field]: event.target.value })} />
           </label>)}
@@ -287,7 +297,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
             <option value="">{t('finance.workbench.selectInvoice')}</option>
             {creditNote.party_type === 'client'
               ? invoices.filter((invoice) => !['void', 'cancelled'].includes(invoice.status)).map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.invoice_number} · {formatCurrency(invoice.amount)}</option>)
-              : data.supplierInvoices.filter((invoice) => ['approved', 'partially_credited'].includes(invoice.status)).map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.invoice_number} · {formatCurrency(invoice.total_amount)}</option>)}
+              : data.supplierInvoices.filter((invoice) => ['approved', 'partially_credited'].includes(invoice.status)).map((invoice) => <option key={invoice.id} value={invoice.id}>{[invoice.invoice_number, supplierOf(invoice), invoice.total_amount != null && formatCurrency(invoice.total_amount)].filter(Boolean).join(' · ')}</option>)}
           </select></label>
           <label>{t('finance.workbench.amount')}<input required type="number" min="0.01" step="0.01" value={creditNote.amount} onChange={(event) => setCreditNote({ ...creditNote, amount: event.target.value })} /></label>
           <label>{t('finance.workbench.reason')}<input required minLength="3" value={creditNote.reason} onChange={(event) => setCreditNote({ ...creditNote, reason: event.target.value })} /></label>
@@ -304,7 +314,7 @@ export default function ProjectFinanceWorkbench({ projectId, invoices = [] }) {
           <p>{t(`finance.workbench.${picksInvoice ? 'batchPickHelp' : 'batchHelp'}`)}</p>
           {picksInvoice ? <label>{t('finance.workbench.supplierInvoice')}<select required value={batch.supplier_invoice_id} onChange={(event) => setBatch({ ...batch, supplier_invoice_id: event.target.value })}>
             <option value="">{t(`finance.workbench.${payableInvoices.length ? 'selectInvoice' : 'noPayableInvoices'}`)}</option>
-            {payableInvoices.map((invoice) => <option key={invoice.id} value={invoice.id}>{[invoice.invoice_number, invoice.supplier_name, formatCurrency(invoice.total_amount)].filter(Boolean).join(' · ')}</option>)}
+            {payableInvoices.map((invoice) => <option key={invoice.id} value={invoice.id}>{[invoice.invoice_number, supplierOf(invoice), invoice.total_amount != null && formatCurrency(invoice.total_amount)].filter(Boolean).join(' · ')}</option>)}
           </select></label>
             : <label>{t('finance.workbench.supplierInvoiceId')}<input required type="number" min="1" value={batch.supplier_invoice_id} onChange={(event) => setBatch({ ...batch, supplier_invoice_id: event.target.value })} /></label>}
           <label>{t('finance.workbench.amount')}<input required type="number" min="0.01" step="0.01" value={batch.amount} onChange={(event) => setBatch({ ...batch, amount: event.target.value })} /></label>

@@ -27,7 +27,6 @@
 - Payroll and invoice-payment windows stay open on purpose to show the result.
 
 **Real, not fixed**
-- A new payment application asks for the contract number; accountant_ar and contracts_manager still type a supplier invoice or cost code number (they may not read those lists).
 - Client contract retention and advance % cannot be emptied (type 0).
 - Numbering revision prefix (max 5) and maintenance interval (whole number) are only checked by the server.
 - A few file pickers and the RFI work package have visible text that is not linked to the field for screen readers.

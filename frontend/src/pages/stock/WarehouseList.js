@@ -38,7 +38,7 @@ export function WarehouseList({ user, projects, projectId, onProject, onOpen, on
       )}
       {error && <ErrorState message={errorMessage(error, t)} onRetry={() => load(rows?.length || 0)} />}
       {loading && !rows && <LoadingState />}
-      {rows?.length === 0 && <EmptyState message={W(projectId ? 'noMatch' : mayDoWarehouse(user, 'create') ? 'emptyCreate' : 'empty')} />}
+      {rows?.length === 0 && <EmptyState message={W(projectId ? 'noMatch' : mayDoWarehouse(user, 'manage') ? 'emptyCreate' : 'empty')} />}
       {rows?.length > 0 && (
         <div className="table-container">
           <table className="table table-cards" role="table">
@@ -54,7 +54,7 @@ export function WarehouseList({ user, projects, projectId, onProject, onOpen, on
                   <td role="cell" data-label={W('capacity')}>{row.storage_capacity == null ? '-' : quantityText(row.storage_capacity)}</td>
                   <td role="cell" className="cell-actions">
                     <button type="button" className="btn btn-sm" onClick={() => onOpen(row.id)}>{W('viewStock')}</button>
-                    {mayDoWarehouse(user, 'edit', row.project_id ?? null) && (
+                    {mayDoWarehouse(user, 'manage', row.project_id ?? null) && (
                       <button type="button" className="btn btn-sm" onClick={() => onEdit(row)}><Edit size={14} aria-hidden="true" /> {t('common.edit')}</button>
                     )}
                   </td>

@@ -1973,3 +1973,7 @@ Implementation 854e8bd and LF checkpoint 855ee52 committed. Pilot migrate exited
 ## 2026-12-29 - Essential screens (owner approved)
 
 - Project access per user, warehouses and transfers, locations, quantity review, guarantees and insurances, claim reject/withdraw, credit note void, batch cancel, three small form fixes. Branch `feature/daily-work-ui`, pushed, not deployed. No migration. Details: top of `STATE.md`.
+
+## 2026-12-29 - Pull request 62 and owner approvals 1-5
+
+- Draft pull request 62 (`feature/daily-work-ui` to `main`). Migration 0100 gives the approved permissions; two names-only lists; a payment claim picks its contract. Not merged, not deployed. Details: top of `STATE.md`.

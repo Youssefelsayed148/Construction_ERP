@@ -3321,3 +3321,19 @@ Browser actions  limit a person to one project (other project refused 403), port
 ```
 
 Not run: full unit suites, Docker, PostgreSQL 17, live or staging server, real phone. Not clicked in a browser: claim reject/withdraw, credit note void, batch cancel, certify/reopen (server and component tests only).
+
+## 2026-12-29 - Pull request 62: owner approvals 1-5 and CI failures
+
+First CI run of the pull request (fac4678): frontend and e2e passed; backend-mock 1 failed, backend-image-test 2 suites failed, backend-pg 9 failed. Causes, all in test data: two route files missing from the override check, the button check reading frontend files that the backend image does not have, invoice fixtures using a client from outside the project, and people lists not in the shared-list register. Fixed; no test skipped or removed.
+
+```
+jest.pg owner-grants-0100, aggregate-scope, frontend-role-grants   12 passed
+jest.pg mutation-audit                                           1214 passed
+jest.pg warehouses, stock, project access, roles, navigation      273 passed
+jest.pg commercial, finance, policy, team, locations, password     93 passed
+jest backend mock (related files)                                 151 passed
+jest frontend (pages, components, utils, App)   1119 of 1122 passed; the 3 failures expected the old permissions, corrected, then 22 passed in those 2 files
+lint:guards, lint:connections, i18n:check, i18n:parity ok; build compiled
+```
+
+Not clicked in a browser: the changes of migration 0100.

@@ -31,9 +31,12 @@ const grantOf = (key) => {
 // The older roles hold '*' for a module, an action or both.
 const holds = (entries, module, action) => [`${module}:${action}`, `${module}:*`, `*:${action}`, '*:*'].some((entry) => entries.includes(entry));
 
-(fs.existsSync(path.join(frontend, 'src')) ? describe : describe.skip)('buttons of the project pages', () => {
-  const grants = JSON.parse(fs.readFileSync(path.join(frontend, 'src/utils/projectActions.json'), 'utf8'));
-  const { roles } = JSON.parse(fs.readFileSync(path.join(frontend, 'src/testUtils/roleGrants.json'), 'utf8'));
+const present = fs.existsSync(path.join(frontend, 'src'));
+// A skipped describe still runs its body, and test.each refuses an empty list, so a stand-in is used where the files are missing.
+const readJson = (file) => (present ? JSON.parse(fs.readFileSync(path.join(frontend, file), 'utf8')) : { roles: { none: [] } });
+(present ? describe : describe.skip)('buttons of the project pages', () => {
+  const grants = readJson('src/utils/projectActions.json');
+  const { roles } = readJson('src/testUtils/roleGrants.json');
 
   test('every listed route has the grant the policy asks for', () => {
     expect(Object.fromEntries(Object.keys(grants).map((key) => [key, grantOf(key)]))).toEqual(grants);
