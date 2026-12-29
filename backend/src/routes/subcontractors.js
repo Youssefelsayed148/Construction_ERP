@@ -266,4 +266,16 @@ router.put('/certificates/:id', authenticate, authorize(), async (req, res) => {
   } catch (e) { routeFail(res, e, 'subcontractors.PUT /certificates/:id', req); }
 });
 
+router.put('/certificates/:id/cancel', authenticate, authorize(), async (req, res) => {
+  try {
+    const value = typedBody(Joi.object({ reason: Joi.string().trim().max(1000).required() }), req, res);
+    if (!value) return;
+    const out = await auditedMutation(req, { action: 'cancel', module: 'subcontractors', entityType: 'sub_payment_certificate' }, async (q) => {
+      const { before, row, projectId } = await certificates.cancelCertificate(q, req.params.id, value.reason, req.user);
+      return { data: row, entityId: row.id, projectId, before, after: row, oldStatus: before.status, newStatus: row.status, description: `Subcontractor certificate ${row.certificate_number} cancelled` };
+    });
+    res.json({ success: true, data: out.data });
+  } catch (e) { routeFail(res, e, 'subcontractors.PUT /certificates/:id/cancel', req); }
+});
+
 module.exports = router;

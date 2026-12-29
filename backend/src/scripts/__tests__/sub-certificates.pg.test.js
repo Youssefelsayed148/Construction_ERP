@@ -86,6 +86,34 @@ describePg('subcontractor certificates, contract parties, document replacement (
     expect((await one('SELECT status FROM sub_payment_certificates WHERE id = $1', [cert.id])).status).toBe('draft');
   });
 
+  test('an unpaid certificate is cancelled with a reason, once, and reopens payment applications', async () => {
+    const { assertNotOnSimpleCertificates } = require('../../services/subCertificates');
+    const id = await contract();
+    const cert = (await create(id)).body.data;
+    const cancel = (certId, reason, who = checker) => call('PUT', `/subcontractors/certificates/${certId}/cancel`, { reason }, who);
+    await move(cert.id, 'certified');
+    expect(await refused(cancel(cert.id, ' '))).toEqual([400, 'validation_error']);
+    expect((await cancel(cert.id, 'x', outsider)).status).toBe(403);
+    expect((await cancel(cert.id, 'wrong amount')).body.data).toMatchObject({ status: 'cancelled', cancelled_by: checker.id, cancel_reason: 'wrong amount' });
+    expect(await refused(cancel(cert.id, 'again'))).toEqual([409, 'sub_certificate_not_cancellable']);
+    expect(await refused(move(cert.id, 'paid'))).toEqual([409, 'sub_certificate_invalid_step']);
+    await db.transaction((client) => assertNotOnSimpleCertificates(client.query.bind(client), id));
+    const paid = (await create(id)).body.data;
+    await move(paid.id, 'certified'); await move(paid.id, 'paid');
+    expect(await refused(cancel(paid.id, 'late'))).toEqual([409, 'sub_certificate_not_cancellable']);
+    const audit = await one("SELECT project_id, action FROM audit_events WHERE entity = 'sub_payment_certificate' AND entity_id = $1 ORDER BY id DESC LIMIT 1", [cert.id]);
+    expect(audit).toEqual({ project_id: pA, action: 'cancel' });
+  });
+
+  test('the finance manager records the payment and nothing else', async () => {
+    const finance = await makeUser('finance_manager');
+    const cert = (await create(await contract())).body.data;
+    expect((await move(cert.id, 'certified', finance)).status).toBe(403);
+    await move(cert.id, 'certified');
+    expect((await call('PUT', `/subcontractors/certificates/${cert.id}/cancel`, { reason: 'x' }, finance)).status).toBe(403);
+    expect((await move(cert.id, 'paid', finance)).body.data).toMatchObject({ status: 'paid', certified_by: checker.id });
+  });
+
   test('one subcontract is booked by one of the two certificate routes only', async () => {
     const { assertNotOnSimpleCertificates } = require('../../services/subCertificates');
     const guard = (id) => db.transaction((client) => assertNotOnSimpleCertificates(client.query.bind(client), id)).then(() => null, (e) => e.error_code);

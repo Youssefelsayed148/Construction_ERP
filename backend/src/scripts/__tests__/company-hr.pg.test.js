@@ -32,7 +32,7 @@ describePg('HR leave requests and company records (real PostgreSQL, real app)', 
     base = `http://127.0.0.1:${server.address().port}`;
     const project = await one("INSERT INTO projects (code, name) VALUES ($1, 'co project') RETURNING id", [`CO-${tag}`]);
     await makeUser('owner', 'owner'); await makeUser('hr', 'hr_manager'); await makeUser('coo', 'coo');
-    await makeUser('finance', 'finance_manager'); await makeUser('pm', 'project_manager');
+    await makeUser('finance', 'finance_manager'); await makeUser('payables', 'accountant_ap'); await makeUser('pm', 'project_manager');
     await makeUser('projectHr', 'hr_manager', project.id);
   });
   afterAll(async () => {
@@ -54,7 +54,7 @@ describePg('HR leave requests and company records (real PostgreSQL, real app)', 
     expect((await call('GET', '/hr/leaves?status=gone', users.hr)).status).toBe(400);
 
     const path = `/hr/leaves/${created.body.data.id}`;
-    expect((await call('PUT', path, users.coo, { status: 'approved' })).status).toBe(403); // hr:view only
+    expect((await call('PUT', path, users.finance, { status: 'approved' })).status).toBe(403); // hr:view only
     const both = await Promise.all([call('PUT', path, users.hr, { status: 'approved' }), call('PUT', path, users.owner, { status: 'rejected' })]);
     expect(both.map((answer) => answer.status).sort()).toEqual([200, 409]);
     expect(refused(await call('PUT', path, users.hr, { status: 'rejected' }))).toEqual([409, 'leave_already_decided']);
@@ -100,6 +100,14 @@ describePg('HR leave requests and company records (real PostgreSQL, real app)', 
     expect((await put(b.id, { parent_department_id: null, is_active: false })).body.data).toMatchObject({ parent_department_id: null, is_active: false });
   });
 
+  test('CEO and COO decide leave but change nothing else in HR', async () => {
+    const id = await employee('coodecides');
+    const row = (await call('POST', '/hr/leaves', users.hr, leave(id))).body.data;
+    expect((await call('PUT', `/hr/leaves/${row.id}`, users.finance, { status: 'approved' })).status).toBe(403);
+    expect((await call('PUT', `/hr/leaves/${row.id}`, users.coo, { status: 'approved' })).body.data).toMatchObject({ status: 'approved', reviewed_by: users.coo.id });
+    expect((await call('PUT', `/hr/employees/${id}`, users.coo, { name_en: 'x' })).status).toBe(403);
+  });
+
   test('bank accounts: full numbers only for editors, masked in the audit trail, one primary', async () => {
     const org = (await call('POST', '/organizations', users.owner, { code: `ORG-${tag}`, org_type: 'supplier', name_en: 'Org' })).body.data.id;
     const account = { organization_id: org, bank_name: 'CIB', iban: 'EG380019000500000000263180002', currency: 'EGP' };
@@ -107,15 +115,21 @@ describePg('HR leave requests and company records (real PostgreSQL, real app)', 
     expect(refused(await call('POST', '/organizations/bank-accounts', users.coo, account))).toEqual([400, 'bank_account_duplicate']);
     const list = async (user) => (await call('GET', `/organizations/bank-accounts?organization_id=${org}`, user)).body.data;
     expect((await list(users.coo))[0].iban).toBe(account.iban);
+    expect((await list(users.finance))[0].iban).toBe(account.iban);
     // They read the list; only the four last characters reach them. HR may edit departments, not bank accounts.
-    for (const user of [users.finance, users.pm, users.hr]) expect((await list(user))[0].iban).toBe('•••• 0002');
-    expect((await call('PUT', `/organizations/bank-accounts/${first.id}`, users.finance, { bank_name: 'X' })).status).toBe(403);
+    for (const user of [users.payables, users.pm, users.hr]) {
+      expect((await list(user))[0].iban).toBe('•••• 0002');
+      expect((await call('PUT', `/organizations/bank-accounts/${first.id}`, user, { bank_name: 'X' })).status).toBe(403);
+    }
+    expect((await call('GET', '/organizations', users.payables)).status).toBe(403);
+    expect((await call('PUT', `/organizations/${org}`, users.finance, { name_en: 'x' })).status).toBe(403);
+    expect((await call('PUT', `/organizations/bank-accounts/${first.id}`, users.finance, { bank_name: 'CIB Egypt' })).body.data.bank_name).toBe('CIB Egypt');
 
     const put = (body) => call('PUT', `/organizations/bank-accounts/${first.id}`, users.coo, body);
     expect(refused(await put({ iban: '' }))).toEqual([400, 'bank_account_ident_required']);
     expect((await put({ iban: '', account_no: '1000777712' })).body.data).toMatchObject({ iban: null, account_no: '1000777712' });
-    const { rows: audit } = await db.query("SELECT before, after FROM audit_events WHERE entity = 'org_bank_account' AND entity_id = $1", [first.id]);
-    expect(audit[1]).toMatchObject({ before: { iban: '•••• 0002' }, after: { account_no: '•••• 7712' } });
+    const { rows: audit } = await db.query("SELECT before, after FROM audit_events WHERE entity = 'org_bank_account' AND entity_id = $1 ORDER BY id", [first.id]);
+    expect(audit.at(-1)).toMatchObject({ before: { iban: '•••• 0002' }, after: { account_no: '•••• 7712' } });
     expect(JSON.stringify(audit)).not.toMatch(/EG3800|10007777/);
 
     const added = await Promise.all(['1', '2'].map((n) => call('POST', '/organizations/bank-accounts', users.coo, { organization_id: org, bank_name: 'QNB', account_no: `55550${n}`, is_primary: true })));

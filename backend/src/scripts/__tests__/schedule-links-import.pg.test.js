@@ -166,12 +166,17 @@ describePg('schedule links, calendars, import and WBS (real PostgreSQL)', () => 
     const node = (body, user = users.manager) => call('POST', `/projects/${pid}/wbs`, body, user);
     const root = (await node({ code: '1', name: 'Structure', name_en: 'Structure', name_ar: 'الهيكل' })).data;
     const child = (await node({ code: '1.1', name: 'Slabs', parent_id: root.id })).data;
-    expect((await node({ code: '2', name: 'x' }, users.planner)).status).toBe(403);
+    // The planning engineer adds and changes parts, the project manager also deletes them, site staff read.
+    const planned = await node({ code: '2', name: 'x' }, users.planner);
+    expect(planned.status).toBe(201);
+    expect((await node({ code: '3', name: 'x' }, users.site)).status).toBe(403);
+    expect((await call('PUT', `/projects/${pid}`, { name: 'x' }, users.planner)).status).toBe(403);
     const edit = (body) => call('PUT', `/projects/${pid}/wbs/${root.id}`, body, users.manager);
     expect(await edit({ parent_id: child.id })).toMatchObject({ status: 400, code: 'validation_error' });
     expect((await edit({ name_ar: '' })).data).toMatchObject({ name_ar: null, name_en: 'Structure', parent_id: null });
-    const remove = (id, user = users.owner) => call('DELETE', `/projects/${pid}/wbs/${id}`, null, user);
-    expect((await remove(child.id, users.manager)).status).toBe(403);
+    const remove = (id, user = users.manager) => call('DELETE', `/projects/${pid}/wbs/${id}`, null, user);
+    expect((await remove(planned.data.id, users.planner)).status).toBe(403);
+    expect((await remove(planned.data.id)).status).toBe(200);
     expect(await remove(root.id)).toMatchObject({ status: 409, code: 'wbs_node_in_use', params: { children: 1 } });
     const cost = await one('INSERT INTO cost_codes (code, name, wbs_node_id) VALUES ($1, $1, $2) RETURNING id', [`LK${tag}`, child.id]);
     expect(await remove(child.id)).toMatchObject({ status: 409, code: 'wbs_node_in_use', params: { children: 0, cost_codes: 1 } });

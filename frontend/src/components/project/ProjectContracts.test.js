@@ -90,6 +90,20 @@ describe('contracts of a project', () => {
     expect(container.querySelector('[role="alert"]').textContent).toBe('errors.sub_certificate_previous_paid_too_low');
   });
 
+  test('cancels an unpaid certificate with a reason', async () => {
+    await openSubcontract();
+    const row = (id) => container.querySelector(`[data-item-id="${id}"]`);
+    expect([1, 2, 3].map((id) => Boolean(button('actions.cancel', row(id))))).toEqual([false, true, true]);
+    await click(button('actions.cancel', row(2)));
+    const dialog = container.querySelector('[role="dialog"]');
+    await click(button('actions.cancel', dialog));
+    expect(writes()).toEqual([]);
+    await type('[role="dialog"] textarea', 'wrong amount');
+    await click(button('actions.cancel', dialog));
+    expect(writes()).toEqual([['PUT', '/subcontractors/certificates/2/cancel', { reason: 'wrong amount' }]]);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   test('adds a party by organization or by name, and edits one', async () => {
     signInAs('owner_ceo');
     await openSubcontract();
@@ -107,11 +121,12 @@ describe('contracts of a project', () => {
     expect(writes()[1]).toEqual(['PUT', '/commercial/parties/4', { party_role: 'guarantor', contact_name: null, contact_email: null, notes: null, share_pct: 55, is_signatory: true, name_en: 'Surety', name_ar: null }]);
   });
 
-  test('a reader sees the records without buttons, and a failed load can be tried again', async () => {
+  test('finance pays but does nothing else, and a failed load can be tried again', async () => {
     signInAs('finance_manager');
     await openSubcontract();
-    for (const text of ['certificates.add', 'actions.certified', 'actions.paid', 'parties.add', 'common.edit']) expect([text, button(text)]).toEqual([text, undefined]);
+    for (const text of ['certificates.add', 'actions.certified', 'actions.cancel', 'parties.add', 'common.edit']) expect([text, button(text)]).toEqual([text, undefined]);
     expect(container.textContent).toContain('PC-3');
+    expect(button('actions.paid')).toBeTruthy();
     global.fetch.mockImplementationOnce(async () => new Response('{}', { status: 500 }));
     await click(button('commercial.contracts.back'));
     await click(button('projects.operations.refresh'));

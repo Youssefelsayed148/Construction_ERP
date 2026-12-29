@@ -24,5 +24,6 @@ module.exports = {
     body: { sub_contract_id: (await contract(ctx)).id, period_from: '2026-10-01', period_to: '2026-10-14', work_value: 500 }, status: 201,
   })),
   ...group(['PUT /api/subcontractors/certificates/:id', 'PUT /api/v1/subcontracts/certificates/:id'], async ctx => ({ params: { id: (await certificate(ctx)).id }, body: { status: 'certified' } })),
+  ...group(['PUT /api/subcontractors/certificates/:id/cancel'], async ctx => ({ params: { id: (await certificate(ctx)).id }, body: { reason: 'r02' } })),
   ...group(['POST /api/v1/subcontracts'], async ctx => ({ body: { project_id: ctx.pid, subcontractor_id: (await sub(ctx)).id, contract_value: 3000 }, status: 201 })),
 };

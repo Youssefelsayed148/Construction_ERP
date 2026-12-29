@@ -201,7 +201,7 @@ router.post('/leaves', authenticate, authorize(), async (req, res) => {
   } catch (e) { return routeFail(res, e, 'HR', req); }
 });
 
-router.put('/leaves/:id', authenticate, authorize('owner', 'admin', 'hr_manager'), async (req, res) => {
+router.put('/leaves/:id', authenticate, authorize('owner', 'admin', 'hr_manager', 'owner_ceo', 'coo'), async (req, res) => {
   try {
     const { status } = req.body;
     if (!['approved', 'rejected'].includes(status)) return res.status(400).json({ success: false, error: 'Invalid status', error_code: 'invalid_status', error_params: {} });

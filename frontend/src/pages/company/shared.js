@@ -44,4 +44,4 @@ export const codesNamed = (search, codes, nameOf) => codes.filter((code) => name
 // The roles routes/organizations.js names besides the grant, for the company records.
 export const PROFILE_WRITERS = ['owner', 'admin'];
 export const DEPARTMENT_WRITERS = ['owner', 'admin', 'owner_ceo', 'coo', 'hr_manager'];
-export const BANK_WRITERS = ['owner', 'admin', 'owner_ceo', 'coo', 'finance_manager', 'accountant_ap'];
+export const BANK_WRITERS = ['owner', 'admin', 'owner_ceo', 'coo', 'finance_manager'];

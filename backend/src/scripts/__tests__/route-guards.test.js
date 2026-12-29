@@ -102,11 +102,11 @@ describe('existing role guards are untouched (coarse filter preserved)', () => {
   test('hr.js guards: employee create/edit and leave approval carry hr_manager (B2 audit); deletion stays owner|admin', () => {
     const content = fs.readFileSync(path.join(ROUTES_DIR, 'hr.js'), 'utf8');
     // B2: the canonical hr_manager holds hr create/edit (0031), so the coarse lists on
-    // POST/PUT /employees and PUT /leaves/:id gained it; employee deletion has no
+    // POST/PUT /employees and PUT /leaves/:id gained it (leave also owner_ceo and coo, 0105); employee deletion has no
     // canonical hr delete grant and stays a bare owner|admin list.
     expect(content).toMatch(/router\.post\('\/employees',\s*authenticate,\s*authorize\(\s*['"]owner['"]\s*,\s*['"]admin['"]\s*,\s*['"]hr_manager['"]\s*\)/);
     expect(content).toMatch(/router\.put\('\/employees\/:id',\s*authenticate,\s*authorize\(\s*['"]owner['"]\s*,\s*['"]admin['"]\s*,\s*['"]hr_manager['"]\s*\)/);
-    expect(content).toMatch(/router\.put\('\/leaves\/:id',\s*authenticate,\s*authorize\(\s*['"]owner['"]\s*,\s*['"]admin['"]\s*,\s*['"]hr_manager['"]\s*\)/);
+    expect(content).toMatch(/router\.put\('\/leaves\/:id',\s*authenticate,\s*authorize\('owner', 'admin', 'hr_manager', 'owner_ceo', 'coo'\)/);
     const bareOwnerAdminCount = (content.match(/authorize\(\s*['"]owner['"]\s*,\s*['"]admin['"]\s*\)/g) || []).length;
     expect(bareOwnerAdminCount).toBe(1); // DELETE /employees/:id only
   });

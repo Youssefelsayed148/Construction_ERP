@@ -37,7 +37,7 @@ const MAIN = {
   procurement_officer: 'my-actions projects inventory deliveries warehouses reservations procurement/comparison suppliers notification-preferences',
   storekeeper: 'my-actions projects inventory deliveries warehouses reservations admin notification-preferences',
   finance_manager: 'my-actions dashboard projects inventory warehouses reservations procurement/comparison suppliers invoices expenses cash-flow hr hr/payroll clients admin notification-preferences',
-  accountant_ap: 'my-actions dashboard inventory procurement/comparison suppliers invoices expenses cash-flow notification-preferences',
+  accountant_ap: 'my-actions dashboard inventory procurement/comparison suppliers invoices expenses cash-flow admin notification-preferences',
   accountant_ar: 'my-actions dashboard invoices expenses cash-flow clients notification-preferences',
   quantity_surveyor: 'my-actions projects procurement/comparison invoices admin notification-preferences',
   commercial_manager: 'my-actions dashboard projects invoices cash-flow clients admin notification-preferences',

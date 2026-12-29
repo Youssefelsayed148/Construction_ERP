@@ -9,6 +9,7 @@ import { useManagedForm } from '../../hooks/useManagedForm';
 import { apiBody, apiUrl } from '../../services/apiClient';
 import { errorMessage } from '../../utils/errorMessage';
 import { localizedName } from '../../utils/formatters';
+import { mayLoad } from '../../utils/access';
 import { BANK_WRITERS, mayAct, useSideList } from './shared';
 import '../../styles/stock.css';
 
@@ -20,16 +21,19 @@ const withCode = (row, locale) => [row.code, localizedName(row, locale)].filter(
 export default function BankAccounts({ user }) {
   const { t, locale } = useLocale();
   const B = (key, values) => t(`admin.company.banks.${key}`, values);
-  const mayCreate = mayAct(user, 'organizations', 'create', BANK_WRITERS);
-  const mayEdit = mayAct(user, 'organizations', 'edit', BANK_WRITERS);
+  const mayEdit = mayAct(user, 'organizations', 'manage_bank_accounts', BANK_WRITERS);
+  const readsOrganizations = mayLoad(user, 'organizations');
   const [organization, setOrganization] = useState('');
-  const { rows: organizations, error: organizationsError, reload: reloadOrganizations } = useSideList('/organizations?limit=1000');
+  const { rows: directory, error: organizationsError, reload: reloadOrganizations } = useSideList('/organizations?limit=1000', readsOrganizations);
   const { rows: all, error, loading, reload } = useSideList('/organizations/bank-accounts?limit=1000');
   const [editing, setEditing] = useState(null);
   const [asking, setAsking] = useState(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [notice, setNotice] = useState('');
+  // Who reads only the accounts filters by the organizations named in them.
+  const organizations = readsOrganizations ? directory
+    : [...new Map(all.map((row) => [row.organization_id, { id: row.organization_id, name_en: row.organization_name_en, name_ar: row.organization_name_ar }])).values()];
   const rows = organization ? all.filter((row) => String(row.organization_id) === organization) : all;
   const nameOf = (row) => localizedName(row, locale, 'organization_name');
   const open = (row) => { setNotice(''); setActionError(null); setEditing(row); };
@@ -53,7 +57,7 @@ export default function BankAccounts({ user }) {
             {organizations.map((row) => <option key={row.id} value={row.id}>{withCode(row, locale)}</option>)}
           </select>
         </label>
-        {mayCreate && !editing && <button type="button" className="btn btn-primary" style={{ alignSelf: 'flex-end', marginInlineStart: 'auto' }} onClick={() => open(NEW)}><Plus size={16} aria-hidden="true" /> {B('add')}</button>}
+        {mayEdit && !editing && <button type="button" className="btn btn-primary" style={{ alignSelf: 'flex-end', marginInlineStart: 'auto' }} onClick={() => open(NEW)}><Plus size={16} aria-hidden="true" /> {B('add')}</button>}
       </div>
       <p className="stock-hint">{B('masked')}</p>
       {organizationsError && <ErrorState message={errorMessage(organizationsError, t)} onRetry={reloadOrganizations} />}

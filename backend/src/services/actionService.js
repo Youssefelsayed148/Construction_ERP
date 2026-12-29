@@ -325,16 +325,31 @@ async function complete(itemId, userId, opts = {}) {
   return { ok: true, item };
 }
 
+// Why this user may not hand over this task, or null.
+async function delegateRefusal(client, item, userId) {
+  const holder = item.assigned_user_id != null ? sameUser(item.assigned_user_id, userId) : (await responderOf(client, userId)).holdsRoleItem(item);
+  if (!holder) return [403, 'not_authorized_for_action', 'Only the assignee can delegate this action'];
+  if (!OPEN_STATUSES.includes(item.status)) return [409, 'action_already_closed', 'Action item already closed'];
+  // The workflow decides who may decide a step; handing over its task would leave the other person unable to act.
+  if (item.workflow_step_instance_id != null) return [409, 'action_step_not_delegable', 'An approval cannot be handed over as a task'];
+  return null;
+}
+
+async function requireDelegable(q, itemId, userId) {
+  const item = (await q('SELECT * FROM action_items WHERE id = $1', [itemId])).rows[0];
+  if (!item) throw svcError(404, 'record_not_found', 'Action item not found');
+  const refusal = await delegateRefusal({ query: q }, item, userId);
+  if (refusal) throw svcError(...refusal);
+  return item;
+}
+
 async function delegate(itemId, userId, toUserId, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
   const refuse = (statusCode, error_code, error) => ({ ok: false, statusCode, error, error_code, error_params: {} });
   const item = (await client.query('SELECT * FROM action_items WHERE id = $1 FOR UPDATE', [itemId])).rows[0];
   if (!item) return refuse(404, 'record_not_found', 'Action item not found');
-  const holder = item.assigned_user_id != null ? sameUser(item.assigned_user_id, userId) : (await responderOf(client, userId)).holdsRoleItem(item);
-  if (!holder) return refuse(403, 'not_authorized_for_action', 'Only the assignee can delegate this action');
-  if (!OPEN_STATUSES.includes(item.status)) return refuse(409, 'action_already_closed', 'Action item already closed');
-  // The workflow decides who may decide a step; handing over its task would leave the other person unable to act.
-  if (item.workflow_step_instance_id != null) return refuse(409, 'action_step_not_delegable', 'An approval cannot be handed over as a task');
+  const refusal = await delegateRefusal(client, item, userId);
+  if (refusal) return refuse(...refusal);
   if (sameUser(toUserId, userId)) return refuse(400, 'action_delegate_self', 'A task cannot be delegated to yourself');
   const target = (await client.query('SELECT id, name, email, role FROM users WHERE id = $1', [toUserId])).rows[0];
   if (!target) return refuse(404, 'user_not_found', 'Delegate target user not found');
@@ -479,6 +494,7 @@ module.exports = {
   complete,
   delegate,
   requireInvolved,
+  requireDelegable,
   buildBuckets,
   listForUser,
   parseJson,

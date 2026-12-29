@@ -3353,3 +3353,14 @@ Role walk  9 roles, desktop EN + phone AR with in-page tabs: 994 page views, 1 w
 
 The one finding: the Arabic Reports screen seen for a moment before its Arabic text had loaded (one page view, one role); the lines are translated.
 Clicked in a browser by the builders, as owner only: the main flow of each new screen. Not clicked: rejecting leave, editing a contract party, releasing a lot, rejecting completed work, searching Legal and Payroll.
+
+## 2026-12-29 - Second owner approvals (migration 0105)
+
+```
+jest.pg mutation-audit (fresh database)                                        1218 passed
+jest.pg certificates, tasks, company and leave, schedule                       35 passed; get routes, scope, role lists, organizations, grants, project setup 90 passed
+jest backend mock (related files)                                              331 passed
+jest frontend, related pages 323 passed; utils, App, layout, services 306 passed
+lint:guards, lint:connections (570 calls, 0 without a route), i18n:check, i18n:parity (4312 keys) ok; build compiled
+Browser, real backend: 11 click-throughs of the new steps as 8 roles, 2 of them in Arabic on a phone size, no errors
+```

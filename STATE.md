@@ -4,7 +4,7 @@ Branch `feature/daily-work-ui`, from `main` after pull request 61.
 
 ## START HERE
 1. Nothing is half done. The next step is the owner's: review and merge pull request 62 to `main`, answer "Decisions needed", then say whether to deploy.
-2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. New migrations: 0098, 0099, 0100 (permissions), 0101 and 0104 (new columns and one wider status check).
+2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. New migrations: 0098, 0099, 0100 (permissions), 0101 and 0104 (new columns and one wider status check), 0105 (permissions, cancelling a certificate).
 3. Live form runner: `frontend/e2e/forms-live.config.js`, needs `E2E_FORMS_PG` and `E2E_FORMS_BUILD` (see the head of `forms-live.spec.js`).
 
 ## Done
@@ -22,17 +22,15 @@ Branch `feature/daily-work-ui`, from `main` after pull request 61.
 - [x] 12. **All remaining screens** (owner approved 2026-12-29): subcontractor payment certificates and contract parties (`Operations > Contracts`); document submit and replace; leave requests (HR); company details, departments, bank accounts (`/company`); sign out everywhere (`/account/password`); activity and milestone links, working calendars, CSV import, work breakdown (`Schedule`); task comments and delegation (My Work); stock lots and unit conversions (`/warehouses`).
 - [x] 13. **Small fixes**: cancel a draft transfer; nobody verifies their own completed work (top roles may, with a written reason); Arabic project PDF; server search on Expenses, Legal, Payroll; readable replenishment list; form gaps. Migrations 0101 (certificate maker) and 0104 (transfer cancel); 0102 and 0103 were not needed and stay unused.
 - [x] 14. Server faults fixed on the way: overpaying a subcontract through two open certificates; certifying one's own certificate; full bank account numbers sent to every reader of organizations; circular or cross-project schedule links; an import that skipped bad rows silently; task comments open to people outside the task; English PDFs without their table; a replenishment edit that erased its limits.
+- [x] 15. Second set of owner approvals of 2026-12-29 (migration 0105, all new narrow actions): `finance_manager` marks subcontractor certificates paid; an unpaid certificate can be cancelled with a reason; `owner_ceo` and `coo` decide leave; `finance_manager` edits bank accounts and `accountant_ap` reads them; `planning_engineer` adds and edits the work breakdown and `project_manager` also deletes parts; whoever holds a task and may raise tasks chooses a colleague from a names-only list.
 
 ## Checks run
 See the end of `docs/CLOSEOUT_LOG.md`. The full suites and the Docker image test run in CI on pull request 62: check its latest result. Not run here: full suites, Docker, PostgreSQL 17, a live or staging server, a real phone, a native Arabic reader.
 
 ## Decisions needed from the owner
-- Subcontractor certificates: should `finance_manager` mark them paid (today commercial_manager, coo, owner_ceo, project_manager)? May one person certify and pay? Is a cancel step wanted? A certified but wrong one cannot be undone, and it closes payment applications for that subcontract.
-- Which subcontractor route stays: certificates book project cost but not the ledger; payment applications the reverse (`docs/LAUNCH_REMAINING.md` D6).
-- Leave: owner_ceo and coo only read it, so the HR manager's own leave needs an `owner` or `admin`. Give them the decision?
-- Bank accounts: should `finance_manager` edit and `accountant_ap` see them? The API names both, neither has the grant.
-- Work breakdown: may planning_engineer edit and project_manager delete parts?
-- Handing over a task: most roles hold the permission but can read no list of people. A names-only list for them?
+- Which subcontractor payment route does the team use? Certificates book project cost but not the ledger; payment applications the reverse (`docs/LAUNCH_REMAINING.md` D6). The system refuses both for one subcontract.
+- May one person certify and pay the same subcontractor certificate? Today yes.
+- Bank accounts: `accountant_ap` sees the last four characters only. Full numbers?
 - Own quantity in Quantity review: a top role has no override there, unlike completed work. Same rule?
 - May owner_ceo and coo decide agent requests? They can open them only (`backend/src/routes/agents.js:152`).
 - project_manager and site roles lack `assets:view`; owner_ceo and coo lack `docs:create`; project_manager, projects_director and site_manager lack `reports:export`. Intended?

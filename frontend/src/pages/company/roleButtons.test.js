@@ -71,15 +71,15 @@ const PAGES = [
   }],
   ['Attendance', HR, 'hr:view', '/?tab=attendance', {}, { add: [text('hr.system.recordAttendance'), ['hr:create']] }],
   ['Leave requests', HR, 'hr:view', '/?tab=leaves', { '/hr/leaves': [{ id: 1, status: 'pending' }] }, {
-    add: [text('hr.leaves.add'), ['hr:create']], decide: [text('hr.leaves.approve'), ['hr:edit'], [...TOP, 'hr_manager']],
+    add: [text('hr.leaves.add'), ['hr:create']], decide: [text('hr.leaves.approve'), ['hr:decide_leave'], [...TOP, 'hr_manager', 'owner_ceo', 'coo']],
   }],
   ['Company details', CompanyRecords, 'organizations:view', '/', { '/organizations/company': [{ id: 1 }] }, { save: [text('common.save'), ['organizations:create'], TOP] }],
   ['Departments', CompanyRecords, 'organizations:view', '/?tab=departments', { '/organizations/departments': [{ id: 1, is_active: true }] }, {
     add: [text('departments.add'), ['organizations:create'], [...TOP, 'hr_manager']], edit: [text('common.edit'), ['organizations:edit'], [...TOP, 'hr_manager']],
   }],
-  ['Bank accounts', CompanyRecords, 'organizations:view', '/?tab=banks', { '/organizations/bank-accounts': [{ id: 1, organization_id: 2, bank_name: 'CIB' }] }, {
-    add: [text('banks.add'), ['organizations:create'], [...TOP, 'finance_manager', 'accountant_ap']],
-    edit: [text('common.edit'), ['organizations:edit'], [...TOP, 'finance_manager', 'accountant_ap']], primary: [text('banks.makePrimary'), ['organizations:edit'], [...TOP, 'finance_manager', 'accountant_ap']],
+  ['Bank accounts', CompanyRecords, 'organizations:view_bank_accounts', '/?tab=banks', { '/organizations/bank-accounts': [{ id: 1, organization_id: 2, bank_name: 'CIB' }] }, {
+    add: [text('banks.add'), ['organizations:manage_bank_accounts'], [...TOP, 'finance_manager']],
+    edit: [text('common.edit'), ['organizations:manage_bank_accounts'], [...TOP, 'finance_manager']], primary: [text('banks.makePrimary'), ['organizations:manage_bank_accounts'], [...TOP, 'finance_manager']],
   }],
   ['Laborers', HR, 'hr:view', '/?tab=laborers', { '/hr/laborers': [{ id: 1 }] }, master('hr', 'hr.system.addLaborer')],
   ['Labour payments', HR, 'hr:view', '/?tab=payments', {}, { add: [text('hr.system.addPayment'), ['hr:create', 'projects:view']] }],

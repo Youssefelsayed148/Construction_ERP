@@ -106,8 +106,8 @@ describe('My Work', () => {
   test('delegates to a person of the project and says so', async () => {
     api['/actions/my'] = { buckets: { awaiting_me: [task(1, { assigned_user_id: 1, project_id: 5 }), task(2, { assigned_user_id: 9, project_id: 5 }),
       task(3, { assigned_user_id: 1, project_id: 5, workflow_step_instance_id: 4 }), task(4, { assigned_role: 'site_engineer', project_id: 5 }), task(5, { assigned_role: 'x', delegated_to_user_id: 1, project_id: 5 })] } };
-    api['/work-orders/project/5/assignable-people'] = { data: [{ id: 1, name: 'Me', role: 'project_manager' }, { id: 8, name: 'Omar', role: 'site_engineer' }] };
-    await open('/my-actions', session([...ALL, 'work-orders:edit']));
+    api['/actions/1/delegates'] = { data: [{ id: 8, name: 'Omar', role: 'site_engineer' }] };
+    await open('/my-actions', session(ALL));
     expect([1, 2, 3, 4, 5].map((id) => Boolean(button('Delegate', row(id))))).toEqual([true, false, false, true, false]);
     await click(button('Delegate', row(1)));
     const dialog = container.querySelector('[role="dialog"]');
@@ -118,18 +118,6 @@ describe('My Work', () => {
     expect(calls).toContainEqual(['POST', '/actions/1/delegate', { to_user_id: 8, comment: 'please' }]);
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(container.querySelector('.alert-success').textContent).toBe('Task delegated to Omar.');
-  });
-
-  test('who has no work order rights chooses from the team seats that reach the project; without any list there is no button', async () => {
-    api['/actions/my'] = { buckets: { awaiting_me: [task(1, { assigned_user_id: 1, project_id: 5 })] } };
-    const seat = (user_id, project_id, extra) => ({ id: user_id * 10 + (project_id || 0), user_id, user_name: `P${user_id}`, legacy_role: 'site_engineer', project_id, ...extra });
-    api['/organizations/team'] = { data: [seat(8, 5), seat(8, 6), seat(9, null), seat(10, 6), seat(11, 5, { expired: true }), seat(12, 5, { legacy_role: 'client' })] };
-    await open('/my-actions', session([...ALL, 'team:view']));
-    await click(button('Delegate', row(1)));
-    expect([...container.querySelectorAll('[role="dialog"] option')].map((o) => o.value)).toEqual(['', '8', '9']);
-    act(() => root.unmount()); root = createRoot(container);
-    await open('/my-actions', session(ALL));
-    expect(button('Delegate', row(1))).toBeUndefined();
   });
 
   test('the priority filter narrows the list', async () => {
@@ -163,7 +151,7 @@ describe('My Work', () => {
     expect([names(1), names(2), names(3)]).toEqual([['Comments'], ['Comments'], ['Comments']]);
     act(() => root.unmount()); root = createRoot(container);
     await open('/my-actions', session([...ALL, 'procurement:decide_step']));
-    expect([names(1), names(2), names(3)]).toEqual([['Comments', 'Acknowledge', 'Complete'], ['Comments', 'Reject', 'Approve', 'Complete'], ['Comments', 'Reject', 'Approve']]);
+    expect([names(1), names(2), names(3)]).toEqual([['Comments', 'Delegate', 'Acknowledge', 'Complete'], ['Comments', 'Reject', 'Approve', 'Complete'], ['Comments', 'Reject', 'Approve']]);
   });
 
   test('no work shows the empty message; a failed load shows the localized error with a retry, not "nothing"', async () => {

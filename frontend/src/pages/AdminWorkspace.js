@@ -32,7 +32,8 @@ const editOnly = item => ({ ...item, editOnly: true });
 
 // `module` is the policy module the area's API is judged under. `roles` are the roles named for the area (either
 // generation of keys). `manage` opens an area whose API is limited by grants alone to every other role holding one of
-// those actions; areas without it have an API that also requires one of the listed roles.
+// those actions; `openWith` is an action that opens the area without its 'view'.
+// Areas without `manage` have an API that also requires one of the listed roles.
 export const ADMIN_AREAS = {
   organizations: {
     title: 'organizations', module: 'organizations', roles: ['owner', 'admin', 'owner_ceo', 'coo'],
@@ -41,7 +42,8 @@ export const ADMIN_AREAS = {
     columns: ['code', 'name_en', 'org_type', 'status'],
   },
   company: {
-    title: 'company', module: 'organizations', roles: ['owner', 'admin', 'owner_ceo', 'coo', 'finance_manager'],
+    title: 'company', module: 'organizations', roles: ['owner', 'admin', 'owner_ceo', 'coo', 'finance_manager', 'accountant_ap'],
+    openWith: 'view_bank_accounts',
     // Company details, departments and bank accounts have their own screen (pages/CompanyRecords.js).
     link: '/company', fields: [], columns: [],
   },
@@ -181,7 +183,8 @@ export function canAccessAdminArea(user, area) {
   if (!config || !user || portalFamilyOf(user.role)) return false;
   // Sessions stored before the API returned module lists or grants keep the role check; the API decides.
   const hasModules = Array.isArray(user.policy_modules) || Array.isArray(user.module_permissions);
-  if ((hasModules || grantsKnown(user)) && !can(user, config.module, 'view')) return false;
+  if ((hasModules || grantsKnown(user)) && !can(user, config.module, 'view')
+    && !(config.openWith && can(user, config.module, config.openWith))) return false;
   return roleMatches(user.role, config.roles)
     || Boolean(config.manage && grantsKnown(user) && config.manage.some(action => can(user, config.module, action)));
 }

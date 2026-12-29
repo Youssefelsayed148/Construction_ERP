@@ -10,10 +10,12 @@ import { translateStatus } from '../../i18n/enums';
 import ConfirmDialog from '../common/ConfirmDialog';
 import FormActions from '../common/FormActions';
 import FormField from '../common/FormField';
+import ReasonDialog from '../common/ReasonDialog';
 import { EmptyState, ErrorState, LoadingState } from '../common/States';
 import { projectApi } from './projectApi';
 
 const NEXT = { draft: 'certified', certified: 'paid' };
+const GRANT = { certified: 'PUT /subcontractors/certificates/:id', paid: 'PUT /subcontractors/certificates/:id status=paid' };
 const refuse = (code) => { throw Object.assign(new Error(code), { translationKey: `errors.${code}` }); };
 const cents = (value) => Math.round(Number(value || 0) * 100);
 
@@ -24,6 +26,8 @@ export default function SubcontractCertificates({ projectId, contract }) {
   const [loadError, setLoadError] = useState(null);
   const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState(null);
+  const [cancelling, setCancelling] = useState(null);
+  const [cancelError, setCancelError] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [notice, setNotice] = useState('');
@@ -45,6 +49,16 @@ export default function SubcontractCertificates({ projectId, contract }) {
       setNotice(t(`commercial.contracts.certificates.${status}`));
     } catch (error) { setActionError(error); }
     await load();
+    setBusy(false);
+  };
+
+  const cancel = async (reason) => {
+    setBusy(true); setActionError(null); setNotice(''); setCancelError('');
+    try {
+      await projectApi(apiUrl(`/subcontractors/certificates/${cancelling.id}/cancel`), { method: 'PUT', body: JSON.stringify({ reason }) });
+      setCancelling(null); setNotice(t('commercial.contracts.certificates.cancelled'));
+      await load();
+    } catch (error) { setCancelError(errorMessage(error, t)); }
     setBusy(false);
   };
 
@@ -79,15 +93,18 @@ export default function SubcontractCertificates({ projectId, contract }) {
             <td role="cell" data-label={label('deductions')}>{formatCurrency(deductions(row))}</td>
             <td role="cell" data-label={label('previous_paid')}>{formatCurrency(row.previous_paid)}</td>
             <td role="cell" data-label={label('net')}><strong>{formatCurrency(row.net_payable)}</strong></td>
-            <td role="cell" data-label={label('status')}>{translateStatus(t, row.status)}{row.certifier_name && <small><br />{label('certifiedBy')}: <bdi>{row.certifier_name}</bdi></small>}</td>
+            <td role="cell" data-label={label('status')}>{translateStatus(t, row.status)}{row.certifier_name && <small><br />{label('certifiedBy')}: <bdi>{row.certifier_name}</bdi></small>}{row.cancel_reason && <small><br />{text('cancelReason', { reason: row.cancel_reason })}</small>}</td>
             <td role="cell" className="cell-actions"><div className="project-page-actions">
-              {status && can('PUT /subcontractors/certificates/:id') && <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => setPending({ row, status })}>{text(`actions.${status}`)}</button>}
+              {status && can(GRANT[status]) && <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => setPending({ row, status })}>{text(`actions.${status}`)}</button>}
+              {status && can('PUT /subcontractors/certificates/:id/cancel') && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setCancelError(''); setCancelling(row); }}>{text('actions.cancel')}</button>}
             </div></td>
           </tr>;
         })}</tbody>
       </table></div>}
       <ConfirmDialog open={Boolean(pending)} title={pending ? text(`confirm.${pending.status}`) : ''} confirmLabel={pending ? text(`actions.${pending.status}`) : ''}
         message={pending && <><bdi>{pending.row.certificate_number}</bdi> · {formatCurrency(pending.row.net_payable)}</>} onConfirm={move} onCancel={() => setPending(null)} />
+      <ReasonDialog open={Boolean(cancelling)} title={cancelling ? text('confirm.cancel', { number: cancelling.certificate_number }) : ''} message={text('cancelMessage')} confirmLabel={text('actions.cancel')} cancelLabel={t('common.close')}
+        reasonRequired busy={busy} error={cancelError} onConfirm={cancel} onCancel={() => setCancelling(null)} />
     </section>
   );
 }

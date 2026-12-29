@@ -1,13 +1,14 @@
 const express = require('express');
 const router = express.Router();
 const { query } = require('../config/database');
+const { queryPaginated } = require('../utils/pagination');
 const { authenticate, authorize } = require('../middleware/auth');
 const actionService = require('../services/actionService');
 const Joi = require('joi');
 const { auditedTransaction } = require('../utils/auditedTransaction');
 const { auditedMutation, auditedChange } = require('../utils/auditedMutation');
 const { typedFail, typedBody, routeFail } = require('../utils/typedRoute');
-const { isExternalPortalRole } = require('../services/portalFamily');
+const { isExternalPortalRole, PORTAL_FAMILY_BY_ROLE } = require('../services/portalFamily');
 const { svcError } = require('../utils/serviceErrors');
 const policy = require('../services/policy');
 
@@ -132,6 +133,26 @@ router.post('/:id/complete', authenticate, authorize(), async (req, res) => {
   } catch (e) {
     routeFail(res, e, 'actions.POST /:id/complete', req);
   }
+});
+
+// Who this task may be handed to: id, name and role only, and only for the person who holds it. The same rule as
+// requireDelegate above, which decides again.
+router.get('/:id/delegates', authenticate, authorize(), async (req, res) => {
+  try {
+    const item = await actionService.requireDelegable(query, req.params.id, req.user.id);
+    const data = await queryPaginated(req, res, query, {
+      sql: `SELECT u.id, u.name, u.role FROM users u
+             WHERE u.is_active = TRUE AND u.id <> $2 AND NOT (u.role = ANY($3))
+               AND EXISTS (SELECT 1 FROM user_project_roles upr
+                             JOIN role_permissions rp ON rp.role_id = upr.role_id JOIN permissions p ON p.id = rp.permission_id
+                            WHERE upr.user_id = u.id AND (upr.project_id IS NULL OR upr.project_id = $1)
+                              AND (upr.expires_at IS NULL OR upr.expires_at >= CURRENT_DATE)
+                              AND p.module IN ('actions', '*') AND p.action IN ('respond', '*'))`,
+      params: [item.project_id, req.user.id, Object.keys(PORTAL_FAMILY_BY_ROLE)],
+      orderBy: [{ column: 'name' }, { column: 'id' }],
+    });
+    res.json({ success: true, data: data.rows });
+  } catch (e) { return routeFail(res, e, 'actions.GET /:id/delegates', req); }
 });
 
 // POST /api/actions/:id/delegate — body: { to_user_id, comment }

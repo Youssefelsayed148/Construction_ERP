@@ -4,9 +4,9 @@ import { translateEnum } from '../../i18n/enums';
 import { errorMessage } from '../../utils/errorMessage';
 import FormField from '../../components/common/FormField';
 import RecordSelect from '../../components/project/RecordSelect';
-import { sendJson } from './api';
+import { getJson, sendJson } from './api';
 
-export default function DelegateDialog({ item, title, user, source, onDone, onCancel }) {
+export default function DelegateDialog({ item, title, onDone, onCancel }) {
   const { t } = useLocale();
   const L = (key, values) => t(`actions.myActions.${key}`, values);
   const [to, setTo] = useState('');
@@ -16,7 +16,7 @@ export default function DelegateDialog({ item, title, user, source, onDone, onCa
   const [error, setError] = useState(null);
 
   const load = async (offset) => {
-    const page = await source(offset);
+    const page = await getJson(`/actions/${item.id}/delegates?limit=200&offset=${offset}`);
     setNames((current) => ({ ...current, ...Object.fromEntries((page.data || []).map((person) => [person.id, person.name])) }));
     return page;
   };
@@ -37,7 +37,6 @@ export default function DelegateDialog({ item, title, user, source, onDone, onCa
         <div className="modal-body">
           <p><bdi>{title}</bdi></p>
           <RecordSelect id="delegate-to" label={L('delegateTo')} required value={to} onChange={setTo} load={load}
-            keep={(person) => Number(person.id) !== Number(user?.id)}
             labelOf={(person) => [person.name, person.role && translateEnum(t, 'role', person.role)].filter(Boolean).join(' - ')} />
           <FormField id="delegate-note" label={L('delegateNote')} as="textarea" rows={3} maxLength={1000} dir="auto" value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} />
           <p className="form-hint">{L('delegateHint')}</p>

@@ -20,13 +20,14 @@ const ALTERNATIVES = {
   'POST /docs/documents/:id/:action': ['POST /docs/documents/:id/approve', 'POST /docs/documents/:id/reject'],
 };
 
-// "PUT /projects/:id completion_percentage" is that route with that body field.
+// "PUT /projects/:id completion_percentage" is that route with that body field; "… status=paid" with that value of it.
 const grantOf = (key) => {
   const [method, route, field] = key.split(' ');
   const [, module, ...rest] = route.split('/');
+  const [name, value = 1] = (field || '').split('=');
   const decision = key.match(/^POST \/docs\/documents\/:id\/(approve|reject)$/);
   const req = {
-    method, params: decision ? { action: decision[1] } : {}, body: field ? { [field]: 1 } : {}, user: {},
+    method, params: decision ? { action: decision[1] } : {}, body: field ? { [name]: value } : {}, user: {},
     policyRoute: decision ? '/documents/:id/:action(approve|reject)' : `/${rest.join('/')}`,
   };
   return `${policy.effectiveModule(req, module)}:${policy.effectiveAction(req, module)}`;

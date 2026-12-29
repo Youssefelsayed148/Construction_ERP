@@ -1,4 +1,5 @@
 // The simple payment certificate of a subcontract: draft -> certified -> paid. Paying it books the project cost.
+// Until it is paid it can be cancelled with a reason.
 // All amounts are to date: the work done so far less the deductions and less what earlier certificates already paid.
 //
 // A subcontract can also be claimed with payment applications (services/commercialRecords.js), whose certificates post
@@ -80,4 +81,18 @@ async function moveCertificate(q, id, status, user) {
   return { before, row, projectId: contract.project_id };
 }
 
-module.exports = { paidToDate, createCertificate, moveCertificate, assertNotOnSimpleCertificates };
+// A paid certificate has booked its cost and stays. Cancelling the only certified one reopens payment applications.
+async function cancelCertificate(q, id, reason, user) {
+  const before = (await q('SELECT * FROM sub_payment_certificates WHERE id = $1 FOR UPDATE', [id])).rows[0];
+  if (!before) throw missing('sub_certificate_not_found', `Certificate #${id} not found`, { id });
+  if (!['draft', 'certified'].includes(before.status)) {
+    throw conflict('sub_certificate_not_cancellable', `Certificate ${before.certificate_number} is ${before.status}: it cannot be cancelled`, { status: before.status });
+  }
+  const contract = await lockContract(q, before.sub_contract_id);
+  const row = (await q(
+    `UPDATE sub_payment_certificates SET status = 'cancelled', cancelled_by = $2, cancelled_at = NOW(), cancel_reason = $3, updated_at = NOW()
+      WHERE id = $1 RETURNING *`, [before.id, user.id, reason])).rows[0];
+  return { before, row, projectId: contract.project_id };
+}
+
+module.exports = { paidToDate, createCertificate, moveCertificate, cancelCertificate, assertNotOnSimpleCertificates };

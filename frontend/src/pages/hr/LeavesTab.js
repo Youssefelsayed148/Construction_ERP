@@ -17,7 +17,7 @@ import '../../styles/stock.css';
 
 const TYPES = ['annual', 'casual', 'sick', 'maternity', 'unpaid', 'other']; // LEAVE_TYPES of backend/src/routes/hr.js
 const STATUSES = ['pending', 'approved', 'rejected'];
-const DECIDERS = ['owner', 'admin', 'hr_manager'];
+const DECIDERS = ['owner', 'admin', 'hr_manager', 'owner_ceo', 'coo'];
 const BADGES = { pending: 'badge-warning', approved: 'badge-success', rejected: 'badge-danger' };
 const PAGE = 200;
 const EMPTY = { employee_id: '', leave_type: 'annual', start_date: '', end_date: '', reason: '' };
@@ -29,7 +29,7 @@ export default function LeavesTab({ user }) {
   const { t, locale } = useLocale();
   const L = (key, values) => t(`hr.leaves.${key}`, values);
   const mayCreate = mayLoad(user, 'hr', 'create');
-  const mayDecide = mayAct(user, 'hr', 'edit', DECIDERS);
+  const mayDecide = mayAct(user, 'hr', 'decide_leave', DECIDERS);
   const [filters, setFilters] = useState({ employee_id: '', status: '' });
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(null);

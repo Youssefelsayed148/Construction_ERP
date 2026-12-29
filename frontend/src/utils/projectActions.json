@@ -143,9 +143,9 @@
   "DELETE /projects/:id/calendars/:calendarId": "projects:delete",
   "PUT /projects/:id/calendars/:calendarId": "projects:edit",
   "POST /projects/:id/milestones": "projects:create",
-  "POST /projects/:id/wbs": "projects:create",
-  "PUT /projects/:id/wbs/:nodeId": "projects:edit",
-  "DELETE /projects/:id/wbs/:nodeId": "projects:delete",
+  "POST /projects/:id/wbs": "projects:edit_wbs",
+  "PUT /projects/:id/wbs/:nodeId": "projects:edit_wbs",
+  "DELETE /projects/:id/wbs/:nodeId": "projects:delete_wbs",
   "POST /projects/:id/phases": "projects:create",
   "POST /projects/:id/team": "projects:create",
   "POST /projects/:projectId/instructions": "site:create",
@@ -219,5 +219,7 @@
   "GET /work-orders/project/:projectId/assignable-people": "work-orders:edit",
   "GET /subcontractors/certificates/:contractId": "subcontractors:view",
   "POST /subcontractors/certificates": "subcontractors:create",
-  "PUT /subcontractors/certificates/:id": "subcontractors:approve"
+  "PUT /subcontractors/certificates/:id": "subcontractors:approve",
+  "PUT /subcontractors/certificates/:id status=paid": "subcontractors:pay",
+  "PUT /subcontractors/certificates/:id/cancel": "subcontractors:approve"
 }

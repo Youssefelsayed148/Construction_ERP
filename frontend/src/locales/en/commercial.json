@@ -112,6 +112,9 @@
       "created": "Certificate saved as a draft. Another person must certify it.",
       "certified": "Certificate certified.",
       "paid": "Certificate marked as paid.",
+      "cancelled": "Certificate cancelled.",
+      "cancelReason": "Reason: {reason}",
+      "cancelMessage": "A cancelled certificate cannot be used again. Make a new one with the right amounts.",
       "fields": {
         "number": "Number",
         "period": "Period",
@@ -131,11 +134,13 @@
       "previousHint": "Paid by earlier certificates: {amount}. Enter more only if something was paid outside the system.",
       "actions": {
         "certified": "Certify",
-        "paid": "Mark as paid"
+        "paid": "Mark as paid",
+        "cancel": "Cancel certificate"
       },
       "confirm": {
         "certified": "Certify this payment certificate?",
-        "paid": "Mark this certificate as paid? This books the project cost and cannot be undone."
+        "paid": "Mark this certificate as paid? This books the project cost and cannot be undone.",
+        "cancel": "Cancel certificate {number}?"
       }
     }
   }

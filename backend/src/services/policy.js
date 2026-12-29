@@ -304,7 +304,19 @@ const ACTION_OVERRIDES = Object.freeze([
   ['procurement', 'POST', /^\/invoices\/:id\/approve$/, 'approve'],
   ['qhse', 'POST', /^\/ncrs\/:id\/verify$/, 'approve'],
   ['qhse', 'POST', /^\/wirs\/:id\/submit$/, 'submit'],
-  ['subcontractors', 'PUT', /^\/certificates\/:id$/, 'approve'],
+  // Certifying and cancelling a subcontractor certificate is its approval; recording the payment is a grant of its own.
+  ['subcontractors', 'PUT', /^\/certificates\/:id$/, (req) => (req.body && req.body.status === 'paid' ? 'pay' : 'approve')],
+  ['subcontractors', 'PUT', /^\/certificates\/:id\/cancel$/, 'approve'],
+  ['hr', 'PUT', /^\/leaves\/:id$/, 'decide_leave'],
+  ['organizations', 'GET', /^\/bank-accounts$/, 'view_bank_accounts'],
+  ['organizations', 'POST', /^\/bank-accounts(?:\/:id\/make-primary)?$/, 'manage_bank_accounts'],
+  ['organizations', 'PUT', /^\/bank-accounts\/:id$/, 'manage_bank_accounts'],
+  // The work breakdown is planning work; the rest of the project record is not.
+  ['projects', 'POST', /^\/:id\/wbs$/, 'edit_wbs'],
+  ['projects', 'PUT', /^\/:id\/wbs\/:nodeId$/, 'edit_wbs'],
+  ['projects', 'DELETE', /^\/:id\/wbs\/:nodeId$/, 'delete_wbs'],
+  // Names for handing over a task: only for those who may hand one over.
+  ['actions', 'GET', /^\/:id\/delegates$/, 'create'],
   ['work-orders', 'PUT', /^\/:woId\/completions\/:compId\/verify$/, 'approve'],
   ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
   ['projects', 'GET', /^\/assignable-people$/, 'edit'],

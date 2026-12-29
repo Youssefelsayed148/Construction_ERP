@@ -120,6 +120,24 @@ describePg('answering a task', () => {
     });
   });
 
+  test('the holder reads the names of those who could take the task; nobody else does', async () => {
+    const me = await person('site_engineer'); const colleague = await person('storekeeper'); const office = await person('storekeeper', null);
+    const [far, viewer, outsider] = [await person('site_engineer', b), await person('viewer'), await person('consultant')];
+    const id = await task({ assigned_user_id: me.id });
+    const list = await me.get(`/${id}/delegates?limit=1000`);
+    const ids = list.body.data.map((row) => row.id);
+    expect(ids).toEqual(expect.arrayContaining([colleague.id, office.id]));
+    for (const who of [me, far, viewer, outsider]) expect(ids).not.toContain(who.id);
+    expect(Object.keys(list.body.data[0]).sort()).toEqual(['id', 'name', 'role']);
+    expect((await (await person('project_manager')).get(`/${id}/delegates`)).status).toBe(403);
+    expect((await colleague.get(`/${id}/delegates`)).status).toBe(403);
+    const general = await task({ assigned_user_id: office.id, project_id: null });
+    const lead = await person('site_engineer', null);
+    await db.query('UPDATE action_items SET assigned_user_id = $1 WHERE id = $2', [lead.id, general]);
+    const wide = (await lead.get(`/${general}/delegates?limit=1000`)).body.data.map((row) => row.id);
+    expect(wide).toContain(office.id); expect(wide).not.toContain(colleague.id);
+  });
+
   describe('delegating', () => {
     const delegated = (id) => one('SELECT delegated_to_user_id, delegated_by_user_id FROM action_items WHERE id = $1', [id]);
     const code = (r) => [r.status, r.body.error_code];

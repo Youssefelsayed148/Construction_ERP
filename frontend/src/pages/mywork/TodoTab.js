@@ -11,7 +11,6 @@ import ReasonDialog from '../../components/common/ReasonDialog';
 import useReasonPrompt from '../../components/common/useReasonPrompt';
 import { OPEN_GROUPS, QUIET_GROUPS } from './todo';
 import { inAppPath, sendJson } from './api';
-import { delegateSource } from './delegates';
 import DelegateDialog from './DelegateDialog';
 import TaskComments from './TaskComments';
 
@@ -77,9 +76,9 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherW
   const mayAct = mayLoad(user, 'actions', 'respond') || mayLoad(user, 'actions', 'create');
   // Comments and delegation are judged on the task's own project; writing and delegating both need `create`.
   const mayOn = (item, action) => mayLoad(user, 'actions', action, item.project_id ?? null);
-  // Only its holder hands a task over: the named person, or the role it waits for. Never an approval step.
-  const canDelegate = (item, mine) => isOpen(item) && item.workflow_step_instance_id == null && mayOn(item, 'create')
-    && (item.assigned_user_id != null ? mine : Number(item.delegated_to_user_id) !== Number(user?.id)) && delegateSource(user, item.project_id) != null;
+  // Only its holder hands a task over: the named person, or the role it waits for. Never something to approve.
+  const canDelegate = (item, mine) => isOpen(item) && item.workflow_step_instance_id == null && !item.decision && mayOn(item, 'create')
+    && (item.assigned_user_id != null ? mine : Number(item.delegated_to_user_id) !== Number(user?.id));
   const row = (item) => {
     const link = linkOf(item);
     const open = isOpen(item);
@@ -166,7 +165,7 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherW
       <ReasonDialog open={Boolean(rejecting)} title={L('reject')} message={rejecting && titleOf(rejecting)} confirmLabel={L('reject')}
         reasonRequired busy={busy != null} onCancel={() => setRejecting(null)} onConfirm={(reason) => decide(rejecting, 'reject', reason)} />
       {reasonDialog}
-      {delegating && <DelegateDialog item={delegating} title={titleOf(delegating)} user={user} source={delegateSource(user, delegating.project_id)} onCancel={() => setDelegating(null)}
+      {delegating && <DelegateDialog item={delegating} title={titleOf(delegating)} onCancel={() => setDelegating(null)}
         onDone={(name) => { setDelegating(null); setNotice(L('delegateDone', { name })); onChanged(); }} />}
     </>
   );
