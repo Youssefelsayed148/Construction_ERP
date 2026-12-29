@@ -40,7 +40,7 @@ The Traefik configuration is not part of this repository, so it could not be che
 | # | Who | Step | Command or action | Expected result | If it fails |
 |---|-----|------|-------------------|-----------------|-------------|
 | 9 | Operator | Take a fresh backup. | `sh backend/src/scripts/backup-daily.sh` | `BACKUP_OK <folder>` | Stop. Do not upgrade without it. |
-| 10 | Operator | Start the new version. Database changes are applied automatically. | `dc up -d --build` | `dc ps` shows backend and frontend healthy; `migrate` exited with code 0. | `dc logs --tail 100 migrate backend`, then **Rollback**. |
+| 10 | Operator | Start the new version. Database changes are applied automatically, including 0098 (`actions:respond`) and 0099 (site photo upload), which only add permissions. | `dc up -d --build` | `dc ps` shows backend and frontend healthy; `migrate` exited with code 0. | `dc logs --tail 100 migrate backend`, then **Rollback**. |
 | 11 | Operator | Health check. | `curl -fsS http://127.0.0.1:8090/api/health` and open the public address. | `"status":"ready"`; the sign-in page loads over https. | Rollback. |
 | 12 | Operator + Owner | Empty database only: create the first owner. The owner types the password. | `dc exec backend npm run admin:create` | `Owner account created: ...` and the owner can sign in. | The message says why; nothing is created on failure. |
 | 13 | Owner | Sign in, open a project, upload a file and download it again. | In the browser. | Works in English and Arabic. | Rollback. |

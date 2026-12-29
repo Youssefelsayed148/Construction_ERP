@@ -3281,3 +3281,24 @@ Checks on the merged code (private throwaway PostgreSQL 17, no Docker):
 | Upgrade rehearsal from 69dccde (live version) with staging data | preflight 0 problems; 7 applied, 152 already there, second run 0; row counts unchanged; `smoke:staging` passes |
 
 GitHub database job (PostgreSQL 16) failed on 88568ad and 6a2fb35 with 3 of 131 files; earlier local runs gave each file its own database and hid it. Fixed: the outbox delivered a claimed batch in no fixed order (application bug, `outboxDispatcher.claim`); the shared public API rate limit and leftover outbox events between suites (test setup); the retention formula in `finance-flows` counted requested releases (test). Whole suite run as GitHub does, one shared database: 131/131 files.
+
+## 2026-12-29 - Daily-work UI finished and checked (cloud session)
+
+- Branch `feature/daily-work-ui`, pushed, not deployed, no pull request. Summary, gaps and decisions: top of `STATE.md`. Form results: top of `docs/FORM_CHECK_FINDINGS.md`.
+
+Final checks, PostgreSQL 16 in a throwaway cluster (not Docker), Node 22:
+
+```
+lint:connections  491 different calls, 0 without a route, 0 not worked out, 30 checked by hand; 1074 backend routes
+i18n:check        ok
+i18n:parity       ok: 37 namespaces, 3603 English keys
+lint:guards       ok
+build             Compiled successfully (CI=true)
+jest.pg (form-round-trip|maintenance|report|scheduled|invoice|expense)   9 suites, 73 tests passed
+jest.pg (approval)                                                       5 suites, 41 tests passed
+jest.pg (policy|subcontract)                                             4 suites, 17 tests passed
+Playwright (normal, desktop+mobile)   74 passed, 2 failed, 538 skipped (need a live backend); the 2 (void-delete.spec) passed after the spec named its dialog: 6/6
+Role walk         25 roles, EN+AR, desktop+phone: 2,980 page views; with in-page tabs (desktop EN, phone AR): 2,070
+```
+
+Not run: the full backend and frontend unit suites (only the related files), Docker, PostgreSQL 17, a live or staging server, a real phone.

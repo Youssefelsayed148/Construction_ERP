@@ -1,19 +1,11 @@
-# 2026-12-28 - Daily-work UI: My Work, menu, phone layout, screen health (Claude Code) - STOPPED PART-WAY, PUSHED, NOT DEPLOYED
+# 2026-12-29 - Daily-work UI: finished and checked (Claude Code, cloud) - PUSHED, NOT DEPLOYED, NO PULL REQUEST
 
-## Continuation session (cloud), progress
-- [x] 1. Failing tests settled. The two Playwright specs were stale: commit aa7d2f0 turned project tabs into links and made `/site` open on "Today". Specs now follow the links (4/4 pass, desktop and mobile). Real bug from the same change fixed: the dashboard "no site report" alert now opens `/site?tab=reports`. `api-connections`: failure reproduced on 8e5b152 (16 calls not worked out); fixed by 54649e4, passes now, no change needed.
-- [x] 2. Related tests of the merged project pages: jest 553 + 7 pass, `project-button-grants` + `api-connections` 52 pass, build passes, Playwright desktop and mobile 72 passed, 144 skipped (need a live backend), 4 failed then fixed (4/4 on rerun). Fixed: `api-connections.js` could cut its `--json` output on Linux; two stale test fixtures (self-decision in formPayloads, grant-less session in restrict-delete).
-- [ ] 3. ui/forms review, merge, findings triage
-- [ ] 4. Accountants' project list
-- [ ] 5. Screens by role, EN/AR, desktop/phone
-- [ ] 6. Documents and final report
+Branch `feature/daily-work-ui`, from `main` after pull request 61. `ui/forms` is merged into it.
 
-## START HERE to continue (locally or in a remote session)
-1. Check out `feature/daily-work-ui` from GitHub; everything below is on it. No pull request is open. The unfinished form work is on `ui/forms` (17 files plus the live form runner in `frontend/e2e/`), not merged.
-2. Read this section and `docs/FORM_CHECK_FINDINGS.md`, then ask the owner which item under "Next" to start. The owner set all of them aside for later.
-3. A remote session needs its own throwaway PostgreSQL. In `backend/`: `TEST_PG=1 npx jest --config jest.pg.config.js <file>`; the CI workflow `.github/workflows/ci.yml` shows the settings. The helper scripts and database used so far were on the owner's laptop only and are not needed.
-
-Branch `feature/daily-work-ui`, from `main` after pull request 61. The owner asked to finish items 1-4 and only note the rest.
+## START HERE
+1. Nothing is half done. The next step is the owner's: answer "Decisions needed", then say whether to open a pull request to `main` and deploy.
+2. Before deploying: `docs/LAUNCH_CHECKLIST.md` (migrations 0098 and 0099 only add permissions).
+3. Live form runner: `frontend/e2e/forms-live.config.js`, needs `E2E_FORMS_PG` and `E2E_FORMS_BUILD` (see the head of `forms-live.spec.js`).
 
 ## Done
 - [x] 1. Grouped menu, My Work as start page, search, project switcher, bell, links to the exact record, simpler project pages, phone layout, stock documents page (`/inventory/documents`), incident alert.
@@ -22,22 +14,15 @@ Branch `feature/daily-work-ui`, from `main` after pull request 61. The owner ask
 
 - [x] 3b. Project pages (merged from `ui/project`): buttons follow each route's grant, failed loads offer a retry, staff list and photo buttons, material quantities, milestone date can be cleared. Merged WITHOUT running tests on the combined code.
 
-## Unfinished: 4. live check of every form
-Stopped at the owner's request. Raw results are in `docs/FORM_CHECK_FINDINGS.md`: 106 forms run (73 without a reported problem), 82 dialogs run (6 without). They are not triaged. Likely real and worth checking first:
-- dates shown one day early when editing (asset, expense, invoice, employee, project, work order); commit 97f0372 on `ui/forms` addresses dates;
-- a double click saves two records in several dialogs; raw English server text or a browser alert when a save is refused; some fields cannot be cleared.
-`ui/forms` holds fixes 97f0372 (dates, optional amounts, employee status) and d3c83b1 (one shared dialog behaviour), and 40e0e15 (unfinished, unreviewed runner and a maintenance interval check). Merging it conflicts in `backend/src/routes/hr.js` only.
+- [x] 4. Every form checked in a real browser and triaged; see the top of `docs/FORM_CHECK_FINDINGS.md`.
+- [x] 5. The two stale Playwright specs and the `api-connections` test settled; related project-page tests run.
+- [x] 6. Project code-and-name list for `accountant_ar` (new invoice) and `accountant_ap` (new expense).
+- [x] 7. Every internal role (25) walked in English and Arabic on desktop and phone size, against a real test database. Fixed: project report in English, notification settings too wide on a phone, plus what the form reruns found.
 
-## Failing or unexplained, must be settled before merging to main
-- Playwright desktop on the project branch: `procurement-workspace.spec.js:44` (Procurement tab not found) and `site-report-offline.spec.js:53` ("File Today's Report" not found). Cause unknown.
-- `api-connections.test.js` "every call of the frontend has a route" failed on the project branch (16 calls not worked out there); the merged `ui/connections` resolved those 16, not re-run since.
-
-## Next - noted by the owner for later, do NOT start without being asked
-- [ ] Run the related tests for the merged project pages (the owner asked not to run them now): Handover, HSE, QHSE, SiteManagement, ProjectDocuments, TransmittalsTab, formPayloads, ProjectPageStates, App.routes, roleTabs, PageSmokeMatrix, `project-button-grants`, `api-connections`, build, Playwright desktop and mobile. After merging `ui/forms`: `form-round-trip.pg`, HR, assets, maintenance, documents, common dialogs.
-- [ ] 5. Finish the form check: triage `docs/FORM_CHECK_FINDINGS.md`, merge `ui/forms`, fix what is confirmed, rerun the affected forms.
-- [ ] 6. Go through the screens as different roles, EN and AR, desktop and phone size, against a real database. Do this before any deployment: so far the new design was tested piece by piece.
-- [ ] 7. Update `docs/ROLES_AND_APPROVALS.md`, `docs/LAUNCH_CHECKLIST.md` (migrations 0098, 0099), `docs/CLOSEOUT_LOG.md`, `docs/CLOSEOUT_PROGRESS.md`; remove the helper worktrees (delete the `node_modules` junctions first), drop the `qdb_*` databases, stop the private test database; full final report.
-- [ ] 8. Project list for the accountants (APPROVED 2026-12-28, build later): project code and name only for `accountant_ar` (creating invoices) and `accountant_ap` (creating expenses). No budget, contract value or project pages. Today `accountant_ar` cannot create an invoice from the Invoices page, and `accountant_ap` saves expenses without a project. Places: `frontend/src/pages/Invoices.js` (`mayChoose`, `InvoiceModal`; it also fills the client from the chosen project), `frontend/src/pages/Expenses.js` (`mayChooseProject`), `frontend/src/pages/company/roleButtons.test.js`.
+## Checks run (throwaway PostgreSQL 16; detail in `docs/CLOSEOUT_LOG.md`)
+- Related jest files (frontend, backend mock and real database) pass; `lint:guards`, `lint:connections`, `i18n:check`, `i18n:parity`, build pass.
+- Playwright desktop and mobile: 74 passed, 2 failed then fixed (6/6), 538 skipped (need a live backend).
+- Not run: full unit suites, Docker, PostgreSQL 17, a live or staging server, a real phone, a native Arabic reader.
 
 ## Backend features without a screen (owner: note them, do NOT build)
 | Screen | What it is for | Roles that hold create/edit/approve today |
@@ -62,16 +47,21 @@ Stopped at the owner's request. Raw results are in `docs/FORM_CHECK_FINDINGS.md`
 ## Decisions needed from the owner
 - May owner_ceo and coo decide agent requests? They can open them only (`backend/src/routes/agents.js:152`).
 - project_manager and site roles lack `assets:view` (cannot add equipment to a work order); owner_ceo and coo lack `docs:create` (cannot upload handover evidence); project_manager, projects_director and site_manager lack `reports:export`. Intended?
+- New invoice: should the client be filled from the project for `accountant_ar`, or checked by the server? Today it is chosen by hand and not checked against the project.
+- `accountant_ap` cannot change the project of an existing expense (the approval covered new ones). Keep?
+- Arabic-name fields are labelled in Arabic on the English screens. Keep?
+- From hardening, still open: approval limits per role, new role for each current user, finance owner for stock costing and labour posting, service supplier invoices without a purchase order, goods receipt without a separate inspection, off-server backup location, `TRUST_PROXY=2` on the VPS, removing seeded test accounts.
 
 ## Known smaller gaps
+- Forms: see "Real, not fixed" in `docs/FORM_CHECK_FINDINGS.md`.
+- The project report PDF is English only. The admin Replenishment list shows the raw policy key and value.
 - Search on Expenses, Legal and Payroll covers loaded rows only; the API has no search there.
 - API errors without an `error_code` appear in English in the Arabic UI; HR tables have no phone card layout.
 - `insufficient_stock` from `routes/warehouses.js`, `routes/workorders.js` and `services/procurementService.js` carries no quantities.
 - The demo script's change for the first-password rule was not run against a demo database.
 
 ## Last session
-2026-12-28, Claude Code. Stopped at the owner's request to shut the laptop down; both branches pushed. Local leftovers on that laptop only: worktrees in `.claude/worktrees`, a private test database, `qdb_*` databases (item 7).
-
+2026-12-29, Claude Code in a cloud container. Test databases were throwaway and removed. Left on the owner's laptop from the earlier session: worktrees in `.claude/worktrees`, a private test database, `qdb_*` databases.
 
 # 2026-12-28 - Hardening: roles, approvals, notifications, tabs, finance, stock, launch (Claude Code) - CODE COMPLETE, NOT DEPLOYED
 

@@ -1,4 +1,42 @@
-# Live form check - raw findings (2026-12-28, UNFINISHED)
+# Live form check
+
+## Triage (2026-12-29)
+
+`ui/forms` is merged. The forms with findings were rerun on the merged code and after each fix. The raw list further down is the original, older run.
+
+**Real, fixed**
+- Dates shown a day early when editing; optional amounts and employee status (from `ui/forms`).
+- A double click saved two records.
+- Browser alerts and raw server English on a refused save.
+- Inline forms had no visible labels.
+- Emptied fields stayed stored on edit (assets, maintenance, organizations, variations, recipes, cost codes, client contracts).
+- An empty required field went to the server with no message.
+- Admin, budget, forecast and safety record forms kept the last entry after saving.
+- A typed site-visit action item was lost unless "+" was pressed.
+- English in Arabic: safety checklist, priority "normal", built-in document categories.
+- Found by the reruns: the subcontract work-verification list was refused to everyone; the approval limits list did not load.
+
+**False alarms or intended**
+- A posted invoice cannot change its amount (ledger rule).
+- One daily report per project per day; one attendance per employee per day; one payroll period per month; one quote per vendor; one delegation per pair.
+- Rfq invite (3 rows) and bulk units (16 rows) from one double click: one request each, one row per vendor or unit.
+- "Arabic label in English: الاسم العربي" and similar: the Arabic-name fields are deliberately labelled in Arabic. Confirm with the owner.
+- "English option in Arabic": names typed by users or in the test data (work packages, vendors, locations).
+- Tax ID is the company's tax number, not a database id. Commitment adjustment reason is stored (`commitment_adjustments`).
+- Payroll and invoice-payment windows stay open on purpose to show the result.
+
+**Real, not fixed**
+- Some fields ask for a database number: document project location and organizations, certificate linked document and MIR, payment batch supplier invoice, budget and forecast cost code.
+- Client contract retention and advance % cannot be emptied (type 0).
+- The posted-invoice edit window still offers the amount.
+- Numbering revision prefix (max 5) and maintenance interval (whole number) are only checked by the server.
+- A few file pickers and the RFI work package have visible text that is not linked to the field for screen readers.
+
+**Not verified by the runner**
+- Retention release, schedule resource assignment (no resource in the test data), BOQ item reopen, stock issue and adjustment (moved to `/inventory/documents`; the page was opened, not submitted). Their server rules have their own tests.
+- New project wizard: the runner cannot finish it; checked separately in English and Arabic, project created.
+
+## Raw findings of the first run (2026-12-28)
 
 Produced by the runner on branch `ui/forms` (`frontend/e2e/forms-live.spec.js`, `forms-dialogs.spec.js`): every form is filled in a real browser against a throwaway PostgreSQL and compared with what was stored. The run was stopped part-way at the owner's request.
 

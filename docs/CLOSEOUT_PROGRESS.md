@@ -1965,3 +1965,7 @@ Implementation 854e8bd and LF checkpoint 855ee52 committed. Pilot migrate exited
 
 - Code complete on `closeout/batch-a-to-6`, local only. Done, not done, decisions and gaps: top of `STATE.md`. Results: end of `docs/CLOSEOUT_LOG.md`.
 - New reference: `docs/ROLES_AND_APPROVALS.md` (tabs of every role, approval chains).
+
+## 2026-12-29 - Daily-work UI finished and checked (cloud session)
+
+- Branch `feature/daily-work-ui`, pushed, not deployed, no pull request. Summary, gaps and decisions: top of `STATE.md`. Form results: top of `docs/FORM_CHECK_FINDINGS.md`.

@@ -4,6 +4,8 @@ What each role sees, read from the running application on 2026-12-28 by signing 
 Every internal role also has Notification preferences and Change password. The server checks every request again; hiding a tab is not the protection.
 To print the current permissions: `npm --prefix backend run report:access -- --matrix`.
 
+Updated 2026-12-29 (branch `feature/daily-work-ui`, not deployed): every role now starts on My Work and the menu is grouped. Migration 0098 adds `actions:respond` (answer and finish one's own tasks) and 0099 lets `site_manager` and `construction_manager` upload photos. All 25 current internal roles were walked again, English and Arabic, desktop and phone.
+
 ## Current roles (34)
 
 | Role | Main tabs | Tabs inside a project |
