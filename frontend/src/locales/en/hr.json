@@ -50,5 +50,37 @@
     "days2": "Days",
     "onLeave": "On Leave",
     "terminated": "Terminated"
-  }
+  },
+  "leaves": {
+    "tab": "Leave",
+    "add": "New leave request",
+    "empty": "No leave requests yet.",
+    "type": "Leave type",
+    "from": "First day",
+    "to": "Last day",
+    "period": "Dates",
+    "days": "Days",
+    "reason": "Reason",
+    "reasonHint": "Only people with access to HR see this.",
+    "reviewedBy": "Decided by",
+    "allEmployees": "All employees",
+    "allStatuses": "All statuses",
+    "approve": "Approve",
+    "reject": "Reject",
+    "confirmApprove": "Approve the leave of {name}, {from} to {to}? This cannot be changed afterwards.",
+    "confirmReject": "Reject the leave of {name}, {from} to {to}? This cannot be changed afterwards.",
+    "saved": "Leave request saved. It waits for a decision.",
+    "approved": "Leave approved.",
+    "rejected": "Leave rejected.",
+    "datesInverted": "The last day is before the first day.",
+    "types": {
+      "annual": "Annual",
+      "casual": "Casual",
+      "sick": "Sick",
+      "maternity": "Maternity",
+      "unpaid": "Unpaid",
+      "other": "Other"
+    }
+  },
+  "departments": "Departments"
 }

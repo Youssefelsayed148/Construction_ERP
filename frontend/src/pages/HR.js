@@ -9,8 +9,11 @@ import ConfirmDialog from '../components/common/ConfirmDialog';
 import { ErrorState } from '../components/common/States';
 import { authService } from '../services/api';
 import { mayLoad } from '../utils/access';
-import { mayAct, useSideList } from './company/shared';
-import { Search, Plus, Edit, Eye, Trash2, Users, Calendar, Clock, HardHat, DollarSign, X } from 'lucide-react';
+import { DEPARTMENT_WRITERS, mayAct, useSideList } from './company/shared';
+import { canAccessAdminArea } from './AdminWorkspace';
+import Departments from './company/Departments';
+import LeavesTab from './hr/LeavesTab';
+import { Search, Plus, Edit, Eye, Trash2, Users, Calendar, CalendarOff, Clock, Network, HardHat, DollarSign, X } from 'lucide-react';
 import { formatCurrency, formatDate, localizedName } from '../utils/formatters';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -44,15 +47,18 @@ const SKILL_LABELS = {
 const TABS = [
   { key: 'employees', icon: Users, label_en: 'Employees', label_ar: 'الموظفين' },
   { key: 'attendance', icon: Calendar, label_en: 'Attendance', label_ar: 'الحضور' },
+  { key: 'leaves', icon: CalendarOff, labelKey: 'hr.leaves.tab' },
   { key: 'laborers', icon: HardHat, label_en: 'Daily Laborers', label_ar: 'عمال يومية' },
   { key: 'payments', icon: DollarSign, label_en: 'Labor Payments', label_ar: 'مدفوعات العمال' },
 ];
 
-const TAB_KEYS = TABS.map((tab) => tab.key);
-
 function HR() {
   const { t, locale } = useLocale();
-  const [activeTab, setActiveTab] = useUrlTab(TAB_KEYS, 'employees');
+  const user = authService.getCurrentUser();
+  // HR keeps the departments but has no administration area; the others find them there, on the company page.
+  const withDepartments = mayAct(user, 'organizations', 'edit', DEPARTMENT_WRITERS) && !canAccessAdminArea(user, 'company');
+  const tabs = withDepartments ? [...TABS, { key: 'departments', icon: Network, labelKey: 'hr.departments' }] : TABS;
+  const [activeTab, setActiveTab] = useUrlTab(tabs.map((tab) => tab.key), 'employees');
 
   return (
     <div className="page-container">
@@ -67,11 +73,13 @@ function HR() {
 
       <div className="level-line" />
 
-      <TabBar items={TABS.map((tab) => ({ key: tab.key, icon: tab.icon, label: localizedName(tab, locale, ['label']) }))}
+      <TabBar items={tabs.map((tab) => ({ key: tab.key, icon: tab.icon, label: tab.labelKey ? t(tab.labelKey) : localizedName(tab, locale, ['label']) }))}
         active={activeTab} onSelect={setActiveTab} label={t('hr.title')} />
 
       {activeTab === 'employees' && <EmployeesTab locale={locale} t={t} />}
       {activeTab === 'attendance' && <AttendanceTab locale={locale} t={t} />}
+      {activeTab === 'leaves' && <LeavesTab user={user} />}
+      {activeTab === 'departments' && <Departments user={user} />}
       {activeTab === 'laborers' && <LaborersTab locale={locale} t={t} />}
       {activeTab === 'payments' && <LaborPaymentsTab locale={locale} t={t} />}
     </div>

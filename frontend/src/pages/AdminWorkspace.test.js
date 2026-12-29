@@ -184,7 +184,7 @@ describe('R5 administrative workspaces', () => {
     expect(permittedAdminAreas(signIn('document_controller', ['docs:view', 'docs:edit']))).toEqual(['numbering']);
     expect(permittedAdminAreas(signIn('site_engineer', ['docs:view', 'materials:view']))).toEqual([]);
     expect(permittedAdminAreas(signIn('hr_manager', ['users:view', 'users:edit', 'organizations:view', 'organizations:edit']))).toEqual([]);
-    expect(permittedAdminAreas(signIn('coo', ['users:view', 'organizations:view']))).toEqual(['organizations', 'users', 'roles-matrix']);
+    expect(permittedAdminAreas(signIn('coo', ['users:view', 'organizations:view']))).toEqual(['organizations', 'company', 'users', 'roles-matrix']);
     expect(permittedAdminAreas(signIn('client_executive', ['docs:view', 'docs:edit']))).toEqual([]);
   });
 

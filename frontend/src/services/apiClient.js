@@ -85,6 +85,8 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'schedule_activity_not_found', 'schedule_link_self', 'schedule_link_activity_invalid', 'schedule_link_exists', 'schedule_link_circle', 'schedule_link_not_found',
   'schedule_calendar_exists', 'schedule_calendar_invalid', 'schedule_import_invalid', 'schedule_import_empty', 'schedule_import_header',
   'schedule_import_unclosed_quote', 'schedule_import_too_many', 'work_package_unmatched', 'wbs_code_exists', 'wbs_node_in_use', 'wbs_node_not_found',
+  'leave_dates_inverted', 'leave_already_decided', 'leave_own_request', 'department_not_found', 'department_code_taken', 'department_ref_missing', 'department_parent_self',
+  'department_parent_cycle', 'bilingual_pair_required', 'organization_not_found', 'bank_account_not_found', 'bank_account_ident_required', 'bank_account_duplicate', 'bank_account_primary_taken', 'bank_account_wrong_organization',
 ]);
 
 function withAuthHeaders(options) {

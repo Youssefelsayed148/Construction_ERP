@@ -33,6 +33,8 @@ export const authApi = {
       body: JSON.stringify(data),
     }),
 
+  logoutAll: () => request('/auth/logout-all', { method: 'POST', headers: headers() }),
+
   changePassword: (currentPassword, newPassword) =>
     request('/auth/change-password', {
       method: 'POST',

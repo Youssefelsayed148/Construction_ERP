@@ -9,6 +9,62 @@
     "passwordReset": "Temporary password set. Give it to the user privately: they must choose their own at the next sign-in."
   },
   "organizations": { "title": "Organizations" },
+  "company": {
+    "title": "Company",
+    "description": "The company's own details, its departments and the bank accounts of organizations.",
+    "tabs": {
+      "profile": "Company details",
+      "departments": "Departments",
+      "banks": "Bank accounts"
+    },
+    "profile": {
+      "nameEn": "Legal name (English)",
+      "nameAr": "Legal name (Arabic)",
+      "crNo": "Commercial register number",
+      "taxId": "Tax number",
+      "phone": "Phone",
+      "email": "Email",
+      "addressEn": "Address (English)",
+      "addressAr": "Address (Arabic)",
+      "currency": "Currency",
+      "currencyHint": "Three letters, for example EGP.",
+      "empty": "The company details have not been entered yet.",
+      "saved": "Company details saved."
+    },
+    "departments": {
+      "add": "Add department",
+      "edit": "Edit department",
+      "code": "Code",
+      "nameEn": "Name (English)",
+      "nameAr": "Name (Arabic)",
+      "parent": "Part of",
+      "head": "Head of department",
+      "none": "None",
+      "active": "In use",
+      "empty": "No departments yet.",
+      "saved": "Department saved."
+    },
+    "banks": {
+      "add": "Add bank account",
+      "edit": "Edit bank account",
+      "organization": "Organization",
+      "allOrganizations": "All organizations",
+      "organizationHint": "For the company's own account, first add the company to the organizations.",
+      "bank": "Bank",
+      "iban": "IBAN",
+      "accountNo": "Account number",
+      "currency": "Currency",
+      "primary": "Main account",
+      "makePrimary": "Make main account",
+      "confirmPrimary": "Make this account at {bank} the main account of {organization}? It replaces the current main account.",
+      "primarySaved": "Main account changed.",
+      "empty": "No bank accounts yet.",
+      "saved": "Bank account saved.",
+      "numberHint": "Enter an IBAN, an account number, or both.",
+      "numberMissing": "Enter an IBAN or an account number.",
+      "masked": "Only the last four characters are shown in this list."
+    }
+  },
   "users": { "projectsHint": "This person can open only the projects ticked here. You can change this later under Project access.", "portalHint": "After saving, use Project access to choose the project and the organization.", "noProjectYet": "Account created. This person cannot open any project yet: use Project access in the list.", "title": "Users and roles", "resetTitle": "Reset the password of {name}", "passwordHint": "At least 12 characters. Give it to the user privately: they must choose their own at the first sign-in.", "resetHint": "At least 12 characters. It is not shown again, and it ends every open session of this user." },
   "delegations": { "title": "Delegations" },
   "approvalLimits": { "title": "Approval limits" },

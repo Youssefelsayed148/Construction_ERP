@@ -16,6 +16,7 @@ import Invoices from '../Invoices';
 import Payroll from '../Payroll';
 import HR from '../HR';
 import Projects from '../Projects';
+import CompanyRecords from '../CompanyRecords';
 import Reservations from '../Reservations';
 import AgentActivity from '../AgentActivity';
 import ProcurementReview from '../ProcurementReview';
@@ -69,6 +70,17 @@ const PAGES = [
     remove: [label('common.delete'), ['hr:delete'], TOP],
   }],
   ['Attendance', HR, 'hr:view', '/?tab=attendance', {}, { add: [text('hr.system.recordAttendance'), ['hr:create']] }],
+  ['Leave requests', HR, 'hr:view', '/?tab=leaves', { '/hr/leaves': [{ id: 1, status: 'pending' }] }, {
+    add: [text('hr.leaves.add'), ['hr:create']], decide: [text('hr.leaves.approve'), ['hr:edit'], [...TOP, 'hr_manager']],
+  }],
+  ['Company details', CompanyRecords, 'organizations:view', '/', { '/organizations/company': [{ id: 1 }] }, { save: [text('common.save'), ['organizations:create'], TOP] }],
+  ['Departments', CompanyRecords, 'organizations:view', '/?tab=departments', { '/organizations/departments': [{ id: 1, is_active: true }] }, {
+    add: [text('departments.add'), ['organizations:create'], [...TOP, 'hr_manager']], edit: [text('common.edit'), ['organizations:edit'], [...TOP, 'hr_manager']],
+  }],
+  ['Bank accounts', CompanyRecords, 'organizations:view', '/?tab=banks', { '/organizations/bank-accounts': [{ id: 1, organization_id: 2, bank_name: 'CIB' }] }, {
+    add: [text('banks.add'), ['organizations:create'], [...TOP, 'finance_manager', 'accountant_ap']],
+    edit: [text('common.edit'), ['organizations:edit'], [...TOP, 'finance_manager', 'accountant_ap']], primary: [text('banks.makePrimary'), ['organizations:edit'], [...TOP, 'finance_manager', 'accountant_ap']],
+  }],
   ['Laborers', HR, 'hr:view', '/?tab=laborers', { '/hr/laborers': [{ id: 1 }] }, master('hr', 'hr.system.addLaborer')],
   ['Labour payments', HR, 'hr:view', '/?tab=payments', {}, { add: [text('hr.system.addPayment'), ['hr:create', 'projects:view']] }],
   ['Projects', Projects, 'projects:view', '/', {}, { add: [text('projects.system.newProject'), ['projects:create']] }],
@@ -236,15 +248,19 @@ describe('side lists, statuses and failed loads', () => {
   });
 
   test.each([['Expenses', Expenses, { id: 1, description: 'Site fuel', amount: '1' }, 'fuel'], ['Legal', Legal, { id: 1, title: 'Permit 12' }, 'permit'],
-    ['Payroll', Payroll, { id: 1, month: 3, year: 2026 }, 'march']])('%s search filters the loaded rows, as its API has no search', async (_name, Page, row, wanted) => {
-    answer = () => ok([row]);
+    ['Payroll', Payroll, { id: 1, month: 3, year: 2026 }, 'march']])('%s search asks the server for the whole list', async (_name, Page, row, wanted) => {
+    // The server knows the wanted word only; the screen shows what it answers.
+    const asked = (path) => new URL(path, 'http://x').searchParams.get('search');
+    answer = (path) => ok(asked(path) && asked(path) !== wanted ? [] : [row]);
     await open(<Page />);
     const type = (value) => act(async () => {
       const input = container.querySelector('.search-box input');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
       input.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 350));
     });
     await type(wanted);
+    expect(global.fetch.mock.calls.some(([url]) => String(url).includes(`search=${wanted}`))).toBe(true);
     expect(container.querySelectorAll('tr[data-item-id]')).toHaveLength(1);
     await type('zzz');
     expect(container.querySelectorAll('tr[data-item-id]')).toHaveLength(0);

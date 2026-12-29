@@ -75,4 +75,27 @@ describe('own password screen', () => {
     expect(window.location.pathname).toBe('/supplier-portal');
     expect(authService.getCurrentUser().must_change_password).toBe(false);
   });
+
+  test('signs out everywhere after a confirmation, and stays signed in when the server refuses', async () => {
+    await open('/account/password');
+    const button = (scope) => [...document.querySelectorAll(`${scope} button`)].find(item => item.textContent === 'auth.signOutAll.action');
+    const confirm = async () => {
+      act(() => button('section').click());
+      await act(async () => { button('[role="dialog"]').click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    };
+    window.fetch = jest.fn(async () => response(500, { success: false, error: 'raw', error_code: 'internal_error' }));
+    act(() => button('section').click());
+    expect(window.fetch).not.toHaveBeenCalled();
+    act(() => [...document.querySelectorAll('[role="dialog"] button')].find(item => item.textContent === 'common.cancel').click());
+    await confirm();
+    expect(container.querySelector('section [role="alert"]').textContent).toBe('errors.serverError');
+    expect(localStorage.getItem('token')).not.toBeNull();
+
+    window.fetch = jest.fn(async () => response(200, { success: true }));
+    await confirm();
+    expect(String(window.fetch.mock.calls[0][0])).toContain('/auth/logout-all');
+    expect(window.fetch.mock.calls[0][1].method).toBe('POST');
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(window.location.pathname).toBe('/login');
+  });
 });
