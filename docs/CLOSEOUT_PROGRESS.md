@@ -1977,3 +1977,7 @@ Implementation 854e8bd and LF checkpoint 855ee52 committed. Pilot migrate exited
 ## 2026-12-29 - Pull request 62 and owner approvals 1-5
 
 - Draft pull request 62 (`feature/daily-work-ui` to `main`). Migration 0100 gives the approved permissions; two names-only lists; a payment claim picks its contract. Not merged, not deployed. Details: top of `STATE.md`.
+
+## 2026-12-29 - All remaining screens and small fixes (owner approved)
+
+- The screens and fixes listed as items 12 to 14 at the top of `STATE.md`, on `feature/daily-work-ui` (pull request 62). Migrations 0101 and 0104. Not merged, not deployed.

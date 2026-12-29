@@ -4,7 +4,7 @@ Branch `feature/daily-work-ui`, from `main` after pull request 61.
 
 ## START HERE
 1. Nothing is half done. The next step is the owner's: review and merge pull request 62 to `main`, answer "Decisions needed", then say whether to deploy.
-2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. The new migrations are 0098, 0099 and 0100 (permissions only).
+2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. New migrations: 0098, 0099, 0100 (permissions), 0101 and 0104 (new columns and one wider status check).
 3. Live form runner: `frontend/e2e/forms-live.config.js`, needs `E2E_FORMS_PG` and `E2E_FORMS_BUILD` (see the head of `forms-live.spec.js`).
 
 ## Done
@@ -19,14 +19,21 @@ Branch `feature/daily-work-ui`, from `main` after pull request 61.
 - [x] 9. Lists instead of typed numbers (documents, certificates, payment batch, cost codes); the amount of a posted invoice is locked; the server checks that an invoice's client belongs to the project.
 - [x] 10. Server faults found and fixed on the way: a project seat could create a company warehouse or record a guarantee on another project's contract; a voided credit note left a part-paid invoice marked paid; a location could be placed under itself or deleted while in use; a refused work completion left its quantity pending.
 - [x] 11. Owner approvals of 2026-12-29 (migration 0100): CEO and COO create accounts; CEO, COO and project managers add warehouses and transfer stock (new permission `warehouses:manage`, no other stock postings); site managers and site engineers add locations; project and contracts managers withdraw claims and close guarantees and insurances; the accountants void credit notes and cancel payment batches; names-only lists of supplier invoices and cost codes. A new payment claim picks its contract from a list.
+- [x] 12. **All remaining screens** (owner approved 2026-12-29): subcontractor payment certificates and contract parties (`Operations > Contracts`); document submit and replace; leave requests (HR); company details, departments, bank accounts (`/company`); sign out everywhere (`/account/password`); activity and milestone links, working calendars, CSV import, work breakdown (`Schedule`); task comments and delegation (My Work); stock lots and unit conversions (`/warehouses`).
+- [x] 13. **Small fixes**: cancel a draft transfer; nobody verifies their own completed work (top roles may, with a written reason); Arabic project PDF; server search on Expenses, Legal, Payroll; readable replenishment list; form gaps. Migrations 0101 (certificate maker) and 0104 (transfer cancel); 0102 and 0103 were not needed and stay unused.
+- [x] 14. Server faults fixed on the way: overpaying a subcontract through two open certificates; certifying one's own certificate; full bank account numbers sent to every reader of organizations; circular or cross-project schedule links; an import that skipped bad rows silently; task comments open to people outside the task; English PDFs without their table; a replenishment edit that erased its limits.
 
 ## Checks run
 See the end of `docs/CLOSEOUT_LOG.md`. The full suites and the Docker image test run in CI on pull request 62: check its latest result. Not run here: full suites, Docker, PostgreSQL 17, a live or staging server, a real phone, a native Arabic reader.
 
-## Backend features still without a screen (owner: list only)
-Leave requests; stock lots and unit conversions; subcontractor payment certificates; contract parties; WBS; schedule links, calendars and import; task comments and delegation; document submit and supersede; company profile, departments and bank accounts; sign out everywhere.
-
 ## Decisions needed from the owner
+- Subcontractor certificates: should `finance_manager` mark them paid (today commercial_manager, coo, owner_ceo, project_manager)? May one person certify and pay? Is a cancel step wanted? A certified but wrong one cannot be undone, and it closes payment applications for that subcontract.
+- Which subcontractor route stays: certificates book project cost but not the ledger; payment applications the reverse (`docs/LAUNCH_REMAINING.md` D6).
+- Leave: owner_ceo and coo only read it, so the HR manager's own leave needs an `owner` or `admin`. Give them the decision?
+- Bank accounts: should `finance_manager` edit and `accountant_ap` see them? The API names both, neither has the grant.
+- Work breakdown: may planning_engineer edit and project_manager delete parts?
+- Handing over a task: most roles hold the permission but can read no list of people. A names-only list for them?
+- Own quantity in Quantity review: a top role has no override there, unlike completed work. Same rule?
 - May owner_ceo and coo decide agent requests? They can open them only (`backend/src/routes/agents.js:152`).
 - project_manager and site roles lack `assets:view`; owner_ceo and coo lack `docs:create`; project_manager, projects_director and site_manager lack `reports:export`. Intended?
 - `accountant_ap` cannot change the project of an existing expense. Keep?
@@ -34,12 +41,11 @@ Leave requests; stock lots and unit conversions; subcontractor payment certifica
 - From hardening, still open: approval limits per role, new role for each current user, finance owner for stock costing and labour posting, service supplier invoices without a purchase order, goods receipt without a separate inspection, off-server backup location, `TRUST_PROXY=2` on the VPS, removing seeded test accounts.
 
 ## Known smaller gaps
+- Not checked on the server: the project named when a task is created by hand; the project of employees in HR edits and attendance; phase, location and BOQ item of a schedule activity. A storekeeper limited to one project can edit company-wide unit conversions.
+- Working calendars cannot be edited or deleted and do not change calculated dates. No screen edits or deletes one activity. New task comments send no notification. Overlapping leave is accepted.
 - Forms: see "Real, not fixed" in `docs/FORM_CHECK_FINDINGS.md`.
-- A draft stock transfer cannot be cancelled (no API). Verifying a work order completion has no self-approval check.
 - technical_office_engineer cannot open the project's Operations pages, so does not see guarantees.
 - A project_manager can add a portal person only when an administrator linked that person to the organization before.
-- The project report PDF is English only. The admin Replenishment list shows the raw policy key and value.
-- Search on Expenses, Legal and Payroll covers loaded rows only; the API has no search there.
 - API errors without an `error_code` appear in English in the Arabic UI; HR tables have no phone card layout.
 - The demo script's change for the first-password rule was not run against a demo database.
 
