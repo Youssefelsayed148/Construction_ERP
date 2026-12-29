@@ -6,6 +6,8 @@ To print the current permissions: `npm --prefix backend run report:access -- --m
 
 Updated 2026-12-29 (branch `feature/daily-work-ui`, not deployed): every role now starts on My Work and the menu is grouped. Migration 0098 adds `actions:respond` (answer and finish one's own tasks) and 0099 lets `site_manager` and `construction_manager` upload photos. All 25 current internal roles were walked again, English and Arabic, desktop and phone.
 
+**Which projects a person sees** (owner approval 2026-12-29). Project and site staff see only their assigned projects; owner, admin, CEO, COO, finance, HR and the other head-office roles see all. A new account of a project or site role starts without a project until one is chosen. Existing people keep what they have until an owner, admin, CEO or COO gives them a project with "Only the projects assigned to this person" ticked. Set it on the project page ("Who can open this project") or in Administration > Users > Project access. No role's permissions changed. New screens follow the existing permissions: Warehouses (`warehouses:view`), Quantity review, Guarantees and insurances (`commercial:view`).
+
 ## Current roles (34)
 
 | Role | Main tabs | Tabs inside a project |

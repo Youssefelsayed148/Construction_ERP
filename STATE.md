@@ -1,63 +1,50 @@
-# 2026-12-29 - Daily-work UI: finished and checked (Claude Code, cloud) - PUSHED, NOT DEPLOYED, NO PULL REQUEST
+# 2026-12-29 - Daily-work UI and the essential screens (Claude Code, cloud) - PUSHED, NOT DEPLOYED, NO PULL REQUEST
 
-Branch `feature/daily-work-ui`, from `main` after pull request 61. `ui/forms` is merged into it.
+Branch `feature/daily-work-ui`, from `main` after pull request 61.
 
 ## START HERE
 1. Nothing is half done. The next step is the owner's: answer "Decisions needed", then say whether to open a pull request to `main` and deploy.
-2. Before deploying: `docs/LAUNCH_CHECKLIST.md` (migrations 0098 and 0099 only add permissions).
+2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. The only new migrations are 0098 and 0099 (permissions only); the screens below needed none.
 3. Live form runner: `frontend/e2e/forms-live.config.js`, needs `E2E_FORMS_PG` and `E2E_FORMS_BUILD` (see the head of `forms-live.spec.js`).
 
 ## Done
-- [x] 1. Grouped menu, My Work as start page, search, project switcher, bell, links to the exact record, simpler project pages, phone layout, stock documents page (`/inventory/documents`), incident alert.
-- [x] 2. Approved access, server side: `actions:respond` (0098), photo upload for site_manager and construction_manager (0099), names-only staff list `GET /api/projects/assignable-people`.
-- [x] 3a. Company pages, administration and dashboard; every frontend call has a backend route (`npm run lint:connections`, also a CI step).
+- [x] 1. Grouped menu, My Work, search, project switcher, bell, simpler project pages, phone layout, stock documents page; every form and all 25 internal roles checked in a browser.
+- [x] 2. Approved access: `actions:respond` (0098), photo upload (0099), names-only staff list, project code-and-name list for the accountants.
+- [x] 3. **Project access per user**: card on the project page, "Project access" in Administration > Users, project choice when creating an account, portal people linked to their organization. New project and site staff start with no project; existing users keep what they have until someone limits them.
+- [x] 4. **Warehouses and stock transfers** (`/warehouses`).
+- [x] 5. **Project locations**: add, edit, deactivate, delete (`Site > Locations`).
+- [x] 6. **Quantity review**: approve, reject, certify; waiting count in My Work.
+- [x] 7. **Guarantees and insurances**, with in-app reminders 30 days before, 7 days before and on expiry (`services/commercialExpiry.js`).
+- [x] 8. **Payment application reject/withdraw, credit note void, payment batch cancel.**
+- [x] 9. Lists instead of typed numbers (documents, certificates, payment batch, cost codes); the amount of a posted invoice is locked; the server checks that an invoice's client belongs to the project.
+- [x] 10. Server faults found and fixed on the way: a project seat could create a company warehouse or record a guarantee on another project's contract; a voided credit note left a part-paid invoice marked paid; a location could be placed under itself or deleted while in use; a refused work completion left its quantity pending.
 
-- [x] 3b. Project pages (merged from `ui/project`): buttons follow each route's grant, failed loads offer a retry, staff list and photo buttons, material quantities, milestone date can be cleared. Merged WITHOUT running tests on the combined code.
+## Checks run
+See the end of `docs/CLOSEOUT_LOG.md`. Not run: full unit suites, Docker, PostgreSQL 17, a live or staging server, a real phone, a native Arabic reader.
 
-- [x] 4. Every form checked in a real browser and triaged; see the top of `docs/FORM_CHECK_FINDINGS.md`.
-- [x] 5. The two stale Playwright specs and the `api-connections` test settled; related project-page tests run.
-- [x] 6. Project code-and-name list for `accountant_ar` (new invoice) and `accountant_ap` (new expense).
-- [x] 7. Every internal role (25) walked in English and Arabic on desktop and phone size, against a real test database. Fixed: project report in English, notification settings too wide on a phone, plus what the form reruns found.
-
-## Checks run (throwaway PostgreSQL 16; detail in `docs/CLOSEOUT_LOG.md`)
-- Related jest files (frontend, backend mock and real database) pass; `lint:guards`, `lint:connections`, `i18n:check`, `i18n:parity`, build pass.
-- Playwright desktop and mobile: 74 passed, 2 failed then fixed (6/6), 538 skipped (need a live backend).
-- Not run: full unit suites, Docker, PostgreSQL 17, a live or staging server, a real phone, a native Arabic reader.
-
-## Backend features without a screen (owner: note them, do NOT build)
-| Screen | What it is for | Roles that hold create/edit/approve today |
-|---|---|---|
-| Leave requests | Ask for, approve and see staff leave | hr_manager |
-| Warehouses and transfers | Add or edit a warehouse, move stock between warehouses, see its movements | storekeeper |
-| Stock lots and unit conversions | Batches with expiry; bag/ton style conversions | storekeeper |
-| Project locations | Add or edit buildings, floors and zones | project_manager, construction_manager, planning_engineer, technical_office_engineer |
-| Quantity measurements | Record measured work and review it | record: site_engineer, site_manager, quantity_surveyor, construction_manager, project_manager; review: quantity_surveyor, construction_manager, project_manager, coo, owner_ceo |
-| Subcontractor payment certificates | Raise and approve what a subcontractor is owed | raise: project_manager, contracts_manager, commercial_manager; approve: project_manager, commercial_manager, coo, owner_ceo |
-| Guarantees, insurances, contract parties | Track bonds and policies and their expiry | contracts_manager, commercial_manager, quantity_surveyor, project_manager, coo, owner_ceo |
-| Payment application reject/withdraw | Send back or take back a claim | commercial roles above (check the action per route) |
-| Credit note void, payment batch cancel | Undo a finance document before it is final | finance_manager, coo, owner_ceo |
-| WBS and work packages | Break the project into parts for planning and cost | not checked |
-| Schedule links, calendars, import | Order activities, set working days, load a programme | planning_engineer, project_manager |
-| Project role assignment | Give a user a role on one project | project_manager, projects_director, coo, owner_ceo |
-| Task comments and delegation | Discuss a task, hand it to someone else | roles with `actions:create` |
-| Document submit and supersede | Send a document for approval, replace an old one | document_controller, project_manager, technical_office_engineer (check the action per route) |
-| Company profile, departments, bank accounts | Company details used on documents and payments | not checked |
-| Sign out everywhere | End all of one's own sessions | every user |
+## Backend features still without a screen (owner: list only)
+Leave requests; stock lots and unit conversions; subcontractor payment certificates; contract parties; WBS; schedule links, calendars and import; task comments and delegation; document submit and supersede; company profile, departments and bank accounts; sign out everywhere.
 
 ## Decisions needed from the owner
+- Accounts: owner_ceo and coo cannot create user accounts; only the old `owner` and `admin` roles can. Allow them?
+- Warehouses: only storekeeper (and owner/admin) can add a warehouse or transfer stock; owner_ceo, coo and project_manager can only look. Intended?
+- Locations: site_manager and site_engineer cannot add them; only project_manager can delete. Intended?
+- Commercial: project_manager, contracts_manager and quantity_surveyor cannot withdraw claims or close guarantees/insurances; accountant_ap and accountant_ar cannot cancel batches or void credit notes. Intended?
+- accountant_ar cannot read supplier invoices and contracts_manager cannot read cost codes, so they still type the number there. Give a names-only list, like the project one?
 - May owner_ceo and coo decide agent requests? They can open them only (`backend/src/routes/agents.js:152`).
-- project_manager and site roles lack `assets:view` (cannot add equipment to a work order); owner_ceo and coo lack `docs:create` (cannot upload handover evidence); project_manager, projects_director and site_manager lack `reports:export`. Intended?
-- New invoice: should the client be filled from the project for `accountant_ar`, or checked by the server? Today it is chosen by hand and not checked against the project.
-- `accountant_ap` cannot change the project of an existing expense (the approval covered new ones). Keep?
+- project_manager and site roles lack `assets:view`; owner_ceo and coo lack `docs:create`; project_manager, projects_director and site_manager lack `reports:export`. Intended?
+- `accountant_ap` cannot change the project of an existing expense. Keep?
 - Arabic-name fields are labelled in Arabic on the English screens. Keep?
 - From hardening, still open: approval limits per role, new role for each current user, finance owner for stock costing and labour posting, service supplier invoices without a purchase order, goods receipt without a separate inspection, off-server backup location, `TRUST_PROXY=2` on the VPS, removing seeded test accounts.
 
 ## Known smaller gaps
-- Forms: see "Real, not fixed" in `docs/FORM_CHECK_FINDINGS.md`.
+- Forms: see "Real, not fixed" in `docs/FORM_CHECK_FINDINGS.md`. A new payment application still needs a typed contract number.
+- A draft stock transfer cannot be cancelled (no API). Verifying a work order completion has no self-approval check.
+- technical_office_engineer cannot open the project's Operations pages, so does not see guarantees.
+- A project_manager can add a portal person only when an administrator linked that person to the organization before.
 - The project report PDF is English only. The admin Replenishment list shows the raw policy key and value.
 - Search on Expenses, Legal and Payroll covers loaded rows only; the API has no search there.
 - API errors without an `error_code` appear in English in the Arabic UI; HR tables have no phone card layout.
-- `insufficient_stock` from `routes/warehouses.js`, `routes/workorders.js` and `services/procurementService.js` carries no quantities.
 - The demo script's change for the first-password rule was not run against a demo database.
 
 ## Last session

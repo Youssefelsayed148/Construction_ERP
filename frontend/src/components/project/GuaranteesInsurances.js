@@ -132,11 +132,11 @@ function RecordList({ projectId, kind }) {
       {!rows && !loadError && <LoadingState />}
       {rows && !rows.length && !loadError && <EmptyState message={t(`commercial.guarantees.${kind}.empty`)} />}
       {rows?.length > 0 && <div className="table-container"><table className="table table-cards" role="table">
-        <thead role="rowgroup"><tr role="row">
+        <thead><tr role="row">
           {['number', 'type', `${kind}.reference`, `${kind}.amount`, 'expires', 'status'].map((key) => <th key={key} role="columnheader">{t(`commercial.guarantees.fields.${key}`)}</th>)}
           <th role="columnheader">{t('common.actions')}</th>
         </tr></thead>
-        <tbody role="rowgroup">{rows.map((row) => <tr key={row.id} role="row" data-item-id={row.id}>
+        <tbody>{rows.map((row) => <tr key={row.id} role="row" data-item-id={row.id}>
           <td role="cell" className="cell-title"><bdi>{row[spec.number]}</bdi></td>
           <td role="cell" data-label={t('commercial.guarantees.fields.type')}>{translateEnum(t, spec.enumGroup, row[spec.type])}</td>
           <td role="cell" data-label={t(`commercial.guarantees.fields.${kind}.reference`)}><bdi>{row[spec.reference] || '\u2014'}</bdi></td>

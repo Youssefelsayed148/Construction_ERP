@@ -1969,3 +1969,7 @@ Implementation 854e8bd and LF checkpoint 855ee52 committed. Pilot migrate exited
 ## 2026-12-29 - Daily-work UI finished and checked (cloud session)
 
 - Branch `feature/daily-work-ui`, pushed, not deployed, no pull request. Summary, gaps and decisions: top of `STATE.md`. Form results: top of `docs/FORM_CHECK_FINDINGS.md`.
+
+## 2026-12-29 - Essential screens (owner approved)
+
+- Project access per user, warehouses and transfers, locations, quantity review, guarantees and insurances, claim reject/withdraw, credit note void, batch cancel, three small form fixes. Branch `feature/daily-work-ui`, pushed, not deployed. No migration. Details: top of `STATE.md`.

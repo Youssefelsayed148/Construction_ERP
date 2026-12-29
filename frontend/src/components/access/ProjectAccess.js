@@ -19,11 +19,11 @@ import '../../styles/access.css';
 const PAGE = 200;
 const place = (seat, locale) => [seat.project_code, localizedName({ name: seat.project_name, name_en: seat.project_name_en, name_ar: seat.project_name_ar }, locale)].filter(Boolean).join(' - ');
 
-function Modal({ title, onClose, children }) {
+function Modal({ title, wide = false, onClose, children }) {
   const { t } = useLocale();
   return (
     <div className="modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-header">
           <h3 className="modal-title">{title}</h3>
           <button type="button" className="modal-close" aria-label={t('common.close')} onClick={onClose}>&times;</button>
@@ -139,5 +139,5 @@ export function ProjectAccessCard({ projectId, user }) {
 // Dialog of the user administration: every project one person can open.
 export function UserAccessDialog({ user, person, onClose }) {
   const { t } = useLocale();
-  return <Modal title={t('projects.access.personTitle', { name: person.name })} onClose={onClose}><SeatList user={user} person={person} /></Modal>;
+  return <Modal wide title={t('projects.access.personTitle', { name: person.name })} onClose={onClose}><SeatList user={user} person={person} /></Modal>;
 }

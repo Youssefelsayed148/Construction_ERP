@@ -21,11 +21,12 @@ export default function RecordSelect({ id, label, value, onChange, load, labelOf
         rows = [...rows, ...added];
         if (!added.length || page.totalCount == null || rows.length >= page.totalCount) break;
       }
-      if (live.current) setState({ rows: rows.filter(keep), error: null });
+      if (live.current) setState({ rows, error: null });
     } catch (error) { if (live.current) setState({ rows: [], error }); }
   }, []);
   useEffect(() => { live.current = true; read(); return () => { live.current = false; }; }, [read]);
-  const { rows, error } = state;
+  const { error } = state;
+  const rows = state.rows && state.rows.filter(keep);
   return (
     <div>
       <FormField {...field} id={id} label={label} as="select" value={value} disabled={!rows || Boolean(error)} onChange={(event) => onChange(event.target.value)}

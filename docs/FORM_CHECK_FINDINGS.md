@@ -14,6 +14,7 @@
 - Admin, budget, forecast and safety record forms kept the last entry after saving.
 - A typed site-visit action item was lost unless "+" was pressed.
 - English in Arabic: safety checklist, priority "normal", built-in document categories.
+- Database numbers replaced by lists (document location and organizations, certificate document and MIR, payment batch supplier invoice, cost codes); the amount of a posted invoice is locked in the window.
 - Found by the reruns: the subcontract work-verification list was refused to everyone; the approval limits list did not load.
 
 **False alarms or intended**
@@ -26,9 +27,8 @@
 - Payroll and invoice-payment windows stay open on purpose to show the result.
 
 **Real, not fixed**
-- Some fields ask for a database number: document project location and organizations, certificate linked document and MIR, payment batch supplier invoice, budget and forecast cost code.
+- A new payment application asks for the contract number; accountant_ar and contracts_manager still type a supplier invoice or cost code number (they may not read those lists).
 - Client contract retention and advance % cannot be emptied (type 0).
-- The posted-invoice edit window still offers the amount.
 - Numbering revision prefix (max 5) and maintenance interval (whole number) are only checked by the server.
 - A few file pickers and the RFI work package have visible text that is not linked to the field for screen readers.
 

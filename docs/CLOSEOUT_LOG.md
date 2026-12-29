@@ -3302,3 +3302,22 @@ Role walk         25 roles, EN+AR, desktop+phone: 2,980 page views; with in-page
 ```
 
 Not run: the full backend and frontend unit suites (only the related files), Docker, PostgreSQL 17, a live or staging server, a real phone.
+
+## 2026-12-29 - Essential screens (cloud session)
+
+Related tests on the merged code, PostgreSQL 16 in a throwaway cluster (not Docker), Node 22:
+
+```
+jest.pg access, roles, invoice client, project create      137 passed
+jest.pg warehouses, stock, inventory, lists, my actions     29 passed
+jest.pg commercial, expiry, finance flows, invoice ledger   46 passed
+jest.pg locations, quantity review, notifications, policy   19 passed
+jest backend mock (related files)                          160 passed
+jest frontend (pages, project, access, layout, utils)     1138 passed
+lint:connections  519 different calls, 0 without a route; 1075 backend routes
+i18n:check ok; i18n:parity ok; lint:guards ok; build compiled
+Role walk  15 roles, project staff limited to one project, desktop EN + phone AR with in-page tabs: 1,448 page views, no failed request or crash (1 known item: raw replenishment key)
+Browser actions  limit a person to one project (other project refused 403), portal access and sign-in, guarantee and insurance add/edit, guarantee release, posted invoice amount locked, document lists; earlier on the helpers' branches: stock transfer, locations, quantity approval
+```
+
+Not run: full unit suites, Docker, PostgreSQL 17, live or staging server, real phone. Not clicked in a browser: claim reject/withdraw, credit note void, batch cancel, certify/reopen (server and component tests only).
