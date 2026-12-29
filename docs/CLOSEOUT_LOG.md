@@ -3337,3 +3337,19 @@ lint:guards, lint:connections, i18n:check, i18n:parity ok; build compiled
 ```
 
 Not clicked in a browser: the changes of migration 0100.
+
+## 2026-12-29 - All remaining screens and small fixes, on the combined code
+
+```
+jest.pg mutation-audit, aggregate-scope, frontend-role-grants                 1220 passed
+jest.pg actions, stock, warehouses, lists, certificates, company and leave     173 passed
+jest.pg certificates, company, schedule, completions, search, PDF, grants, commercial   80 passed (before the last merge)
+jest.pg organizations, project setup, schedule, documents, roles, navigation   260 passed (before the last merge)
+jest backend mock (related files)                                              617 passed
+jest frontend: src/pages 886 passed; src/components, utils, App, services      393 passed
+lint:guards, lint:connections (568 calls, 0 without a route), i18n:check, i18n:parity (4306 keys) ok; build compiled
+Role walk  9 roles, desktop EN + phone AR with in-page tabs: 994 page views, 1 with a finding (see below)
+```
+
+The one finding: the Arabic Reports screen seen for a moment before its Arabic text had loaded (one page view, one role); the lines are translated.
+Clicked in a browser by the builders, as owner only: the main flow of each new screen. Not clicked: rejecting leave, editing a contract party, releasing a lot, rejecting completed work, searching Legal and Payroll.
