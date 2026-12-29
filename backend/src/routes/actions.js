@@ -6,19 +6,39 @@ const actionService = require('../services/actionService');
 const Joi = require('joi');
 const { auditedTransaction } = require('../utils/auditedTransaction');
 const { auditedMutation, auditedChange } = require('../utils/auditedMutation');
-const { typedFail, routeFail } = require('../utils/typedRoute');
+const { typedFail, typedBody, routeFail } = require('../utils/typedRoute');
 const { isExternalPortalRole } = require('../services/portalFamily');
+const { svcError } = require('../utils/serviceErrors');
+const policy = require('../services/policy');
+
+const delegateSchema = Joi.object({
+  to_user_id: Joi.number().integer().positive().required(), comment: Joi.string().trim().max(1000).allow('', null),
+}).unknown(true);
+
+// A task goes only to an active colleague who could answer it: the grant of acknowledge/complete, on the task's project
+// (a task without a project needs a company-wide seat, as the policy asks of the caller).
+async function requireDelegate(q, itemId, toUserId) {
+  const target = (await q('SELECT id, role, is_active FROM users WHERE id = $1', [toUserId])).rows[0];
+  if (!target) throw svcError(404, 'user_not_found', 'Delegate target user not found');
+  const item = (await q('SELECT project_id FROM action_items WHERE id = $1', [itemId])).rows[0];
+  const projectId = item ? item.project_id : null;
+  const may = await policy.evaluate({ user: target, module: 'actions', action: 'respond', projectId }, { query: q });
+  if (target.is_active === false || isExternalPortalRole(target.role) || !may.allowed || (projectId == null && !may.company_wide)) {
+    throw svcError(409, 'action_delegate_no_access', 'This person has no access to the task\'s project');
+  }
+}
 
 router.get('/:id/comments', authenticate, authorize(), async (req, res) => {
   if (isExternalPortalRole(req.user.role)) return res.status(403).json({ success: false, error_code: 'action_comments_internal_only' });
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 200);
   try {
     const result = await auditedTransaction(async (q) => {
+      await actionService.requireInvolved(q, req.params.id, req.user.id);
       const comments = await q(
         `SELECT c.id, c.action_item_id, c.project_id, c.author_id, u.name AS author_name, c.body, c.created_at
-         FROM action_comments c LEFT JOIN users u ON u.id = c.author_id
-         WHERE c.action_item_id = $1 AND c.visibility = 'internal'
-         ORDER BY c.created_at, c.id LIMIT $2`, [req.params.id, limit]);
+         FROM (SELECT * FROM action_comments WHERE action_item_id = $1 AND visibility = 'internal'
+                ORDER BY created_at DESC, id DESC LIMIT $2) c LEFT JOIN users u ON u.id = c.author_id
+         ORDER BY c.created_at, c.id`, [req.params.id, limit]);
       return comments;
     }, () => ({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'read', module: 'actions',
       description: `Read action comments for #${req.params.id}`, entityId: req.params.id, entityType: 'action_item' }));
@@ -32,8 +52,7 @@ router.post('/:id/comments', authenticate, authorize(), async (req, res) => {
   if (error) return res.status(400).json({ success: false, error_code: 'invalid_action_comment' });
   try {
     const result = await auditedTransaction(async (q) => {
-      const action = (await q('SELECT id, project_id FROM action_items WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
-      if (!action) throw Object.assign(new Error('action_item_not_found'), { code: 'action_item_not_found', status: 404 });
+      const action = await actionService.requireInvolved(q, req.params.id, req.user.id, { lock: true });
       return q(
         `INSERT INTO action_comments (action_item_id, project_id, author_id, body)
          VALUES ($1,$2,$3,$4)
@@ -118,14 +137,18 @@ router.post('/:id/complete', authenticate, authorize(), async (req, res) => {
 // POST /api/actions/:id/delegate — body: { to_user_id, comment }
 router.post('/:id/delegate', authenticate, authorize(), async (req, res) => {
   try {
-    const toUserId = parseInt(req.body.to_user_id, 10);
-    if (!toUserId) return res.status(400).json({ success: false, error: 'to_user_id is required' });
+    const value = typedBody(delegateSchema, req, res);
+    if (!value) return;
+    const toUserId = value.to_user_id;
     const itemId = parseInt(req.params.id, 10);
     const r = await auditedChange(req, { action: 'delegate', module: 'actions', entityType: 'action_item' }, {
-      table: 'action_items', id: itemId, run: (q) => actionService.delegate(itemId, req.user.id, toUserId, { comment: req.body.comment, query: q }),
+      table: 'action_items', id: itemId, run: async (q) => {
+        await requireDelegate(q, itemId, toUserId);
+        return actionService.delegate(itemId, req.user.id, toUserId, { comment: value.comment, query: q });
+      },
       describe: (row) => `Delegated action item #${itemId} to user ${toUserId}`,
     });
-    if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error });
+    if (!r.ok) return res.status(r.statusCode).json({ success: false, error: r.error, error_code: r.error_code, error_params: r.error_params || {} });
     res.json({ success: true });
   } catch (e) {
     routeFail(res, e, 'actions.POST /:id/delegate', req);

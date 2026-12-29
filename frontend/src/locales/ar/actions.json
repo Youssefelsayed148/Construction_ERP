@@ -81,6 +81,17 @@
       "legalDocument": "إضافة مستند قانوني",
       "planMaintenance": "جدولة الصيانة",
       "equipment": "المعدات"
-    }
+    },
+    "comments": "التعليقات",
+    "noComments": "لا توجد تعليقات بعد.",
+    "writeComment": "اكتب تعليقاً",
+    "sendComment": "إرسال",
+    "unknownAuthor": "مستخدم سابق",
+    "delegate": "إيكال",
+    "delegateTitle": "إيكال المهمة",
+    "delegateTo": "إيكال إلى",
+    "delegateNote": "رسالة (اختياري)",
+    "delegateHint": "يستلم هذا الشخص المهمة وإشعاراً بها. يمكنك متابعتها ضمن المهام المُوكلة لغيرك.",
+    "delegateDone": "تم إيكال المهمة إلى {name}."
   }
 }

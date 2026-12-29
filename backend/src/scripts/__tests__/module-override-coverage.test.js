@@ -59,6 +59,8 @@ describe('action overrides', () => {
     expect(act('actions', 'POST', '/:id/acknowledge')).toBe('respond');
     expect(act('actions', 'POST', '/:id/complete')).toBe('respond');
     expect(act('actions', 'POST', '/:id/delegate')).toBe('create');
+    expect(act('warehouses', 'PUT', '/transfers/:id/cancel')).toBe(act('warehouses', 'PUT', '/transfers/:id/complete'));
+    expect(act('warehouses', 'PUT', '/transfers/:id/cancel')).toBe('manage');
     expect(act('actions', 'POST', '/')).toBe('create');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'approved' })).toBe('approve');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'rejected' })).toBe('reject');

@@ -11,6 +11,9 @@ import ReasonDialog from '../../components/common/ReasonDialog';
 import useReasonPrompt from '../../components/common/useReasonPrompt';
 import { OPEN_GROUPS, QUIET_GROUPS } from './todo';
 import { inAppPath, sendJson } from './api';
+import { delegateSource } from './delegates';
+import DelegateDialog from './DelegateDialog';
+import TaskComments from './TaskComments';
 
 const GROUPS = {
   overdue: { icon: AlertTriangle, label: 'overdue' },
@@ -37,12 +40,15 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherW
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [rejecting, setRejecting] = useState(null);
+  const [talking, setTalking] = useState(null); // the task whose comments are open
+  const [delegating, setDelegating] = useState(null);
+  const [notice, setNotice] = useState('');
   const { withReason, reasonDialog } = useReasonPrompt();
   const L = (key, values) => t(`actions.myActions.${key}`, values);
 
   const run = async (item, work) => {
     if (busy != null) return;
-    setBusy(item.id); setError(null);
+    setBusy(item.id); setError(null); setNotice('');
     try { await work(); await onChanged(); } catch (e) { setError(e); }
     finally { setRejecting(null); setBusy(null); }
   };
@@ -69,6 +75,11 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherW
 
   // Answering one's own task has its own grant; `create` covers sessions stored before it existed.
   const mayAct = mayLoad(user, 'actions', 'respond') || mayLoad(user, 'actions', 'create');
+  // Comments and delegation are judged on the task's own project; writing and delegating both need `create`.
+  const mayOn = (item, action) => mayLoad(user, 'actions', action, item.project_id ?? null);
+  // Only its holder hands a task over: the named person, or the role it waits for. Never an approval step.
+  const canDelegate = (item, mine) => isOpen(item) && item.workflow_step_instance_id == null && mayOn(item, 'create')
+    && (item.assigned_user_id != null ? mine : Number(item.delegated_to_user_id) !== Number(user?.id)) && delegateSource(user, item.project_id) != null;
   const row = (item) => {
     const link = linkOf(item);
     const open = isOpen(item);
@@ -77,7 +88,7 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherW
     const step = item.workflow_step_instance_id != null;
     const blocked = busy != null;
     return (
-      <li key={item.id} className="work-row" data-item-id={item.id} aria-busy={busy === item.id || undefined}>
+      <li key={item.id} className={`work-row${talking === item.id ? ' work-row-open' : ''}`} data-item-id={item.id} aria-busy={busy === item.id || undefined}>
         <div className="work-row-text">
           <div className="work-row-title">{link ? <Link to={link.to}>{titleOf(item)}</Link> : titleOf(item)}</div>
           <div className="work-row-meta">
@@ -91,6 +102,11 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherW
         </div>
         {item.priority && <span className={`badge ${PRIORITY_BADGE[item.priority] || 'badge-info'}`}>{translateEnum(t, 'priority', item.priority)}</span>}
         <div className="work-row-actions">
+          {mayOn(item, 'view') && (
+            <button type="button" className="btn" aria-expanded={talking === item.id} aria-controls={talking === item.id ? `task-comments-${item.id}` : undefined}
+              onClick={() => setTalking(talking === item.id ? null : item.id)}>{L('comments')}</button>
+          )}
+          {canDelegate(item, mine) && <button type="button" className="btn" disabled={blocked} onClick={() => { setNotice(''); setDelegating(item); }}>{L('delegate')}</button>}
           {open && mayAct && mine && !item.acknowledged_at && (
             <button type="button" className="btn" disabled={blocked} onClick={() => act(item, 'acknowledge')}>{L('acknowledge')}</button>
           )}
@@ -105,6 +121,7 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherW
             <button type="button" className="btn btn-success" disabled={blocked} onClick={() => act(item, 'complete')}>{L('complete')}</button>
           )}
         </div>
+        {talking === item.id && <TaskComments id={`task-comments-${item.id}`} item={item} user={user} mayWrite={mayOn(item, 'create')} />}
       </li>
     );
   };
@@ -123,6 +140,7 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherW
   return (
     <>
       {error && <div className="alert alert-danger" role="alert">{errorMessage(error, t)}</div>}
+      {notice && <div className="alert alert-success" role="status">{notice}</div>}
       {anything && (
         <label className="work-filter">
           <span>{L('priority')}</span>
@@ -148,6 +166,8 @@ export default function TodoTab({ user, groups, approvalsOpen, onChanged, otherW
       <ReasonDialog open={Boolean(rejecting)} title={L('reject')} message={rejecting && titleOf(rejecting)} confirmLabel={L('reject')}
         reasonRequired busy={busy != null} onCancel={() => setRejecting(null)} onConfirm={(reason) => decide(rejecting, 'reject', reason)} />
       {reasonDialog}
+      {delegating && <DelegateDialog item={delegating} title={titleOf(delegating)} user={user} source={delegateSource(user, delegating.project_id)} onCancel={() => setDelegating(null)}
+        onDone={(name) => { setDelegating(null); setNotice(L('delegateDone', { name })); onChanged(); }} />}
     </>
   );
 }

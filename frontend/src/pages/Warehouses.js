@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, Plus, Warehouse } from 'lucide-react';
+import { ArrowLeftRight, CalendarClock, Plus, Scale, Warehouse } from 'lucide-react';
 import { useLocale } from '../hooks/useLocale';
 import useUrlTab from '../hooks/useUrlTab';
 import { useSessionUser } from '../store/AuthContext';
@@ -9,33 +9,40 @@ import { localizedName } from '../utils/formatters';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import TabBar from '../components/common/TabBar';
 import { useSideList } from './company/shared';
+import { mayDo } from './stock/documents';
+import LotForm from './stock/LotForm';
+import LotList from './stock/LotList';
 import TransferForm from './stock/TransferForm';
 import TransferList from './stock/TransferList';
+import UnitConversions from './stock/UnitConversions';
 import WarehouseForm from './stock/WarehouseForm';
 import { WarehouseList, WarehouseStock, mayDoWarehouse } from './stock/WarehouseList';
 import '../styles/stock.css';
 
-const TABS = ['warehouses', 'transfers'];
-const ICONS = { warehouses: Warehouse, transfers: ArrowLeftRight };
+const ICONS = { warehouses: Warehouse, transfers: ArrowLeftRight, lots: CalendarClock, conversions: Scale };
+// Lots and unit conversions belong to the inventory grants, not to the warehouse ones.
+const OF_INVENTORY = ['lots', 'conversions'];
 
-// The warehouses of the company and its projects, and the stock moved between them.
+// The warehouses of the company and its projects, the stock moved between them, its lots and its units.
 export default function Warehouses() {
   const { t, locale } = useLocale();
   const user = useSessionUser();
   const [params, setParams] = useSearchParams();
-  const [tab] = useUrlTab(TABS, 'warehouses');
+  const tabs = ['warehouses', 'transfers', ...(mayDo(user, 'view') ? OF_INVENTORY : [])];
+  const [tab] = useUrlTab(tabs, 'warehouses');
   const [editing, setEditing] = useState(null);
   const [notice, setNotice] = useState('');
+  const [emptyLots, setEmptyLots] = useState(false);
   const [leaving, setLeaving] = useState(null);
   const dirty = useRef(false);
   const onDirty = useCallback((value) => { dirty.current = value; }, []);
 
-  const mayCreate = mayDoWarehouse(user, 'manage');
+  const mayCreate = OF_INVENTORY.includes(tab) ? mayDo(user, 'create') : mayDoWarehouse(user, 'manage');
   const creating = params.get('new') === '1' && mayCreate;
   const item = tab === 'warehouses' && /^\d+$/.test(params.get('item') || '') ? params.get('item') : '';
   const projectId = /^\d+$/.test(params.get('project_id') || '') ? params.get('project_id') : '';
   const { rows: projects, error: projectsError } = useSideList('/projects?limit=1000&offset=0', mayLoad(user, 'projects'));
-  const { rows: warehouses, error: warehousesError } = useSideList('/warehouses?limit=1000&offset=0', creating && tab === 'transfers');
+  const { rows: warehouses, error: warehousesError } = useSideList('/warehouses?limit=1000&offset=0', (creating && tab === 'transfers') || tab === 'lots');
 
   useEffect(() => {
     const warn = (event) => { if (dirty.current) event.preventDefault(); };
@@ -63,10 +70,17 @@ export default function Warehouses() {
         </div>
         {mayCreate && !form && !item && <button type="button" className="btn btn-primary" onClick={() => go({ new: '1' })}><Plus size={16} aria-hidden="true" /> {t(`inventory.${tab}.add`)}</button>}
       </div>
-      <TabBar label={t('inventory.warehouses.title')} active={tab} onSelect={(next) => leave({ tab: next })} items={TABS.map((key) => ({ key, icon: ICONS[key], label: t(`inventory.${key}.tab`) }))} />
+      <TabBar label={t('inventory.warehouses.title')} active={tab} onSelect={(next) => leave({ tab: next })} items={tabs.map((key) => ({ key, icon: ICONS[key], label: t(`inventory.${key}.tab`) }))} />
       {tab === 'transfers' ? (creating
         ? <TransferForm user={user} warehouses={warehouses} warehousesError={warehousesError} onDirty={onDirty} onCancel={() => go({})} onSaved={(row) => go({}, t('inventory.transfers.saved', { number: row.id }))} />
         : <TransferList user={user} notice={notice} onNotice={setNotice} />
+      ) : tab === 'lots' ? (creating
+        ? <LotForm user={user} warehouses={warehouses} warehousesError={warehousesError} onDirty={onDirty} onCancel={() => leave({})}
+          onSaved={(row) => { setEmptyLots(true); go({}, t('inventory.lots.saved', { number: row.lot_number })); }} />
+        : <LotList user={user} warehouses={warehouses} includeEmpty={emptyLots} onIncludeEmpty={setEmptyLots} notice={notice} onNotice={setNotice} />
+      ) : tab === 'conversions' ? (
+        <UnitConversions user={user} creating={creating} editing={editing} onEdit={(row) => { setNotice(''); setEditing(row); }} onDirty={onDirty}
+          onClose={(message) => (message ? go({}, message) : leave({}))} notice={notice} onNotice={setNotice} />
       ) : (<>
         {notice && !form && <div className="alert alert-success" role="status">{notice}</div>}
         {form ? <WarehouseForm key={editing?.id || 'new'} warehouse={editing} user={user} projects={projects} projectsError={projectsError} onDirty={onDirty} onCancel={() => go({})} onSaved={saved} />

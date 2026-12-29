@@ -42,8 +42,11 @@ async function convert(q, materialId, quantity, fromUnit, toUnit) {
 
 async function list(q, { material_id = null } = {}) {
   const params = []; let where = '';
-  if (material_id != null) { params.push(Number(material_id)); where = 'WHERE material_id = $1 OR material_id IS NULL'; }
-  return (await q(`SELECT * FROM unit_conversions ${where} ORDER BY material_id NULLS FIRST, from_unit, to_unit`, params)).rows;
+  if (material_id != null) { params.push(Number(material_id)); where = 'WHERE c.material_id = $1 OR c.material_id IS NULL'; }
+  return (await q(
+    `SELECT c.*, im.code AS material_code, im.name_en AS material_name_en, im.name_ar AS material_name_ar
+       FROM unit_conversions c LEFT JOIN item_master im ON im.id = c.material_id
+       ${where} ORDER BY c.material_id NULLS FIRST, c.from_unit, c.to_unit, c.id`, params)).rows;
 }
 
 function validatePair({ from_unit, to_unit, factor }) {

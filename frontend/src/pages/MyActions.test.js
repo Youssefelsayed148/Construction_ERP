@@ -56,7 +56,7 @@ describe('My Work', () => {
     expect(row(1).textContent).toContain('01/02/2026');
     expect(row(1).textContent).toContain('Project #5');
     expect([...container.querySelectorAll('details')].map((d) => d.open)).toEqual([false, false]);
-    expect(row(6).querySelector('button')).toBeNull();
+    expect([...row(6).querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Comments']);
     expect(tabs()[0]).toBe('To do3');
   });
 
@@ -68,6 +68,68 @@ describe('My Work', () => {
       await click(button('Acknowledge', row(1)));
       expect(calls).toContainEqual(['POST', '/actions/1/acknowledge', {}]);
     }
+  });
+
+  const type = async (element, value) => {
+    const proto = element.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLTextAreaElement.prototype;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(element, value);
+      element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    });
+  };
+  const submit = async (form) => { await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush(); };
+
+  test('comments open under their task, are read with their author, and a new one is added', async () => {
+    api['/actions/my'] = { buckets: { awaiting_me: [task(1, { assigned_user_id: 1 }), task(2)] } };
+    api['/actions/1/comments'] = { data: [{ id: 5, author_name: 'Mona', body: 'Count again', created_at: '2026-01-02T00:00:00Z' }] };
+    await open();
+    expect(requested('/actions/1/comments')).toBe(false);
+    await click(button('Comments', row(1)));
+    expect(row(1).textContent).toContain('Mona'); expect(row(1).textContent).toContain('Count again');
+    await type(row(1).querySelector('textarea'), '  Done  ');
+    await submit(row(1).querySelector('form'));
+    expect(calls).toContainEqual(['POST', '/actions/1/comments', { body: 'Done' }]);
+    expect(row(1).querySelectorAll('.work-comments li')).toHaveLength(2);
+    await click(button('Comments', row(2)));
+    expect(row(2).textContent).toContain('No comments yet.'); expect(row(1).querySelector('.work-comments')).toBeNull();
+  });
+
+  test('without the grant to write, comments are read only', async () => {
+    api['/actions/my'] = { buckets: { awaiting_me: [task(1, { assigned_user_id: 1 })] } };
+    await open('/my-actions', session(['actions:view', 'actions:respond']));
+    await click(button('Comments', row(1)));
+    expect(row(1).querySelector('.work-comments')).not.toBeNull();
+    expect(row(1).querySelector('textarea')).toBeNull();
+    expect(button('Delegate', row(1))).toBeUndefined();
+  });
+
+  test('delegates to a person of the project and says so', async () => {
+    api['/actions/my'] = { buckets: { awaiting_me: [task(1, { assigned_user_id: 1, project_id: 5 }), task(2, { assigned_user_id: 9, project_id: 5 }),
+      task(3, { assigned_user_id: 1, project_id: 5, workflow_step_instance_id: 4 }), task(4, { assigned_role: 'site_engineer', project_id: 5 }), task(5, { assigned_role: 'x', delegated_to_user_id: 1, project_id: 5 })] } };
+    api['/work-orders/project/5/assignable-people'] = { data: [{ id: 1, name: 'Me', role: 'project_manager' }, { id: 8, name: 'Omar', role: 'site_engineer' }] };
+    await open('/my-actions', session([...ALL, 'work-orders:edit']));
+    expect([1, 2, 3, 4, 5].map((id) => Boolean(button('Delegate', row(id))))).toEqual([true, false, false, true, false]);
+    await click(button('Delegate', row(1)));
+    const dialog = container.querySelector('[role="dialog"]');
+    expect([...dialog.querySelectorAll('option')].map((o) => o.value)).toEqual(['', '8']);
+    expect(dialog.querySelector('button[type="submit"]').disabled).toBe(true);
+    await type(dialog.querySelector('select'), '8'); await type(dialog.querySelector('textarea'), 'please');
+    await submit(dialog);
+    expect(calls).toContainEqual(['POST', '/actions/1/delegate', { to_user_id: 8, comment: 'please' }]);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.querySelector('.alert-success').textContent).toBe('Task delegated to Omar.');
+  });
+
+  test('who has no work order rights chooses from the team seats that reach the project; without any list there is no button', async () => {
+    api['/actions/my'] = { buckets: { awaiting_me: [task(1, { assigned_user_id: 1, project_id: 5 })] } };
+    const seat = (user_id, project_id, extra) => ({ id: user_id * 10 + (project_id || 0), user_id, user_name: `P${user_id}`, legacy_role: 'site_engineer', project_id, ...extra });
+    api['/organizations/team'] = { data: [seat(8, 5), seat(8, 6), seat(9, null), seat(10, 6), seat(11, 5, { expired: true }), seat(12, 5, { legacy_role: 'client' })] };
+    await open('/my-actions', session([...ALL, 'team:view']));
+    await click(button('Delegate', row(1)));
+    expect([...container.querySelectorAll('[role="dialog"] option')].map((o) => o.value)).toEqual(['', '8', '9']);
+    act(() => root.unmount()); root = createRoot(container);
+    await open('/my-actions', session(ALL));
+    expect(button('Delegate', row(1))).toBeUndefined();
   });
 
   test('the priority filter narrows the list', async () => {
@@ -98,10 +160,10 @@ describe('My Work', () => {
     api['/actions/my'] = { buckets: { overdue: [task(1, { assigned_user_id: 1 }), task(2, { decision: { path: '/approvals/11', kind: 'request' } }), task(3, { workflow_step_instance_id: 1, decision: { path: '/procurement/pr/4/decide', kind: 'step' } })] } };
     const names = (id) => [...row(id).querySelectorAll('button')].map((b) => b.textContent);
     await open('/my-actions', session(['actions:view']));
-    expect([names(1), names(2), names(3)]).toEqual([[], [], []]);
+    expect([names(1), names(2), names(3)]).toEqual([['Comments'], ['Comments'], ['Comments']]);
     act(() => root.unmount()); root = createRoot(container);
     await open('/my-actions', session([...ALL, 'procurement:decide_step']));
-    expect([names(1), names(2), names(3)]).toEqual([['Acknowledge', 'Complete'], ['Reject', 'Approve', 'Complete'], ['Reject', 'Approve']]);
+    expect([names(1), names(2), names(3)]).toEqual([['Comments', 'Acknowledge', 'Complete'], ['Comments', 'Reject', 'Approve', 'Complete'], ['Comments', 'Reject', 'Approve']]);
   });
 
   test('no work shows the empty message; a failed load shows the localized error with a retry, not "nothing"', async () => {
