@@ -10,7 +10,7 @@ const { authorizedProjectId, authorizeProjectPayload } = require('../services/au
 
 const express = require('express');
 const projectSetup = require('../services/projectSetupService');
-const { nextNumber } = require('../services/numbering');
+const scheduleImport = require('../services/scheduleImport');
 const router = express.Router();
 const Joi = require('joi');
 const { query, transaction } = require('../config/database');
@@ -22,7 +22,7 @@ const engine = require('../services/schedulingEngine');
 const costView = require('../services/costView');
 const { dateOnly } = require('../utils/validation');
 const { normalizeDateFields } = require('../utils/dateOnly');
-const { routeFail } = require('../utils/typedRoute');
+const { routeFail, typedBody } = require('../utils/typedRoute');
 
 function scheduleProjectAllowed(req, projectId) {
   return req.accessScope?.companyWide || (req.accessScope?.projectIds || []).includes(Number(projectId));
@@ -30,6 +30,17 @@ function scheduleProjectAllowed(req, projectId) {
 
 function scheduleFailure(res, status, code) {
   return res.status(status).json({ success: false, error_code: code });
+}
+
+const refusal = (status, code, message) => Object.assign(new Error(message), { status, error_code: code, error_params: {} });
+
+// Two people adding links at the same time could close a circle together, so link changes of a project wait in line.
+const lockLinks = (q, projectId) => q('SELECT pg_advisory_xact_lock(hashtext($1))', [`schedule-links-${projectId}`]);
+
+async function assertCalendarOfProject(q, projectId, calendarId) {
+  if (calendarId == null) return;
+  const found = await q('SELECT 1 FROM calendars WHERE id = $1 AND project_id = $2', [calendarId, projectId]);
+  if (!found.rows.length) throw refusal(400, 'schedule_calendar_invalid', 'The calendar does not belong to this project');
 }
 
 function currentLocalDate() {
@@ -100,21 +111,25 @@ router.get('/calendars', authenticate, authorize(), async (req, res) => {
 
 router.post('/calendars', authenticate, authorize(), async (req, res) => {
   try {
-    const schema = Joi.object({
+    const value = typedBody(Joi.object({
       project_id: Joi.number().integer().required(),
-      name: Joi.string().required(),
+      name: Joi.string().trim().max(150).required(),
       is_default: Joi.boolean().default(false),
-      work_days: Joi.array().items(Joi.number().integer().min(0).max(6)).default([1, 2, 3, 4, 5]),
-      exceptions: Joi.array().items(Joi.object({ date: Joi.string(), is_workday: Joi.boolean(), note: Joi.string().allow('', null) })).default([]),
-    });
-    const { error, value } = schema.validate(req.body);
-    if (error) return res.status(400).json({ success: false, error: error.details[0].message });
+      work_days: Joi.array().items(Joi.number().integer().min(0).max(6)).min(1).unique().default([1, 2, 3, 4, 5]),
+      exceptions: Joi.array().items(Joi.object({ date: dateOnly().required(), is_workday: Joi.boolean(), note: Joi.string().allow('', null) })).unique('date').default([]),
+    }), req, res);
+    if (!value) return;
     authorizeProjectPayload(req, value);
     const out = await auditedMutation(req, { action: 'create', module: 'schedule', entityType: 'calendar' }, async (q) => {
+      const projectId = authorizedProjectId(req, value);
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`schedule-calendars-${projectId}`]);
+      const same = await q('SELECT 1 FROM calendars WHERE project_id = $1 AND lower(name) = lower($2)', [projectId, value.name]);
+      if (same.rows.length) throw refusal(409, 'schedule_calendar_exists', 'A calendar with this name already exists on this project');
+      if (value.is_default) await q('UPDATE calendars SET is_default = false WHERE project_id = $1 AND is_default', [projectId]);
       const r = await q(
         `INSERT INTO calendars (project_id, name, is_default, work_days, exceptions, created_by)
          VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6) RETURNING *`,
-        [authorizedProjectId(req, value), value.name, value.is_default, JSON.stringify(value.work_days), JSON.stringify(value.exceptions), req.user.id]);
+        [projectId, value.name, value.is_default, JSON.stringify(value.work_days), JSON.stringify(value.exceptions), req.user.id]);
       return { data: r.rows[0], entityId: r.rows[0].id, projectId: r.rows[0].project_id, after: r.rows[0], description: `Created calendar ${value.name}` };
     });
     res.status(201).json({ success: true, data: out.data });
@@ -176,8 +191,8 @@ router.get('/activities/export', authenticate, authorize(), async (req, res) => 
     const lines = [];
     lines.push('activity_code,name,wbs_path,work_package,planned_start,planned_finish,original_duration,planned_quantity,percent_complete,is_milestone');
     for (const a of acts) {
-      lines.push([a.activity_code, a.name, a.wbs_path || '', a.work_package || '', a.planned_start || '',
-        a.planned_finish || '', a.original_duration || 0, a.planned_quantity || '', a.percent_complete || 0,
+      lines.push([a.activity_code, a.name, a.wbs_path || '', a.work_package || '', a.planned_start ? isoDay(a.planned_start) : '',
+        a.planned_finish ? isoDay(a.planned_finish) : '', a.original_duration || 0, a.planned_quantity || '', a.percent_complete || 0,
         a.is_milestone ? 'Y' : 'N'].map(csvField).join(','));
     }
     lines.push('');
@@ -252,9 +267,8 @@ router.post('/activities', authenticate, authorize(), async (req, res) => {
       const q = client.query.bind(client);
       // Drawn on the transaction client: a rolled-back create does not burn an activity number.
       let code = value.activity_code || null;
-      if (!code) {
-        code = await nextNumber(q, { table: 'schedule_activities', column: 'activity_code', prefix: 'A', sep: '', pad: 4, where: { project_id: authorizedProjectId(req, value) } });
-      }
+      if (!code) code = await scheduleImport.nextActivityCode(q, authorizedProjectId(req, value));
+      await assertCalendarOfProject(q, authorizedProjectId(req, value), value.calendar_id);
       const inserted = await q(
         `INSERT INTO schedule_activities (project_id, activity_code, name, wbs_path, work_package, work_package_id, phase_id,
            project_location_id, boq_item_id, boq_location_allocation_id, calendar_id, responsible_organization_id,
@@ -333,6 +347,7 @@ router.put('/activities/:id', authenticate, authorize(), async (req, res) => {
     const audited = await auditedMutation(req, { action: 'update', module: 'schedule', entityType: 'schedule_activity' }, async (q) => {
       const before = (await q('SELECT * FROM schedule_activities WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
       if (!before) return { skipAudit: true, rows: [] };
+      await assertCalendarOfProject(q, before.project_id, value.calendar_id);
       const updated = await q(`UPDATE schedule_activities SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`, params);
       await activityChanged(q, req, updated.rows[0]);
       return { rows: updated.rows, entityId: before.id, projectId: before.project_id, before, after: updated.rows[0], oldStatus: before.status, newStatus: updated.rows[0].status, description: `Updated activity ${before.activity_code || before.id}` };
@@ -540,34 +555,42 @@ router.get('/relationships', authenticate, authorize(), async (req, res) => {
     let conditions = []; let params = []; let idx = 1;
     if (project_id) { conditions.push(`r.project_id = $${idx++}`); params.push(project_id); }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    const r = await queryPaginated(req, res, query, { sql: `SELECT r.*, p.name as predecessor_name, s.name as successor_name FROM activity_relationships r
+    const r = await queryPaginated(req, res, query, { sql: `SELECT r.*, p.name as predecessor_name, s.name as successor_name,
+              p.activity_code AS predecessor_code, s.activity_code AS successor_code FROM activity_relationships r
        LEFT JOIN schedule_activities p ON r.predecessor_id = p.id
        LEFT JOIN schedule_activities s ON r.successor_id = s.id ${where} ORDER BY r.id`, params: params, orderBy: [{"column":"id","direction":"ASC"}] });
     res.json({ success: true, data: r.rows });
   } catch (error) { routeFail(res, error, 'schedule.GET /relationships', req); }
 });
 
-const REL_TYPES = ['FS', 'SS', 'FF', 'SF'];
 router.post('/relationships', authenticate, authorize(), async (req, res) => {
   try {
-    const schema = Joi.object({
+    const value = typedBody(Joi.object({
       project_id: Joi.number().integer().required(),
       predecessor_id: Joi.number().integer().required(),
       successor_id: Joi.number().integer().required(),
-      relationship_type: Joi.string().valid(...REL_TYPES).default('FS'),
-      lag_days: Joi.number().integer().default(0),
-    });
-    const { error, value } = schema.validate(req.body);
-    if (error) return res.status(400).json({ success: false, error: error.details[0].message });
+      relationship_type: Joi.string().valid(...scheduleImport.LINK_TYPES).default('FS'),
+      lag_days: Joi.number().integer().min(-9999).max(9999).default(0),
+    }), req, res);
+    if (!value) return;
     authorizeProjectPayload(req, value);
-    if (value.predecessor_id === value.successor_id) {
-      return res.status(400).json({ success: false, error: 'An activity cannot depend on itself' });
-    }
+    if (value.predecessor_id === value.successor_id) throw refusal(400, 'schedule_link_self', 'An activity cannot depend on itself');
     const out = await auditedMutation(req, { action: 'create', module: 'schedule', entityType: 'activity_relationship' }, async (q) => {
+      const projectId = authorizedProjectId(req, value);
+      await lockLinks(q, projectId);
+      const ends = await q('SELECT id FROM schedule_activities WHERE project_id = $1 AND id IN ($2, $3)', [projectId, value.predecessor_id, value.successor_id]);
+      if (ends.rows.length !== 2) throw refusal(400, 'schedule_link_activity_invalid', 'Both activities must belong to this project');
+      const links = (await q('SELECT predecessor_id, successor_id, relationship_type FROM activity_relationships WHERE project_id = $1', [projectId])).rows;
+      if (links.some((link) => link.predecessor_id === value.predecessor_id && link.successor_id === value.successor_id && link.relationship_type === value.relationship_type)) {
+        throw refusal(409, 'schedule_link_exists', 'These activities are already linked this way');
+      }
+      if (engine.linkGraph(links).closesCircle(value.predecessor_id, value.successor_id)) {
+        throw refusal(409, 'schedule_link_circle', 'This link would close a circle');
+      }
       const r = await q(
         `INSERT INTO activity_relationships (project_id, predecessor_id, successor_id, relationship_type, lag_days, created_by)
          VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [authorizedProjectId(req, value), value.predecessor_id, value.successor_id, value.relationship_type, value.lag_days, req.user.id]);
+        [projectId, value.predecessor_id, value.successor_id, value.relationship_type, value.lag_days, req.user.id]);
       return { data: r.rows[0], entityId: r.rows[0].id, projectId: r.rows[0].project_id, after: r.rows[0], description: `Linked activity ${value.predecessor_id} -> ${value.successor_id} (${value.relationship_type})` };
     });
     res.status(201).json({ success: true, data: out.data });
@@ -581,7 +604,7 @@ router.delete('/relationships/:id', authenticate, authorize(), async (req, res) 
       if (r.rows.length === 0) return { skipAudit: true };
       return { data: r.rows[0], entityId: r.rows[0].id, projectId: r.rows[0].project_id, before: r.rows[0], description: `Removed relationship ${r.rows[0].predecessor_id} -> ${r.rows[0].successor_id}` };
     });
-    if (!out.data) return res.status(404).json({ success: false, error: 'Relationship not found' });
+    if (!out.data) throw refusal(404, 'schedule_link_not_found', 'Relationship not found');
     res.json({ success: true, message: 'Relationship deleted' });
   } catch (error) { routeFail(res, error, 'schedule.DELETE /relationships/:id', req); }
 });
@@ -745,7 +768,7 @@ router.get('/schedule/milestones', authenticate, authorize(), async (req, res) =
     let conditions = []; let params = []; let idx = 1;
     if (project_id) { conditions.push(`m.project_id = $${idx++}`); params.push(project_id); }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    const r = await queryPaginated(req, res, query, { sql: `SELECT m.*, a.name as activity_name, a.planned_start as activity_planned_start, a.percent_complete as activity_percent_complete
+    const r = await queryPaginated(req, res, query, { sql: `SELECT m.*, a.name as activity_name, a.activity_code, a.planned_start as activity_planned_start, a.planned_finish AS activity_planned_finish, a.percent_complete as activity_percent_complete
        FROM project_milestones m LEFT JOIN schedule_activities a ON m.schedule_activity_id = a.id
        ${where} ORDER BY m.target_date NULLS LAST`, params: params, orderBy: [{"column":"target_date","direction":"ASC"}] });
     res.json({ success: true, data: r.rows });
@@ -754,18 +777,22 @@ router.get('/schedule/milestones', authenticate, authorize(), async (req, res) =
 
 router.post('/schedule/milestones/:id/link', authenticate, authorize(), async (req, res) => {
   try {
-    const schema = Joi.object({ schedule_activity_id: Joi.number().integer().required() });
-    const { error, value } = schema.validate(req.body);
-    if (error) return res.status(400).json({ success: false, error: error.details[0].message });
+    // null takes the link off again.
+    const value = typedBody(Joi.object({ schedule_activity_id: Joi.number().integer().allow(null).required() }), req, res);
+    if (!value) return;
     const out = await auditedMutation(req, { action: 'link', module: 'schedule', entityType: 'project_milestone' }, async (q) => {
       const before = (await q('SELECT * FROM project_milestones WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
       if (!before) return { skipAudit: true };
+      if (value.schedule_activity_id != null) {
+        const activity = await q('SELECT 1 FROM schedule_activities WHERE id = $1 AND project_id = $2', [value.schedule_activity_id, before.project_id]);
+        if (!activity.rows.length) throw refusal(400, 'schedule_link_activity_invalid', 'The activity must belong to the project of the milestone');
+      }
       const r = await q(
         `UPDATE project_milestones SET schedule_activity_id = $1 WHERE id = $2 RETURNING *`,
         [value.schedule_activity_id, req.params.id]);
-      return { data: r.rows[0], entityId: before.id, projectId: before.project_id, before, after: r.rows[0], description: `Linked milestone ${before.title} to activity #${value.schedule_activity_id}` };
+      return { data: r.rows[0], entityId: before.id, projectId: before.project_id, before, after: r.rows[0], description: value.schedule_activity_id == null ? `Unlinked milestone ${before.title}` : `Linked milestone ${before.title} to activity #${value.schedule_activity_id}` };
     });
-    if (!out.data) return res.status(404).json({ success: false, error: 'Milestone not found' });
+    if (!out.data) throw refusal(404, 'milestone_not_found', 'Milestone not found');
     res.json({ success: true, data: out.data });
   } catch (error) { routeFail(res, error, 'schedule.POST /schedule/milestones/:id/link', req); }
 });
@@ -825,98 +852,35 @@ function csvField(v) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-// Import CSV text: rows after the header create/update activities; an
-// optional second section creates relationships by activity code.
+// Import CSV text: activities (matched by code) and, in an optional second section, their links. `dry_run` answers with
+// the rows and their errors and writes nothing. The import itself is all or nothing.
 router.post('/activities/import', authenticate, authorize('owner', 'admin', 'project_manager', 'planning_engineer'), async (req, res) => {
   try {
-    const schema = Joi.object({
+    const value = typedBody(Joi.object({
       project_id: Joi.number().integer().required(),
       csv: Joi.string().required(),
       replace: Joi.boolean().default(false),
-    });
-    const { error, value } = schema.validate(req.body);
-    if (error) return res.status(400).json({ success: false, error: error.details[0].message });
+      dry_run: Joi.boolean().default(false),
+    }), req, res);
+    if (!value) return;
     authorizeProjectPayload(req, value);
-
-    const lines = value.csv.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    // Every work package the file names must exist BEFORE anything is deleted or written: a refused row
-    // must not leave a half-imported (or replaced-then-empty) schedule behind.
-    let preMode = null;
-    for (const line of lines) {
-      if (/^predecessor,successor/i.test(line)) { preMode = 'rels'; continue; }
-      if (/^activity_code,/i.test(line)) { preMode = 'acts'; continue; }
-      if (preMode !== 'acts') continue;
-      const preFields = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g)?.map((f) => f.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"')) || [];
-      if (!preFields[1]) continue;
-      const checked = await projectSetup.resolveOrRespond(query, res, authorizedProjectId(req, value), { work_package: preFields[3] });
-      if (!checked) return;
-    }
+    const projectId = authorizedProjectId(req, value);
+    if (value.dry_run) return res.json({ success: true, data: await scheduleImport.planImport(query, projectId, value.csv, value) });
 
     const outcome = await transaction(async (client) => {
-    const q = client.query.bind(client);
-    if (value.replace) await q('DELETE FROM schedule_activities WHERE project_id = $1', [authorizedProjectId(req, value)]);
-
-    let mode = null;
-    let created = 0, relsCreated = 0, skipped = 0;
-    const byCode = new Map();
-    for (const line of lines) {
-      if (/^predecessor,successor/i.test(line)) { mode = 'rels'; continue; }
-      if (/^activity_code,/i.test(line)) { mode = 'acts'; continue; }
-      const fields = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g)?.map((f) => f.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"')) || [];
-      if (mode === 'acts') {
-        const [activity_code, name, wbs_path, work_package, planned_start, planned_finish, original_duration, planned_quantity, percent_complete, is_milestone] = fields;
-        if (!name) { skipped++; continue; }
-        const wp = await projectSetup.resolveWorkPackage(q, authorizedProjectId(req, value), { work_package });
-        const existing = (await q(
-          'SELECT id FROM schedule_activities WHERE project_id = $1 AND activity_code = $2',
-          [authorizedProjectId(req, value), activity_code]
-        )).rows[0];
-        if (existing) {
-          await q(
-            `UPDATE schedule_activities SET name = $1, wbs_path = $2, work_package = $3, planned_start = $4,
-               planned_finish = $5, original_duration = $6, planned_quantity = $7, work_package_id = $9, updated_at = NOW() WHERE id = $8`,
-            [name, wbs_path || null, wp.text, planned_start || null, planned_finish || null,
-             parseInt(original_duration, 10) || 0, planned_quantity ? parseFloat(planned_quantity) : null, existing.id, wp.id]
-          );
-          byCode.set(activity_code, existing.id);
-          continue;
-        }
-        const r = await q(
-          `INSERT INTO schedule_activities (project_id, activity_code, name, wbs_path, work_package, work_package_id, planned_start, planned_finish, original_duration, planned_quantity, percent_complete, created_by)
-           VALUES ($1,$2,$3,$4,$5,$12,$6,$7,$8,$9,$10,$11) RETURNING id`,
-          [authorizedProjectId(req, value), activity_code || `IMP${Date.now()}${created}`, name, wbs_path || null, wp.text,
-           planned_start || null, planned_finish || null, parseInt(original_duration, 10) || 0,
-           planned_quantity ? parseFloat(planned_quantity) : null, percent_complete ? Math.min(100, parseFloat(percent_complete)) : 0, req.user.id, wp.id]
-        );
-        byCode.set(activity_code, r.rows[0].id);
-        created++;
-      } else if (mode === 'rels') {
-        const [pred, succ, relType, lag] = fields;
-        const predId = byCode.get(pred) || (await codeLookupId(pred, authorizedProjectId(req, value), q));
-        const succId = byCode.get(succ) || (await codeLookupId(succ, authorizedProjectId(req, value), q));
-        if (!predId || !succId) { skipped++; continue; }
-        try {
-          await q(
-            `INSERT INTO activity_relationships (project_id, predecessor_id, successor_id, relationship_type, lag_days, created_by)
-             VALUES ($1,$2,$3,$4,$5,$6)`,
-            [authorizedProjectId(req, value), predId, succId, ['FS', 'SS', 'FF', 'SF'].includes(relType) ? relType : 'FS',
-             parseInt(lag, 10) || 0, req.user.id]);
-        } catch (e) { skipped++; }
-      }
-    }
-    await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'schedule', description: `Imported schedule (${created} activities)`, entityId: null, entityType: 'schedule' }, { query: q });
-    await activityChanged(q, req, { id: null, project_id: authorizedProjectId(req, value) });
-    return { created, skipped };
+      const q = client.query.bind(client);
+      await lockLinks(q, projectId);
+      const plan = await scheduleImport.planImport(q, projectId, value.csv, value);
+      scheduleImport.assertImportable(plan);
+      const counts = await scheduleImport.applyImport(q, projectId, plan, { replace: value.replace, userId: req.user.id });
+      const description = `Imported schedule (${counts.created} added, ${counts.updated} updated, ${counts.links} links, ${counts.removed} deleted first)`;
+      await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'schedule', description, entityId: null, entityType: 'schedule' }, { query: q });
+      await activityChanged(q, req, { id: null, project_id: projectId });
+      await require('../services/progressEngine').syncProjectProgress(q, projectId);
+      return counts;
     });
     res.json({ success: true, data: outcome });
   } catch (error) { routeFail(res, error, 'schedule.POST /activities/import', req); }
 });
-
-async function codeLookupId(code, projectId, q = query) {
-  try {
-    const r = await q('SELECT id FROM schedule_activities WHERE project_id = $1 AND activity_code = $2', [projectId, code]);
-    return r.rows[0] ? r.rows[0].id : null;
-  } catch (e) { return null; }
-}
 
 module.exports = router;

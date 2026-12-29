@@ -36,7 +36,10 @@
     "sections": {
       "schedule": {
         "activities": "الجدول الزمني",
+        "links": "روابط الأنشطة",
         "views": "تحليل الجدول",
+        "wbs": "تجزئة العمل",
+        "calendars": "تقويمات العمل",
         "baselines": "خطوط الأساس"
       },
       "site": {

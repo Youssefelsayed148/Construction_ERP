@@ -10,7 +10,7 @@ const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api
 
 // Display order for a Saturday-start week; values are the backend day codes
 // (0 = Sunday … 6 = Saturday, matching project_calendars.weekly_off_days).
-const DAY_ORDER = [6, 0, 1, 2, 3, 4, 5];
+export const DAY_ORDER = [6, 0, 1, 2, 3, 4, 5];
 const DEFAULT_OFF_DAYS = [5, 6];
 
 const ERROR_KEYS = {
@@ -19,7 +19,7 @@ const ERROR_KEYS = {
   calendar_not_found: 'projects.calendar.errNotFound',
 };
 
-const weekdayName = (t, d) => ({ 0: t('projects.calendar.weekdaySun'), 1: t('projects.calendar.weekdayMon'),
+export const weekdayName = (t, d) => ({ 0: t('projects.calendar.weekdaySun'), 1: t('projects.calendar.weekdayMon'),
   2: t('projects.calendar.weekdayTue'), 3: t('projects.calendar.weekdayWed'),
   4: t('projects.calendar.weekdayThu'), 5: t('projects.calendar.weekdayFri'),
   6: t('projects.calendar.weekdaySat') })[d];

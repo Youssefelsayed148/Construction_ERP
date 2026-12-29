@@ -9,7 +9,8 @@ export const PROJECT_GROUPS = [
   { key: 'overview', permission: ['projects', 'view'], tabs: [] },
   { key: 'plan', tabs: [
     { key: 'schedule', path: 'schedule', permission: ['schedule', 'view'],
-      sections: [{ key: 'activities' }, { key: 'views' }, { key: 'baselines', more: true }] },
+      sections: [{ key: 'activities' }, { key: 'links' }, { key: 'views' }, { key: 'wbs', permission: ['projects', 'view'] },
+        { key: 'calendars', more: true }, { key: 'baselines', more: true }] },
     { key: 'boq', path: 'boq', permission: ['boq', 'view'] },
     { key: 'locations', path: 'locations', permission: ['locations', 'view'] },
   ] },
