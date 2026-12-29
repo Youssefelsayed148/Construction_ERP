@@ -94,7 +94,19 @@
       "certificate_lines_do_not_balance": "The certificate amounts do not balance."
     },
     "reject": "Reject",
-    "rejected": "Rejected."
+    "rejected": "Rejected.",
+    "costCode": "Cost code (optional)",
+    "noCostCode": "No cost code",
+    "supplierInvoice": "Supplier invoice",
+    "noPayableInvoices": "No approved supplier invoices",
+    "batchPickHelp": "Choose an approved supplier invoice of this project and the amount to pay.",
+    "withdraw": "Withdraw",
+    "withdrawn": "Application withdrawn.",
+    "withdrawConfirm": "Withdraw application {reference}? This cannot be undone.",
+    "voidCreditNote": "Void credit note",
+    "creditNoteVoided": "Credit note voided.",
+    "cancelBatch": "Cancel batch",
+    "batchCancelled": "Payment batch cancelled."
   },
   "accountMappings": {
     "title": "Chart of accounts mappings",

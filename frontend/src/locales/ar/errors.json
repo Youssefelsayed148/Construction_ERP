@@ -199,5 +199,15 @@
   "location_type_unknown": "اختر نوع موقع صحيحاً.",
   "measurement_state_conflict": "تمت مراجعة هذه الكمية بالفعل. حدّث القائمة.",
   "measurement_reviewed_in_work_order": "هذه الكمية من أمر عمل. تحقّق منها هناك.",
-  "measurement_already_claimed": "تتضمن مطالبة دفع هذه الكمية بالفعل، لذلك تبقى مصدّقة."
+  "measurement_already_claimed": "تتضمن مطالبة دفع هذه الكمية بالفعل، لذلك تبقى مصدّقة.",
+  "payment_application_not_submitted": "لا يمكن اعتماد أو رفض إلا طلب مرسل.",
+  "payment_application_cannot_withdraw": "تم البت في هذا الطلب ولا يمكن سحبه.",
+  "credit_note_already_void": "هذا الإشعار الدائن ملغى بالفعل.",
+  "credit_note_exceeds_outstanding": "قيمة الإشعار الدائن أكبر من المتبقي على الفاتورة.",
+  "payment_batch_cannot_cancel": "تم صرف هذه الدفعة أو إلغاؤها بالفعل.",
+  "payment_exceeds_payable": "المبلغ أكبر من المتاح دفعه على هذه الفاتورة.",
+  "guarantee_not_active": "خطاب الضمان مغلق بالفعل.",
+  "insurance_not_active": "وثيقة التأمين مغلقة بالفعل.",
+  "contract_project_mismatch": "العقد يخص مشروعًا آخر.",
+  "project_scope_denied": "ليست لديك صلاحية على هذا المشروع."
 }

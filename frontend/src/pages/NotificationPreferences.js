@@ -35,6 +35,8 @@ const EVENTS = [
   ['variation.approved', 'variationApproved'],
   ['handover.advanced', 'handoverAdvanced'],
   ['wir.submitted', 'wirSubmitted'],
+  ['guarantee.expiring', 'guaranteeExpiring'],
+  ['insurance.expiring', 'insuranceExpiring'],
 ];
 
 // resolveChannels (services/notificationService.js): without a stored row the

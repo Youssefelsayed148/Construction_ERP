@@ -31,11 +31,11 @@ describe('NotificationPreferences', () => {
     await renderPage(root, container);
     expect(global.fetch.mock.calls.some(([url]) => String(url).includes('/notifications/preferences'))).toBe(true);
     expect(container.textContent).toContain('notifications.preferences.title');
-    // All 16 routed events render, channels via the enums.channel catalog.
-    expect([...container.querySelectorAll('tbody tr')]).toHaveLength(16);
+    // All 18 routed events render, channels via the enums.channel catalog.
+    expect([...container.querySelectorAll('tbody tr')]).toHaveLength(18);
     expect(container.querySelector('thead').textContent).toContain('enums.channel.inApp');
     const checkboxes = [...container.querySelectorAll('tbody input[type="checkbox"]')];
-    expect(checkboxes).toHaveLength(16 * 5);
+    expect(checkboxes).toHaveLength(18 * 5);
     // Default: in_app on; stored rows override (invoice.overdue email on, whatsapp off).
     const checkboxAt = (rowIndex, channelIndex) => checkboxes[rowIndex * 5 + channelIndex];
     expect(checkboxAt(1, 0).checked).toBe(true); // rfi.submitted in_app default on

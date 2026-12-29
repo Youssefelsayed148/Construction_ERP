@@ -97,6 +97,7 @@ async function getGuarantee(q, id) {
 }
 
 async function updateGuarantee(q, id, data) {
+  await q('SELECT id FROM guarantees WHERE id = $1 FOR UPDATE', [toInt(id)]); // a close running at the same time is waited for
   const current = await getGuarantee(q, id);
   if (current.status !== 'active') throw conflict('guarantee_not_active', `Guarantee ${current.guarantee_number} is ${current.status}`, { id: current.id, status: current.status });
   const cols = GUARANTEE_COLS.filter((c) => data[c] !== undefined && !['client_contract_id', 'sub_contract_id', 'guarantee_type'].includes(c));
@@ -141,6 +142,7 @@ async function getInsurance(q, id) {
 }
 
 async function updateInsurance(q, id, data) {
+  await q('SELECT id FROM insurances WHERE id = $1 FOR UPDATE', [toInt(id)]);
   const current = await getInsurance(q, id);
   if (current.status !== 'active') throw conflict('insurance_not_active', `Insurance ${current.insurance_number} is ${current.status}`, { id: current.id, status: current.status });
   const cols = ['insurer_organization_id', 'policy_number', 'coverage_amount', 'premium_amount', 'currency', 'start_date', 'expiry_date', 'notes'].filter((c) => data[c] !== undefined);

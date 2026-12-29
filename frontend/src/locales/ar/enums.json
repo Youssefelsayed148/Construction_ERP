@@ -83,7 +83,9 @@
     "executed": "منفذ",
     "success": "نجاح",
     "awaitingApproval": "بانتظار الموافقة",
-    "inReview": "قيد المراجعة"
+    "inReview": "قيد المراجعة",
+    "withdrawn": "مسحوب",
+    "called": "تم تسييله"
   },
   "priority": {
     "low": "منخفضة",
@@ -307,5 +309,20 @@
     "dailyReport": "تقرير يومي",
     "workCompletion": "أمر عمل",
     "import": "استيراد"
+  },
+  "guaranteeType": {
+    "advancePayment": "دفعة مقدمة",
+    "performance": "حسن تنفيذ",
+    "retention": "استقطاع ضمان",
+    "bid": "ابتدائي",
+    "maintenance": "صيانة"
+  },
+  "insuranceType": {
+    "contractorsAllRisk": "جميع أخطار المقاولين",
+    "thirdPartyLiability": "المسؤولية تجاه الغير",
+    "workmenCompensation": "إصابات العمل",
+    "professionalIndemnity": "المسؤولية المهنية",
+    "plantEquipment": "المعدات والآلات",
+    "other": "أخرى"
   }
 }

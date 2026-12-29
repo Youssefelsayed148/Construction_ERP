@@ -56,6 +56,8 @@ const RECORDS = {
   payment_application: FINANCE('payment_applications'),
   payment_certificate: FINANCE('payment_certificates'),
   credit_note: FINANCE('credit_notes'),
+  guarantee: inProject('operations', 'guarantees', 'commercial', 'guarantees'),
+  insurance: inProject('operations', 'guarantees&section=insurances', 'commercial', 'insurances'),
 
   project_document: inProject('documents', 'library', 'docs', 'project_documents'),
   project_rfi: inProject('documents', 'rfis', 'docs', 'project_rfis'),

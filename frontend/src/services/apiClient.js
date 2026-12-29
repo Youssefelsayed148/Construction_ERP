@@ -78,6 +78,10 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'warehouse_out_of_scope', 'warehouse_project_in_use', 'transfer_same_warehouse',
   'approval_own_request', 'approval_step_not_yours', 'approval_override_reason_required', 'approval_amount_exceeded',
   'approval_already_processed', 'approval_step_changed', 'approval_step_not_pending', 'workflow_not_found',
+  'payment_application_not_submitted', 'payment_application_cannot_withdraw', 'credit_note_already_void',
+  'credit_note_exceeds_outstanding', 'payment_batch_cannot_cancel', 'payment_exceeds_payable',
+  'guarantee_not_active', 'insurance_not_active', 'contract_project_mismatch',
+  'project_scope_denied',
 ]);
 
 function withAuthHeaders(options) {

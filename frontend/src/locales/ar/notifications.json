@@ -24,7 +24,9 @@
       "deliveryReceived": "استلام بضاعة",
       "variationApproved": "اعتماد أمر تغيير",
       "handoverAdvanced": "تقدم التسليم",
-      "wirSubmitted": "إرسال طلب فحص أعمال"
+      "wirSubmitted": "إرسال طلب فحص أعمال",
+      "guaranteeExpiring": "قرب انتهاء خطاب ضمان",
+      "insuranceExpiring": "قرب انتهاء وثيقة تأمين"
     }
   }
 }

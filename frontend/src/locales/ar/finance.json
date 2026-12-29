@@ -94,7 +94,19 @@
       "certificate_lines_do_not_balance": "مبالغ الشهادة غير متوازنة."
     },
     "reject": "رفض",
-    "rejected": "تم الرفض."
+    "rejected": "تم الرفض.",
+    "costCode": "بند التكلفة (اختياري)",
+    "noCostCode": "بدون بند تكلفة",
+    "supplierInvoice": "فاتورة المورد",
+    "noPayableInvoices": "لا توجد فواتير موردين معتمدة",
+    "batchPickHelp": "اختر فاتورة مورد معتمدة لهذا المشروع والمبلغ المطلوب دفعه.",
+    "withdraw": "سحب الطلب",
+    "withdrawn": "تم سحب طلب المستخلص.",
+    "withdrawConfirm": "هل تريد سحب الطلب {reference}؟ لا يمكن التراجع عن ذلك.",
+    "voidCreditNote": "إلغاء الإشعار الدائن",
+    "creditNoteVoided": "تم إلغاء الإشعار الدائن.",
+    "cancelBatch": "إلغاء الدفعة",
+    "batchCancelled": "تم إلغاء دفعة الموردين."
   },
   "accountMappings": {
     "title": "ربط الحسابات بدليل الحسابات",

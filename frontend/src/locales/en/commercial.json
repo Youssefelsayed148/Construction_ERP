@@ -12,5 +12,57 @@
     "eac": "Estimate at completion (EAC)",
     "forecast_profit": "Forecast profit",
     "cash_contribution": "Cash contribution"
+  },
+  "guarantees": {
+    "guarantees": {
+      "title": "Guarantees",
+      "add": "Add guarantee",
+      "empty": "No guarantees are recorded for this project."
+    },
+    "insurances": {
+      "title": "Insurances",
+      "add": "Add insurance",
+      "empty": "No insurances are recorded for this project."
+    },
+    "fields": {
+      "number": "Number",
+      "type": "Type",
+      "contract": "Contract",
+      "expires": "Expiry date",
+      "status": "Status",
+      "premium": "Premium",
+      "guarantees": {
+        "reference": "Bank reference",
+        "amount": "Amount",
+        "starts": "Issue date",
+        "issuer": "Issued by"
+      },
+      "insurances": {
+        "reference": "Policy number",
+        "amount": "Coverage amount",
+        "starts": "Start date",
+        "issuer": "Insurer"
+      }
+    },
+    "wholeProject": "Whole project (no contract)",
+    "expired": "Expired",
+    "expiresToday": "Expires today",
+    "daysLeft": "Days left: {days}",
+    "expiredCount": "Expired and still open: {total}",
+    "soonCount": "Expiring within 30 days: {total}",
+    "datesInverted": "The expiry date cannot be before the start date.",
+    "created": "Record added.",
+    "updated": "Changes saved.",
+    "closed": "Record closed.",
+    "actions": {
+      "released": "Release",
+      "called": "Record as called",
+      "cancelled": "Cancel insurance"
+    },
+    "confirm": {
+      "released": "Release this guarantee?",
+      "called": "Record that the beneficiary called this guarantee?",
+      "cancelled": "Cancel this insurance?"
+    }
   }
 }

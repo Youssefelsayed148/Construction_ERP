@@ -60,6 +60,20 @@ describe('project operations localization', () => {
     } finally { window.localStorage.clear(); }
   });
 
+  test('who works on claims without the finance section finds the finance records under budget and forecast', async () => {
+    const open = async (grants) => {
+      window.localStorage.setItem('user', JSON.stringify({ role: 'x', policy_permissions: grants.map(([module, action]) => ({ module, action, project_id: null })) }));
+      act(() => root.unmount()); root = createRoot(container);
+      await renderPage('commercial');
+    };
+    try {
+      await open([['procurement', 'view'], ['commercial', 'view']]);
+      expect(container.textContent).toContain('finance workbench');
+      await open([['procurement', 'view'], ['commercial', 'view'], ['finance', 'view']]);
+      expect(container.textContent).not.toContain('finance workbench');
+    } finally { window.localStorage.clear(); }
+  });
+
   test('shows a localized load error without exposing raw server text', async () => {
     global.fetch = jest.fn(async (url) => {
       if (String(url).includes('/materials/requirements')) throw new Error('raw database detail');
