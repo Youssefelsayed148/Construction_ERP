@@ -73,7 +73,7 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'password_too_short', 'password_current_incorrect', 'password_unchanged', 'password_change_required',
   'stock_correction_not_authorized', 'adjustment_reason_required', 'movement_belongs_to_document',
   'return_exceeds_issue', 'issue_not_posted',
-  'warehouse_out_of_scope',
+  'warehouse_out_of_scope', 'warehouse_project_in_use', 'transfer_same_warehouse',
   'approval_own_request', 'approval_step_not_yours', 'approval_override_reason_required', 'approval_amount_exceeded',
   'approval_already_processed', 'approval_step_changed', 'approval_step_not_pending', 'workflow_not_found',
 ]);

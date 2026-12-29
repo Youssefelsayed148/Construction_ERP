@@ -177,8 +177,17 @@ describePg('stock controls (real PostgreSQL, real app)', () => {
       const listed = (await call('GET', '/api/warehouses/transfers?limit=200', 'keeperA')).body.data;
       expect(listed.map((t) => t.id)).toEqual([own.body.data.id]);
       expect((await call('GET', '/api/warehouses/transfers?limit=200', 'owner')).body.data.length).toBeGreaterThanOrEqual(5);
+      expect(listed[0].items).toEqual([expect.objectContaining({ item_id: m, quantity: 1 })]);
       expect((await complete('keeperA', own.body.data.id)).status).toBe(200);
       expect((await balances(whA2, m)).physical).toBe(1);
+    });
+
+    test('a transfer needs two different warehouses, and a shortage names the material', async () => {
+      const m = await makeItem(); await stock(whA, m, 2);
+      expect(result(await create('owner', whA, whA, m, 1))).toEqual([400, 'transfer_same_warehouse']);
+      const short = await complete('owner', (await create('owner', whA, whA2, m, 5)).body.data.id);
+      expect(result(short)).toEqual([400, 'insufficient_stock']);
+      expect(short.body.error_params).toEqual({ usable: 2, requested: 5, material_id: m });
     });
 
     test('completing at the same time moves the stock once', async () => {

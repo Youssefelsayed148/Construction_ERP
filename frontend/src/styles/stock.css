@@ -65,3 +65,8 @@
   .stock-list-meta { grid-column: 1 / -1; grid-row: 2; }
   .stock-actions .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+.stock-level { display: flex; align-items: center; gap: 8px; }
+.stock-level .form-input { max-width: 120px; }
+.stock-transfer-items { margin-block: 6px; padding-inline-start: 18px; }
+.stock-page .stock-transfer-items li { padding: 2px 0; background: none; overflow-wrap: anywhere; }

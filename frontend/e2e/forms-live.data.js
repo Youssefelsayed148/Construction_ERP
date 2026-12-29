@@ -68,6 +68,7 @@ module.exports = {
     { id: 'supplier', url: '/suppliers', open: ['Add Supplier'], table: 'suppliers', edit: true, skip: ['^Price', '^Lead Time$', '^Notes$', 'Add Material'] },
     { id: 'client', url: '/clients', open: ['Add Client'], table: 'clients', edit: true },
     { id: 'legal-document', url: '/legal', open: ['Add Document'], table: 'legal_documents', edit: true, files: ['e2e/support/sample.pdf'] },
+    { id: 'warehouse', url: '/warehouses', open: ['Add warehouse'], scope: 'main form.card', table: 'warehouses', edit: true, set: { project: '1' }, change: { project: 'keep' } },
     { id: 'reservation', url: '/reservations', open: [], scope: 'main form.card', table: 'stock_reservations', set: { quantity: 12.5, material: '6', warehouse: '1' } },
     { id: 'asset', url: '/assets', open: ['Add Equipment'], table: 'assets', edit: true },
   ],
