@@ -1,24 +1,17 @@
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Plus, Building2, LayoutGrid, Trash2 } from 'lucide-react';
+import { Plus, Building2, LayoutGrid, Trash2 } from 'lucide-react';
 import { formatCurrency, localizedName } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
 
 const UNIT_TYPES = ['apartment', 'villa', 'penthouse', 'studio', 'townhouse', 'duplex', 'commercial', 'plot', 'office'];
 const UNIT_TYPE_LABELS = {
@@ -56,12 +49,13 @@ const BUILDING_STATUS_LABELS = {
 
 function UnitsSales() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
+  const can = projectCan(id);
   const [buildings, setBuildings] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = buildings.length;
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [selectedBuilding, setSelectedBuilding] = useState(null);
@@ -71,6 +65,7 @@ function UnitsSales() {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: id, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const [bRes, sRes] = await Promise.all([
@@ -83,7 +78,7 @@ function UnitsSales() {
         setSelectedBuilding(prev => append ? prev : (prev ? (bRes.data.find(b => b.id === prev.id) || bRes.data[0] || null) : (bRes.data[0] || null)));
       }
       if (sRes.success) setSummary(sRes.data);
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setBuildings([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [id]);
 
@@ -91,31 +86,20 @@ function UnitsSales() {
 
   const statusCounts = summary?.by_status || {};
   const summaryCards = [
-    { label: t('projects.system.totalUnits'), value: summary?.total_units || 0 },
-    { label: UNIT_STATUS_LABELS[locale].available, value: statusCounts.available?.count || 0, color: 'var(--color-success)' },
-    { label: UNIT_STATUS_LABELS[locale].reserved, value: statusCounts.reserved?.count || 0, color: 'var(--color-warning)' },
-    { label: t('projects.system.soldValue'), value: formatCurrency(summary?.total_sold_amount || 0), color: 'var(--color-accent)' },
+    { label: t('projects.system.totalUnits'), value: summary ? summary.total_units || 0 : '—' },
+    { label: UNIT_STATUS_LABELS[locale].available, value: summary ? statusCounts.available?.count || 0 : '—', color: 'var(--color-success)' },
+    { label: UNIT_STATUS_LABELS[locale].reserved, value: summary ? statusCounts.reserved?.count || 0 : '—', color: 'var(--color-warning)' },
+    { label: t('projects.system.soldValue'), value: summary ? formatCurrency(summary.total_sold_amount || 0) : '—', color: 'var(--color-accent)' },
   ];
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}>
-          <ArrowLeft size={16} />
-        </button>
-        <div style={{ flex: 1 }}>
-          <h1>{t('projects.nav.tabs.units')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('projects.system.buildingsUnitInventorySalesStatus')}
-          </p>
-        </div>
-        <button className="btn btn-primary" onClick={() => setBuildingModal(true)}>
+      <div className="project-page-actions">
+        {can('POST /sales/buildings') && <button className="btn btn-primary" onClick={() => setBuildingModal(true)}>
           <Plus size={16} />
           {t('projects.system.addBuilding')}
-        </button>
+        </button>}
       </div>
-
-      <div className="level-line" />
 
       <div className="stats-grid">
         {summaryCards.map((c, i) => (
@@ -126,9 +110,10 @@ function UnitsSales() {
         ))}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : buildings.length === 0 ? (
+      ) : buildings.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <Building2 size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
@@ -150,7 +135,7 @@ function UnitsSales() {
           <LoadMore loadedCount={buildings.length} totalCount={totalCount} loading={loadingMore} t={t} onLoadMore={() => load({ append: true })} />
 
           {selectedBuilding && (
-            <BuildingPanel key={selectedBuilding.id} building={selectedBuilding} locale={locale} t={t}
+            <BuildingPanel key={selectedBuilding.id} projectId={id} building={selectedBuilding} locale={locale} t={t}
               onBulk={() => setBulkModal(selectedBuilding)}
               onAddUnit={() => setUnitModal(selectedBuilding)}
               onChanged={load} />
@@ -165,19 +150,21 @@ function UnitsSales() {
   );
 }
 
-function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
+function BuildingPanel({ projectId, building, locale, t, onBulk, onAddUnit, onChanged }) {
+  const can = projectCan(projectId);
   const [units, setUnits] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
   const [contractTarget, setContractTarget] = useState(null);
   const [reserveTarget, setReserveTarget] = useState(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadFailed(false);
     try {
       const res = await fetchApi(`${API_URL}/sales/buildings/${building.id}/units`);
       if (res.success) setUnits(res.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { setUnits([]); setLoadFailed(true); }
     finally { setLoading(false); }
   }, [building.id]);
 
@@ -202,13 +189,15 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
         method: 'POST', body: JSON.stringify({ status, ...extra }),
       });
       load(); onChanged();
-    } catch (e) { alert(e.message); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   const submitContractAmount = async (amount) => {
-    await fetchApi(`${API_URL}/sales/units/${contractTarget.id}/status`, {
-      method: 'POST', body: JSON.stringify({ status: 'contracted', sold_amount: Number(amount) }),
-    });
+    try {
+      await fetchApi(`${API_URL}/sales/units/${contractTarget.id}/status`, {
+        method: 'POST', body: JSON.stringify({ status: 'contracted', sold_amount: Number(amount) }),
+      });
+    } catch (e) { throw new Error(errorMessage(e, t)); }
     setContractTarget(null);
     await load(); onChanged();
   };
@@ -226,7 +215,7 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
     try {
       await fetchApi(`${API_URL}/sales/units/${unit.id}`, { method: 'DELETE' });
       load(); onChanged();
-    } catch (e) { alert(e.message); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   const filtered = statusFilter === 'all' ? units : units.filter(u => u.status === statusFilter);
@@ -241,14 +230,14 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
           </div>
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button className="btn" style={{ padding: '6px 12px', fontSize: '13px' }} onClick={onAddUnit}>
+          {can('POST /sales/buildings/:buildingId/units') && <button className="btn" style={{ padding: '6px 12px', fontSize: '13px' }} onClick={onAddUnit}>
             <Plus size={14} />
             {t('projects.system.unit')}
-          </button>
-          <button className="btn btn-primary" style={{ padding: '6px 12px', fontSize: '13px' }} onClick={onBulk}>
+          </button>}
+          {can('POST /sales/buildings/:buildingId/bulk-units') && <button className="btn btn-primary" style={{ padding: '6px 12px', fontSize: '13px' }} onClick={onBulk}>
             <LayoutGrid size={14} />
             {t('projects.system.bulkGenerate')}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -261,16 +250,17 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
         ))}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '30px' }}><span className="spinner" /></div>
-      ) : filtered.length === 0 ? (
+      ) : filtered.length === 0 ? !loadFailed && (
         <p style={{ color: 'var(--color-text-secondary)', textAlign: 'center', padding: '20px 0' }}>
           {t('projects.system.noUnits')}
         </p>
       ) : (
         <div className="responsive-grid responsive-grid--auto-210" style={{ gap: '12px' }}>
           {filtered.map(u => (
-            <div key={u.id} style={{
+            <div key={u.id} data-item-id={u.id} style={{
               border: '1px solid var(--color-surface-raised)',
               borderLeft: `3px solid ${UNIT_STATUS_COLOR[u.status]}`,
               borderRadius: 'var(--radius-md)', padding: '12px',
@@ -288,12 +278,12 @@ function BuildingPanel({ building, locale, t, onBulk, onAddUnit, onChanged }) {
                 {u.sold_amount && <span style={{ color: 'var(--color-success)', fontWeight: 600 }}>{t('projects.system.sold')}: {formatCurrency(u.sold_amount)}</span>}
               </div>
               <div style={{ display: 'flex', gap: '4px', marginTop: '10px', flexWrap: 'wrap' }}>
-                {(UNIT_TRANSITIONS[u.status] || []).map(next => (
+                {can('POST /sales/units/:id/status') && (UNIT_TRANSITIONS[u.status] || []).filter(next => next !== 'reserved' || u.client_id || can('GET /clients')).map(next => (
                   <button key={next} className="btn" style={{ padding: '3px 8px', fontSize: '11px' }} onClick={() => changeStatus(u, next)}>
                     → {UNIT_STATUS_LABELS[locale]?.[next] || next}
                   </button>
                 ))}
-                {['available', 'blocked'].includes(u.status) && (
+                {can('DELETE /sales/units/:id') && ['available', 'blocked'].includes(u.status) && (
                   <button className="btn btn-danger" style={{ padding: '3px 8px', fontSize: '11px' }} onClick={() => deleteUnit(u)}>
                     <Trash2 size={11} />
                   </button>
@@ -315,13 +305,16 @@ function ReserveUnitModal({ unit, locale, t, onSubmit, onClose }) {
   const [clientId, setClientId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true); setLoadFailed(false);
     fetchApi(`${API_URL}/clients?is_active=true&limit=200`)
-      .then(res => { if (res.success) setClients(res.data || []); })
-      .catch((e) => setError(e))
+      .then(res => setClients(res.data || []))
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
   }, []);
+  useEffect(() => { load(); }, [load]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -342,19 +335,19 @@ function ReserveUnitModal({ unit, locale, t, onSubmit, onClose }) {
           <div className="modal-body">
             <div className="form-group">
               <label className="form-label">{t('projects.system.client')} *</label>
-              {loading ? <span className="spinner" /> : (
+              {loading ? <span className="spinner" /> : loadFailed ? <ErrorState onRetry={load} /> : (
                 <select className="form-select" value={clientId} onChange={e => { setClientId(e.target.value); setError(''); }}>
                   <option value="">{t('projects.system.selectClient')}</option>
                   {clients.map(c => <option key={c.id} value={c.id}>{c.code} — {localizedName(c, locale)}</option>)}
                 </select>
               )}
-              {!loading && !error && clients.length === 0 && <p style={{ color: 'var(--color-text-secondary)' }}>{t('projects.system.noClients')}</p>}
+              {!loading && !loadFailed && !error && clients.length === 0 && <p style={{ color: 'var(--color-text-secondary)' }}>{t('projects.system.noClients')}</p>}
             </div>
             {error && <div className="alert alert-danger">{errorMessage(error, t)}</div>}
           </div>
           <div className="modal-footer">
             <button type="button" className="btn" onClick={onClose} disabled={saving}>{t('common.cancel')}</button>
-            <button type="submit" className="btn btn-primary" disabled={saving || loading}>{saving ? <span className="spinner" /> : t('common.save')}</button>
+            <button type="submit" className="btn btn-primary" disabled={saving || loading || loadFailed}>{saving ? <span className="spinner" /> : t('common.save')}</button>
           </div>
         </form>
       </div>
@@ -381,7 +374,7 @@ function BuildingModal({ projectId, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/sales/buildings`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -459,7 +452,7 @@ function BulkUnitsModal({ building, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/sales/buildings/${building.id}/bulk-units`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -567,7 +560,7 @@ function UnitModal({ building, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/sales/buildings/${building.id}/units`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 

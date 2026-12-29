@@ -8,6 +8,10 @@ import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
 import { translatePriority, translateStatus } from '../i18n/enums';
 import { formatCurrency, formatDate, formatNumber, localizedName } from '../utils/formatters';
+import { can, mayLoad } from '../utils/access';
+import { roleMatches } from '../utils/roles';
+import { errorMessage } from '../utils/errorMessage';
+import { notifyError } from '../components/common/Toast';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 
@@ -95,7 +99,7 @@ function Record({ value }) {
   const amount = value.amount ?? value.total_amount ?? value.net_certificate;
   const date = value.deadline ?? value.due_date;
   const detail = amount != null ? formatCurrency(amount) : date != null ? formatDate(date) : null;
-  return <div className="portal-record"><span>{value.file_url ? <a href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(value.file_url).catch(error => window.alert(error.message)); }}>{title}</a> : title}</span><span>{detail != null ? detail : ''} {status ? <small className="badge badge-secondary">{status}</small> : null}</span></div>;
+  return <div className="portal-record"><span>{value.file_url ? <a href="#open-file" onClick={e => { e.preventDefault(); openProtectedFile(value.file_url).catch(error => notifyError(errorMessage(error, t))); }}>{title}</a> : title}</span><span>{detail != null ? detail : ''} {status ? <small className="badge badge-secondary">{status}</small> : null}</span></div>;
 }
 
 function ConsultantReviews({ rows = [], onDone }) {
@@ -302,8 +306,18 @@ function FormalInspectionRegister({ value = {}, kind }) {
   </section>;
 }
 
+// The review stage that may follow the record's current one, first choice first (services/consultantEngine.js).
+const REVIEW_STAGES = {
+  reviewRfi: { coordinator: ['discipline_review'], discipline_review: ['official_response', 'discipline_review'] },
+  reviewSubmittal: { consultant_coordinator: ['reviewer'], reviewer: ['response', 'reviewer'] },
+};
+const nextStages = (action, record) => REVIEW_STAGES[action]?.[record?.status]
+  || (action === 'reviewRfi' ? ['coordinator'] : action === 'reviewSubmittal' ? ['consultant_coordinator'] : ['']);
+
 function QuickActions({ kind, data, onDone }) {
   const { t } = useLocale();
+  const user = authService.getCurrentUser();
+  const mayUpload = mayLoad(user, 'documents', 'create');
   const [showObservationForm, setShowObservationForm] = useState(false);
   const [showSubmissionForm, setShowSubmissionForm] = useState(false);
   const [formalSubmission, setFormalSubmission] = useState('');
@@ -387,15 +401,16 @@ function QuickActions({ kind, data, onDone }) {
     clarify: data.open_rfqs?.items || [], acknowledgePo: data.awarded_pos?.items || [], quoteRfq: data.open_rfqs?.items || [], proposeDelivery: data.awarded_pos?.items || [], submitInvoice: data.awarded_pos?.items || [],
     uploadCertificate: data.deliveries?.items || [], advanceObservation: data.observations_awaiting_verification?.items || [], reviewRfi: data.rfis_awaiting_response?.items || [], reviewSubmittal: data.submittals_awaiting_review?.items || [],
   }[action] || []);
+  const quickActionTarget = quickRecordRows(quickAction).find((row) => String(row.id) === quickActionValues.record_id);
   const openQuickAction = (action) => {
     const first = quickRecordRows(action)[0];
     setQuickAction(action);
     setQuickActionError(''); setQuickActionRecord(null); setQuickActionFiles([]);
-    setQuickActionValues({ record_id: first?.id ? String(first.id) : '', stage: action === 'reviewRfi' ? 'coordinator' : action === 'reviewSubmittal' ? 'consultant_coordinator' : '', action: 'accept', message: '', body: '', comment: '', comments: '', response_code: 'A', supplier_id: '', invoice_number: '', proposed_date: today(), lines: {} });
+    setQuickActionValues({ record_id: first?.id ? String(first.id) : '', stage: nextStages(action, first)[0], action: 'accept', message: '', body: '', comment: '', comments: '', response_code: 'A', supplier_id: '', invoice_number: '', proposed_date: today(), lines: {} });
     if (first?.id && ['quoteRfq', 'submitInvoice'].includes(action)) loadQuickRecord(String(first.id), action);
   };
   const loadQuickRecord = async (recordId, action = quickAction) => {
-    setQuickActionValues((current) => ({ ...current, record_id: recordId, supplier_id: '', lines: {} }));
+    setQuickActionValues((current) => ({ ...current, record_id: recordId, stage: nextStages(action, quickRecordRows(action).find((row) => String(row.id) === recordId))[0], supplier_id: '', lines: {} }));
     setQuickActionRecord(null); setQuickActionError('');
     if (!recordId || !['quoteRfq', 'submitInvoice'].includes(action)) return;
     try {
@@ -412,12 +427,13 @@ function QuickActions({ kind, data, onDone }) {
   const submitQuickAction = async (event) => {
     event.preventDefault(); setQuickActionError(''); setQuickActionSaving(true);
     const id = Number(quickActionValues.record_id);
+    const revision = quickActionTarget?.revision || 1;
     try {
       if (quickAction === 'clarify') await submit(`/api/portal/supplier/rfqs/${id}/clarifications`, { message: quickActionValues.message.trim() });
       else if (quickAction === 'acknowledgePo') await submit(`/api/portal/supplier/purchase-orders/${id}/acknowledge`, {});
       else if (quickAction === 'advanceObservation') await submit(`/api/consultant/observations/${id}/advance`, { action: quickActionValues.action, comment: quickActionValues.comment.trim() });
-      else if (quickAction === 'reviewRfi') await submit(`/api/consultant/rfis/${id}/response`, { stage: quickActionValues.stage, body: quickActionValues.body.trim() });
-      else if (quickAction === 'reviewSubmittal') await submit(`/api/consultant/submittals/${id}/response`, { stage: quickActionValues.stage, comments: quickActionValues.comments.trim(), ...(quickActionValues.stage === 'response' ? { response_code: quickActionValues.response_code } : {}) });
+      else if (quickAction === 'reviewRfi') await submit(`/api/consultant/rfis/${id}/response`, { stage: quickActionValues.stage, body: quickActionValues.body.trim(), revision });
+      else if (quickAction === 'reviewSubmittal') await submit(`/api/consultant/submittals/${id}/response`, { stage: quickActionValues.stage, comments: quickActionValues.comments.trim(), revision, ...(quickActionValues.stage === 'response' ? { response_code: quickActionValues.response_code } : {}) });
       else if (quickAction === 'quoteRfq') {
         const lines = (quickActionRecord?.lines || []).map((line) => ({ rfq_line_id: line.id, quantity: Number(line.quantity), unit_price: Number(quickActionValues.lines[line.id]?.unit_price) }));
         if (!quickActionRecord?.supplier_ids?.map(String).includes(quickActionValues.supplier_id) || !lines.length || lines.some((line) => !Number.isFinite(line.unit_price) || line.unit_price < 0)) throw new Error('validation');
@@ -477,21 +493,24 @@ function QuickActions({ kind, data, onDone }) {
     } catch (error) { setRecordActionError(t('portals.recordActions.submitError')); }
     finally { setRecordActionSaving(false); }
   };
+  const mayRaise = mayLoad(user, 'consultant', 'create');
+  const mayRespond = mayLoad(user, 'consultant', 'respond');
   const actions = kind === 'consultant'
-    ? [[t('portals.observation.raise'), () => setShowObservationForm((open) => !open)], [t('portals.quickActions.advanceObservation'), () => openQuickAction('advanceObservation')], [t('portals.quickActions.reviewRfi'), () => openQuickAction('reviewRfi')], [t('portals.quickActions.reviewSubmittal'), () => openQuickAction('reviewSubmittal')]]
-    : kind === 'subcontractor'
+    ? [mayRaise && [t('portals.observation.raise'), () => setShowObservationForm((open) => !open)], mayRaise && [t('portals.quickActions.advanceObservation'), () => openQuickAction('advanceObservation')],
+      mayRespond && [t('portals.quickActions.reviewRfi'), () => openQuickAction('reviewRfi')], mayRespond && [t('portals.quickActions.reviewSubmittal'), () => openQuickAction('reviewSubmittal')]].filter(Boolean)
+    : !mayLoad(user, 'portal', 'create') ? [] : kind === 'subcontractor'
       ? [[t('portals.recordActions.acknowledgePackage'), () => { setRecordActionError(''); setSubcontractorAction('package'); }], [t('portals.recordActions.acknowledgeInstruction'), () => { setRecordActionError(''); setSubcontractorAction('instruction'); }],
         [t('portals.formalSubmission.newRfi'), () => { setFormalSubmission('rfi'); setFormalSubmissionError(''); }], [t('portals.recordActions.acknowledgeRfi'), () => { setRecordActionError(''); setShowAcknowledgeRfi((open) => !open); }], [t('portals.formalSubmission.newSubmittal'), () => { setFormalSubmission('submittal'); setFormalSubmissionError(''); }],
         [t('portals.recordActions.resubmitSubmittal'), () => { setRecordActionError(''); setShowResubmitSubmittal((open) => !open); }], [t('portals.recordActions.claimQuantity'), () => { setRecordActionError(''); setSubcontractorAction('quantity'); }], [t('portals.recordActions.paymentApplication'), () => { setRecordActionError(''); setSubcontractorAction('payment'); }],
         [t('portals.submissions.new'), () => setShowSubmissionForm(true)]]
       : kind === 'supplier'
         ? [[t('portals.quickActions.submitQuotation'), () => openQuickAction('quoteRfq')], [t('portals.quickActions.sendClarification'), () => openQuickAction('clarify')], [t('portals.quickActions.acknowledgePo'), () => openQuickAction('acknowledgePo')],
-          [t('portals.quickActions.proposeDelivery'), () => openQuickAction('proposeDelivery')], [t('portals.quickActions.uploadCertificate'), () => openQuickAction('uploadCertificate')], [t('portals.quickActions.submitInvoice'), () => openQuickAction('submitInvoice')]]
+          [t('portals.quickActions.proposeDelivery'), () => openQuickAction('proposeDelivery')], ...(mayUpload ? [[t('portals.quickActions.uploadCertificate'), () => openQuickAction('uploadCertificate')]] : []), [t('portals.quickActions.submitInvoice'), () => openQuickAction('submitInvoice')]]
         : [];
   const actionPackages = (data.packages || []).filter((pkg) => subcontractorAction === 'package'
     ? !pkg.acknowledged_at : subcontractorAction === 'quantity' ? Number(pkg.boq_item_id) > 0 : true);
   if (!actions.length) return null;
-  return <div className="portal-actions">{actions.map(([text, fn]) => <button className="btn btn-primary btn-sm" key={text} onClick={() => Promise.resolve(fn()).catch(e => window.alert(e.message))}><Send size={14} /> {text}</button>)}
+  return <div className="portal-actions">{actions.map(([text, fn]) => <button className="btn btn-primary btn-sm" key={text} onClick={() => Promise.resolve(fn()).catch(e => notifyError(errorMessage(e, t)))}><Send size={14} /> {text}</button>)}
     {quickAction && <form className="card portal-observation-form" onSubmit={submitQuickAction}>
       <h2>{t(`portals.quickActions.${quickAction}`)}</h2>
       {quickActionError && <p className="alert alert-danger" role="alert">{quickActionError}</p>}
@@ -499,9 +518,9 @@ function QuickActions({ kind, data, onDone }) {
         <option value="">{t('portals.quickActions.selectRecord')}</option>{quickRecordRows(quickAction).map((row) => <option key={row.id} value={row.id}>{row.rfq_number || row.purchase_order_number || row.order_number || row.instruction_number || row.number || `#${row.id}`} — {row.title || row.subject || row.status || ''}</option>)}
       </select></label>
       {quickAction === 'clarify' && <label>{t('portals.quickActions.message')}<textarea required maxLength="4000" value={quickActionValues.message} onChange={(event) => setQuickActionValues({ ...quickActionValues, message: event.target.value })} /></label>}
-      {quickAction === 'advanceObservation' && <><label>{t('portals.quickActions.action')}<select value={quickActionValues.action} onChange={(event) => setQuickActionValues({ ...quickActionValues, action: event.target.value })}>{['acknowledge', 'assign', 'start_rectification', 'submit_for_verification', 'accept', 'reject', 'close'].map((value) => <option key={value} value={value}>{t(`portals.quickActions.actions.${value}`)}</option>)}</select></label><label>{t('portals.quickActions.comment')}<textarea maxLength="4000" value={quickActionValues.comment} onChange={(event) => setQuickActionValues({ ...quickActionValues, comment: event.target.value })} /></label></>}
-      {quickAction === 'reviewRfi' && <><label>{t('portals.quickActions.stage')}<select value={quickActionValues.stage} onChange={(event) => setQuickActionValues({ ...quickActionValues, stage: event.target.value })}>{['coordinator', 'discipline_review', 'official_response'].map((value) => <option key={value} value={value}>{t(`portals.quickActions.stages.${value}`)}</option>)}</select></label><label>{t('portals.quickActions.body')}<textarea required maxLength="5000" value={quickActionValues.body} onChange={(event) => setQuickActionValues({ ...quickActionValues, body: event.target.value })} /></label></>}
-      {quickAction === 'reviewSubmittal' && <><label>{t('portals.quickActions.stage')}<select value={quickActionValues.stage} onChange={(event) => setQuickActionValues({ ...quickActionValues, stage: event.target.value })}>{['internal_technical_review', 'pm', 'consultant_coordinator', 'reviewer', 'response'].map((value) => <option key={value} value={value}>{t(`portals.quickActions.stages.${value}`)}</option>)}</select></label>{quickActionValues.stage === 'response' && <label>{t('portals.quickActions.responseCode')}<select value={quickActionValues.response_code} onChange={(event) => setQuickActionValues({ ...quickActionValues, response_code: event.target.value })}>{['A', 'B', 'C', 'D'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>}<label>{t('portals.quickActions.comments')}<textarea required maxLength="5000" value={quickActionValues.comments} onChange={(event) => setQuickActionValues({ ...quickActionValues, comments: event.target.value })} /></label></>}
+      {quickAction === 'advanceObservation' && <><label>{t('portals.quickActions.action')}<select value={quickActionValues.action} onChange={(event) => setQuickActionValues({ ...quickActionValues, action: event.target.value })}>{['accept', 'reject'].map((value) => <option key={value} value={value}>{t(`portals.quickActions.actions.${value}`)}</option>)}</select></label><label>{t('portals.quickActions.comment')}<textarea maxLength="4000" value={quickActionValues.comment} onChange={(event) => setQuickActionValues({ ...quickActionValues, comment: event.target.value })} /></label></>}
+      {quickAction === 'reviewRfi' && <><label>{t('portals.quickActions.stage')}<select value={quickActionValues.stage} onChange={(event) => setQuickActionValues({ ...quickActionValues, stage: event.target.value })}>{nextStages(quickAction, quickActionTarget).map((value) => <option key={value} value={value}>{t(`portals.quickActions.stages.${value}`)}</option>)}</select></label><label>{t('portals.quickActions.body')}<textarea required maxLength="5000" value={quickActionValues.body} onChange={(event) => setQuickActionValues({ ...quickActionValues, body: event.target.value })} /></label></>}
+      {quickAction === 'reviewSubmittal' && <><label>{t('portals.quickActions.stage')}<select value={quickActionValues.stage} onChange={(event) => setQuickActionValues({ ...quickActionValues, stage: event.target.value })}>{nextStages(quickAction, quickActionTarget).map((value) => <option key={value} value={value}>{t(`portals.quickActions.stages.${value}`)}</option>)}</select></label>{quickActionValues.stage === 'response' && <label>{t('portals.quickActions.responseCode')}<select value={quickActionValues.response_code} onChange={(event) => setQuickActionValues({ ...quickActionValues, response_code: event.target.value })}>{['A', 'B', 'C', 'D'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>}<label>{t('portals.quickActions.comments')}<textarea required maxLength="5000" value={quickActionValues.comments} onChange={(event) => setQuickActionValues({ ...quickActionValues, comments: event.target.value })} /></label></>}
       {quickAction === 'quoteRfq' && quickActionRecord && <><label>{t('portals.quickActions.supplier')}<select required value={quickActionValues.supplier_id} onChange={(event) => setQuickActionValues({ ...quickActionValues, supplier_id: event.target.value })}><option value="">{t('portals.quickActions.selectSupplier')}</option>{quickActionRecord.supplier_ids?.map((id) => <option key={id} value={id}>{id}</option>)}</select></label>{quickActionRecord.lines?.map((line) => <label key={line.id}>{line.description || line.material_id} — {line.quantity} {line.unit || ''}<input type="number" min="0" step="0.01" required value={quickActionValues.lines[line.id]?.unit_price || ''} onChange={(event) => updateQuickLine(line.id, 'unit_price', event.target.value)} /></label>)}</>}
       {quickAction === 'proposeDelivery' && <label>{t('portals.quickActions.proposedDate')}<input type="date" required value={quickActionValues.proposed_date} onChange={(event) => setQuickActionValues({ ...quickActionValues, proposed_date: event.target.value })} /></label>}
       {quickAction === 'uploadCertificate' && <label>{t('portals.quickActions.files')}<input type="file" multiple required onChange={(event) => setQuickActionFiles(Array.from(event.target.files || []))} /></label>}
@@ -525,8 +544,8 @@ function QuickActions({ kind, data, onDone }) {
       <label>{t('portals.observation.severity')}<select value={observation.severity} onChange={(event) => setObservation({ ...observation, severity: event.target.value })}>
         {['low', 'normal', 'high', 'urgent'].map((value) => <option value={value} key={value}>{t(`portals.observation.severityOptions.${value}`)}</option>)}
       </select></label>
-      <DocumentUpload label={t('portals.observation.beforePhotos')} onUploaded={setBeforePhotos} maxFiles={5} accept="image/*" />
-      <DocumentUpload label={t('portals.observation.afterPhotos')} onUploaded={setAfterPhotos} maxFiles={5} accept="image/*" />
+      {mayUpload && <><DocumentUpload label={t('portals.observation.beforePhotos')} onUploaded={setBeforePhotos} maxFiles={5} accept="image/*" />
+      <DocumentUpload label={t('portals.observation.afterPhotos')} onUploaded={setAfterPhotos} maxFiles={5} accept="image/*" /></>}
       <div className="form-actions"><button type="button" className="btn" onClick={() => setShowObservationForm(false)} disabled={savingObservation}>{t('common.cancel')}</button><button type="submit" className="btn btn-primary" disabled={savingObservation}>{t('portals.observation.submit')}</button></div>
     </form>}
     {showSubmissionForm && kind === 'subcontractor' && <SubcontractorSubmissionForm data={data} onCancel={() => setShowSubmissionForm(false)} onDone={() => { setShowSubmissionForm(false); onDone(); }} />}
@@ -608,7 +627,8 @@ export default function PortalDashboard({ kind }) {
   const [projectId, setProjectId] = useState('');
   const [previewProjectId, setPreviewProjectId] = useState('');
   const [previewToken, setPreviewToken] = useState(() => sessionStorage.getItem('clientPreviewToken'));
-  const canPreview = kind === 'client' && ['owner', 'admin', 'project_manager'].includes(authService.getCurrentUser()?.role);
+  const user = authService.getCurrentUser();
+  const canPreview = kind === 'client' && roleMatches(user?.role, ['owner', 'admin', 'project_manager']) && can(user, 'client-portal', 'create');
 
   const startPreview = async () => {
     const id = Number(previewProjectId);

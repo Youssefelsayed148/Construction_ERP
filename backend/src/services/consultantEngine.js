@@ -797,11 +797,12 @@ async function consultantDashboard(q, user, { project_id = null, now = new Date(
 
   const rfis = forProjects((await safeAll(q, 'SELECT * FROM project_rfis', []))
     .filter((r0) => !['closed', 'answered', 'acknowledged'].includes(r0.status)));
-  dashboard.rfis_awaiting_response = { items: rfis.map((r0) => ({ id: r0.id, rfi_number: r0.rfi_number, subject: r0.subject, due_date: r0.due_date })), count: rfis.length, empty_label: 'No RFIs require your response' };
+  dashboard.rfis_awaiting_response = { items: rfis.map((r0) => ({ id: r0.id, rfi_number: r0.rfi_number, subject: r0.subject, due_date: r0.due_date, status: r0.status, revision: toNum(r0.revision || 1) })), count: rfis.length, empty_label: 'No RFIs require your response' };
 
   const submittals = forProjects((await safeAll(q, 'SELECT * FROM project_submittals', []))
-    .filter((s) => !['closed', 'resubmit_required'].includes(s.status)));
-  dashboard.submittals_awaiting_review = { items: submittals.map((s) => ({ id: s.id, submittal_number: s.submittal_number, title: s.title })), count: submittals.length, empty_label: 'No submittals awaiting review' };
+    // Earlier stages belong to the contractor; a returned or answered submittal needs nothing from the consultant.
+    .filter((s) => ['pm', 'consultant_coordinator', 'reviewer'].includes(s.status)));
+  dashboard.submittals_awaiting_review = { items: submittals.map((s) => ({ id: s.id, submittal_number: s.submittal_number, title: s.title, status: s.status, revision: toNum(s.revision_number || 1) })), count: submittals.length, empty_label: 'No submittals awaiting review' };
 
   const obs = forProjects((await safeAll(q, "SELECT * FROM observations WHERE status = 'submitted_for_verification'", [])));
   dashboard.observations_awaiting_verification = { items: obs.map((o) => ({ id: o.id, observation_number: o.observation_number, title: o.title, due_date: dateOnly(o.due_date), drawing_reference: o.drawing_reference || null })), count: obs.length, empty_label: 'No observations awaiting verification' };

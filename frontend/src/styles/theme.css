@@ -163,6 +163,7 @@ body {
 .main-content {
   margin-inline-start: 260px;
   flex: 1;
+  min-width: 0; /* a long tab row scrolls inside the page instead of widening it */
   padding: 24px;
   min-height: 100vh;
 }
@@ -346,6 +347,9 @@ body {
 .admin-secret { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 .admin-secret code { direction: ltr; overflow-wrap: anywhere; }
 .admin-form { padding: 1rem; margin-block: 1rem; }
+.admin-checklist, .admin-lines { border: 0; padding: 0; margin-inline: 0; min-inline-size: 0; }
+.admin-checklist-options { display: flex; flex-wrap: wrap; gap: 0 1.25rem; max-block-size: 16rem; overflow-y: auto; }
+.admin-checklist-options label { display: inline-flex; align-items: center; gap: 0.5rem; min-block-size: 44px; overflow-wrap: anywhere; }
 
 .admin-workspace .table-responsive {
   max-inline-size: 100%;
@@ -1108,20 +1112,6 @@ html[dir='rtl'] .table td {
   .site-report-form-grid-three { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Project page tabs (components/project/ProjectShell.js): groups on top, sub-tabs of the active group below. */
-.project-tabs { padding: 0 var(--space-lg, 24px); margin-bottom: 8px; }
-.project-tabs-groups, .project-tabs-sub { display: flex; gap: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
-.project-tabs-groups { border-bottom: 1px solid var(--color-border, #2a2f3a); }
-.project-tab, .project-subtab {
-  flex: 0 0 auto; padding: 10px 14px; min-height: 44px; display: inline-flex; align-items: center;
-  color: var(--color-text-secondary); text-decoration: none; font-size: 14px; border-bottom: 2px solid transparent; white-space: nowrap;
-}
-.project-tab.active { color: var(--color-accent); border-bottom-color: var(--color-accent); font-weight: 600; }
-.project-tabs-sub { padding: 6px 0; }
-.project-subtab { min-height: 36px; padding: 4px 12px; border: 1px solid var(--color-border, #2a2f3a); border-radius: 999px; font-size: 13px; }
-.project-subtab.active { color: var(--color-accent); border-color: var(--color-accent); }
-.project-tab:focus-visible, .project-subtab:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-
 /* Shared responsive layout utilities replacing fixed inline grid declarations. */
 .responsive-grid { display: grid; gap: 16px; }
 .responsive-grid > * { min-width: 0; }
@@ -1159,3 +1149,16 @@ html[dir='rtl'] .table td {
   .responsive-grid--two-minmax,
   .responsive-grid--schedule-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Text for screen readers only (table toggles, loading states). Positioned scrollers keep it inside them. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.table-container { position: relative; }

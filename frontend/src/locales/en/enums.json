@@ -83,14 +83,17 @@
     "executed": "Executed",
     "success": "Success",
     "awaitingApproval": "Awaiting approval",
-    "inReview": "In review"
+    "inReview": "In review",
+    "withdrawn": "Withdrawn",
+    "called": "Called"
   },
   "priority": {
     "low": "Low",
     "medium": "Medium",
     "high": "High",
     "urgent": "Urgent",
-    "critical": "Critical"
+    "critical": "Critical",
+    "normal": "Normal"
   },
   "severity": {
     "minor": "Minor",
@@ -280,5 +283,74 @@
     "takingOver": "Taking over",
     "dlpWarranty": "Defects liability / warranty",
     "finalCompletion": "Final completion"
+  },
+  "documentCategory": {
+    "drawings": "Drawings",
+    "contracts": "Contracts",
+    "reports": "Reports",
+    "photos": "Photos",
+    "correspondence": "Correspondence",
+    "permits&Approvals": "Permits & Approvals"
+  },
+  "locationType": {
+    "site": "Site",
+    "zone": "Zone",
+    "building": "Building",
+    "floor": "Floor",
+    "block": "Block",
+    "wing": "Wing",
+    "area": "Area",
+    "room": "Room",
+    "unit": "Unit",
+    "chainage": "Chainage"
+  },
+  "measurementSource": {
+    "manual": "Manual entry",
+    "dailyReport": "Daily report",
+    "workCompletion": "Work order",
+    "import": "Import"
+  },
+  "guaranteeType": {
+    "advancePayment": "Advance payment",
+    "performance": "Performance",
+    "retention": "Retention",
+    "bid": "Bid",
+    "maintenance": "Maintenance"
+  },
+  "insuranceType": {
+    "contractorsAllRisk": "Contractors' all risk",
+    "thirdPartyLiability": "Third-party liability",
+    "workmenCompensation": "Workmen's compensation",
+    "professionalIndemnity": "Professional indemnity",
+    "plantEquipment": "Plant and equipment",
+    "other": "Other"
+  },
+  "itemCategory": {
+    "rawMaterial": "Raw Materials",
+    "finishedMaterial": "Finished Materials",
+    "equipmentRental": "Equipment Rental",
+    "consumable": "Consumables",
+    "tool": "Tools",
+    "safety": "Safety",
+    "other": "Other"
+  },
+  "replenishmentAlert": {
+    "belowMinimum": "Below the reorder level",
+    "projectedShortage": "Shortage expected",
+    "excessSlowMoving": "Too much slow-moving stock",
+    "rejectedDelivery": "Delivery rejected",
+    "delayedPo": "Purchase order late",
+    "abnormalWastage": "Unusual waste",
+    "expiringMaterial": "Expiring soon"
+    },
+  "partyRole": {
+    "employer": "Employer",
+    "contractor": "Contractor",
+    "engineer": "Engineer",
+    "subcontractor": "Subcontractor",
+    "guarantor": "Guarantor",
+    "insurer": "Insurer",
+    "supplier": "Supplier",
+    "other": "Other"
   }
 }

@@ -14,6 +14,9 @@ export function mapServerErrors(error, fieldNames = []) {
       if (!allowed.size || allowed.has(name)) result[name] = typeof value === 'string' ? value : value?.code || 'validation';
     });
   }
+  // The API names the refused field in error_params.field.
+  const named = error?.params?.field || body?.error_params?.field;
+  if (named && !result[named] && (!allowed.size || allowed.has(named))) result[named] = 'invalid';
   return result;
 }
 
@@ -25,6 +28,7 @@ export function validateValues(values, rules = {}) {
     if (rule.required && !text) errors[name] = 'required';
     else if (text && rule.maxLength && text.length > rule.maxLength) errors[name] = 'maxLength';
     else if (text && rule.pattern && !rule.pattern.test(text)) errors[name] = 'format';
+    else if (text && rule.integer && !Number.isInteger(Number(text))) errors[name] = 'wholeNumber';
     else if (text && rule.min != null && Number(value) < rule.min) errors[name] = 'min';
     else if (text && rule.max != null && Number(value) > rule.max) errors[name] = 'max';
   });

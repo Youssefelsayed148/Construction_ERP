@@ -12,6 +12,11 @@ describe('form utilities', () => {
       .toEqual({ title: 'required' });
   });
 
+  test('maps the field named by the typed error contract', () => {
+    expect(mapServerErrors({ code: 'validation_error', params: { field: 'salary' } }, ['salary'])).toEqual({ salary: 'invalid' });
+    expect(mapServerErrors({ code: 'validation_error', params: { field: 'other' } }, ['salary'])).toEqual({});
+  });
+
   test('maps structured server validation details', () => {
     expect(mapServerErrors({ code: 'validation', details: { fields: [{ field: 'quantity', code: 'min' }] } }))
       .toEqual({ quantity: 'min' });

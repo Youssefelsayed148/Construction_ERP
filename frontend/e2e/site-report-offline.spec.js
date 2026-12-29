@@ -50,6 +50,8 @@ test('daily report with a photo and measurement queues offline and syncs once af
     history.pushState({}, '', '/projects/1/site');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
+  // The Site page opens on the day's summary; the reports are one section further.
+  await page.getByRole('link', { name: 'Daily reports', exact: true }).click();
   await page.getByRole('button', { name: "File Today's Report" }).click();
   await page.locator('.form-textarea').first().fill('Offline slab pour');
   await page.getByRole('button', { name: 'Add quantity' }).click();

@@ -268,6 +268,12 @@ const atomicAudited = (req, work, describe) => transaction(async (client) => {
   await audit(req, action, description, entityType, entityId, { query: q });
   return result;
 });
+// A guarantee or insurance may name only its contract; the project then comes from that contract, after the policy
+// decided without one. The caller's seats must cover it, or the transaction is rolled back.
+const seatedOn = (req, row) => {
+  if (req.accessScope?.companyWide || req.accessScope?.projectIds?.includes(Number(row.project_id))) return row;
+  throw Object.assign(new Error('Insufficient permissions'), { status: 403, error_code: 'project_scope_denied' });
+};
 const fail = (res, e) => typedFail(res, e, 'COMMERCIAL');
 const intId = (req) => parseInt(req.params.id, 10);
 const money = Joi.number().min(0).precision(2);
@@ -293,7 +299,7 @@ router.put('/variations/:id', authenticate, authorize(), async (req, res) => {
 
 // --- contract parties ---
 const partySchema = Joi.object({
-  organization_id: Joi.number().integer().allow(null), party_role: Joi.string().required(), name_ar: Joi.string().allow('', null), name_en: Joi.string().allow('', null),
+  organization_id: Joi.number().integer().allow(null), party_role: Joi.string().valid(...records.PARTY_ROLES).required(), name_ar: Joi.string().allow('', null), name_en: Joi.string().allow('', null),
   contact_name: Joi.string().allow('', null), contact_email: Joi.string().email().allow('', null), share_pct: Joi.number().min(0).max(100).allow(null),
   is_signatory: Joi.boolean(), notes: Joi.string().allow('', null),
 });
@@ -334,7 +340,7 @@ router.post('/guarantees', authenticate, authorize(), async (req, res) => {
     const value = typedBody(guaranteeSchema, req, res);
     if (!value) return;
     authorizeProjectPayload(req, value);
-    const row = await atomicAudited(req, (q) => records.createGuarantee(q, { ...value, issued_on: isoDay(value.issued_on), expires_on: isoDay(value.expires_on) }, req.user.id),
+    const row = await atomicAudited(req, async (q) => seatedOn(req, await records.createGuarantee(q, { ...value, issued_on: isoDay(value.issued_on), expires_on: isoDay(value.expires_on) }, req.user.id)),
       (created) => ['create', `Guarantee ${created.guarantee_number}`, 'guarantee', created.id]);
     res.status(201).json({ success: true, data: row });
   } catch (e) { return fail(res, e); }
@@ -377,7 +383,7 @@ router.post('/insurances', authenticate, authorize(), async (req, res) => {
     const value = typedBody(insuranceSchema, req, res);
     if (!value) return;
     authorizeProjectPayload(req, value);
-    const row = await atomicAudited(req, (q) => records.createInsurance(q, { ...value, start_date: isoDay(value.start_date), expiry_date: isoDay(value.expiry_date) }, req.user.id),
+    const row = await atomicAudited(req, async (q) => seatedOn(req, await records.createInsurance(q, { ...value, start_date: isoDay(value.start_date), expiry_date: isoDay(value.expiry_date) }, req.user.id)),
       (created) => ['create', `Insurance ${created.insurance_number}`, 'insurance', created.id]);
     res.status(201).json({ success: true, data: row });
   } catch (e) { return fail(res, e); }
@@ -530,6 +536,14 @@ router.post('/payment-certificates/:id/void', authenticate, authorize('owner', '
 
 // --- budget versions (internal cost: see_internal_cost) ---
 const lineSchema = (field) => Joi.array().items(Joi.object({ cost_code_id: Joi.number().integer().allow(null), [field]: money.required(), notes: Joi.string().allow('', null) }));
+// Code and name of the cost codes, for the budget and forecast forms.
+router.get('/cost-code-choices', authenticate, authorize(), async (req, res) => {
+  try {
+    const page = await queryPaginated(req, res, query, { sql: 'SELECT id, code, name, name_en, name_ar FROM cost_codes', orderBy: [{ column: 'code' }] });
+    res.json({ success: true, data: page.rows });
+  } catch (e) { return fail(res, e); }
+});
+
 router.get('/project/:projectId/budget-versions', authenticate, authorize(), async (req, res) => {
   try { res.json({ success: true, data: await budgeting.listBudgetVersions(query, req.params.projectId) }); } catch (e) { return fail(res, e); }
 });

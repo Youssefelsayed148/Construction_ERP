@@ -2,6 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Menu, WifiOff, X } from 'lucide-react';
 import Sidebar from './Sidebar';
+import TopBar from './TopBar';
+import MobileNav from './MobileNav';
+import LinkedItem from './LinkedItem';
+import PageBoundary from './PageBoundary';
 import { useLocale } from '../../hooks/useLocale';
 
 function Layout() {
@@ -32,9 +36,12 @@ function Layout() {
       {menuOpen && <button className="sidebar-backdrop" aria-label={t('navigation.aria.closeNavigation')} onClick={() => setMenuOpen(false)} />}
       <Sidebar mobileOpen={menuOpen} onNavigate={() => setMenuOpen(false)} />
       <main className="main-content">
+        <TopBar />
         {!online && <div className="offline-banner" role="status"><WifiOff size={16} aria-hidden="true" /> {t('navigation.offline.banner')}</div>}
-        <Outlet />
+        <PageBoundary><Outlet /></PageBoundary>
+        <LinkedItem />
       </main>
+      <MobileNav onOpenMenu={() => setMenuOpen(true)} />
     </div>
   );
 }

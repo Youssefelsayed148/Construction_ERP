@@ -200,6 +200,12 @@ const MODULE_OVERRIDES = Object.freeze({
   'workflow-templates': [
     [/.*/, 'approvals'],
   ],
+  // The search box of the top bar belongs to every signed-in internal user. notifications:view is the one grant all
+  // internal roles hold (viewer included) and no portal role does, so no new permission is needed; what each caller
+  // finds is decided per record type from that module's own view grant (services/globalSearch.js).
+  search: [
+    [/.*/, 'notifications'],
+  ],
 });
 
 // [mount module, METHOD, route path pattern, action | (req) => action]
@@ -217,6 +223,9 @@ const ACTION_OVERRIDES = Object.freeze([
   // A user's own notification feed: marking read / retrying a delivery is an edit of their own record, not a
   // 'create' (no canonical role holds notifications.create, so POST's default would 403 every one of them).
   ['notifications', 'POST', /^\/(?:deliveries\/)?:id\/(?:read|retry)$/, 'edit'],
+  ['notifications', 'POST', /^\/read-all$/, 'edit'],
+  // Answering a task handed to you is not raising one; actionService checks whose task it is.
+  ['actions', 'POST', /^\/:id\/(?:acknowledge|complete)$/, 'respond'],
   ['approvals', 'PUT', /^\/:id\/approve$/, 'approve'],
   // Phase 3.5: progress columns are derived; setting one by hand is a distinct permission, not 'edit'.
   ['projects', 'PUT', /^\/:id$/, (req) => (req.body && req.body.completion_percentage != null ? 'override_progress' : 'edit')],
@@ -253,7 +262,14 @@ const ACTION_OVERRIDES = Object.freeze([
   ['finance-ledger', 'POST', /^\/payment-batches\/:id\/cancel$/, 'void'],
   ['finance-ledger', 'POST', /^\/retention\/releases$/, 'record_payment'],
   ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/approve$/, 'approve'],
-  ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/void$/, 'void'],
+  // Undoing a release belongs to who approves it; 'void' is for credit notes and payment batches.
+  ['finance-ledger', 'POST', /^\/retention\/releases\/:id\/void$/, 'approve'],
+  // Names-only choices for the forms of roles that may not read the records themselves.
+  ['finance-ledger', 'GET', /^\/supplier-invoice-choices$/, 'create'],
+  ['commercial', 'GET', /^\/cost-code-choices$/, 'create'],
+  // Adding or editing a warehouse and moving stock between warehouses, not posting single movements.
+  ['warehouses', 'POST', /^\/(?:transfers)?$/, 'manage'],
+  ['warehouses', 'PUT', /^\/(?::id|transfers\/:id\/(?:complete|cancel))$/, 'manage'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/start$/, 'submit'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/decide$/, 'decide_step'],
   ['docs', 'POST', /^\/documents\/:id\/submit$/, 'submit'],
@@ -288,9 +304,27 @@ const ACTION_OVERRIDES = Object.freeze([
   ['procurement', 'POST', /^\/invoices\/:id\/approve$/, 'approve'],
   ['qhse', 'POST', /^\/ncrs\/:id\/verify$/, 'approve'],
   ['qhse', 'POST', /^\/wirs\/:id\/submit$/, 'submit'],
-  ['subcontractors', 'PUT', /^\/certificates\/:id$/, 'approve'],
+  // Certifying and cancelling a subcontractor certificate is its approval; recording the payment is a grant of its own.
+  ['subcontractors', 'PUT', /^\/certificates\/:id$/, (req) => (req.body && req.body.status === 'paid' ? 'pay' : 'approve')],
+  ['subcontractors', 'PUT', /^\/certificates\/:id\/cancel$/, 'approve'],
+  ['hr', 'PUT', /^\/leaves\/:id$/, 'decide_leave'],
+  ['organizations', 'GET', /^\/bank-accounts$/, 'view_bank_accounts'],
+  ['organizations', 'POST', /^\/bank-accounts(?:\/:id\/make-primary)?$/, 'manage_bank_accounts'],
+  ['organizations', 'PUT', /^\/bank-accounts\/:id$/, 'manage_bank_accounts'],
+  // The work breakdown is planning work; the rest of the project record is not.
+  ['projects', 'POST', /^\/:id\/wbs$/, 'edit_wbs'],
+  ['projects', 'PUT', /^\/:id\/wbs\/:nodeId$/, 'edit_wbs'],
+  ['projects', 'DELETE', /^\/:id\/wbs\/:nodeId$/, 'delete_wbs'],
+  // Names for handing over a task: only for those who may hand one over.
+  ['actions', 'GET', /^\/:id\/delegates$/, 'create'],
   ['work-orders', 'PUT', /^\/:woId\/completions\/:compId\/verify$/, 'approve'],
   ['work-orders', 'GET', /^\/project\/:projectId\/assignable-people$/, 'edit'],
+  ['projects', 'GET', /^\/assignable-people$/, 'edit'],
+  // Who can be given a seat: only for those who may give one.
+  ['organizations', 'GET', /^\/team\/candidates$/, 'create'],
+  // The names-only project list of each form belongs to the record being created (services/projectPicker.js).
+  ['invoices', 'GET', /^\/projects$/, 'create'],
+  ['expenses', 'GET', /^\/projects$/, 'create'],
   ['reports', 'GET', /^\/export\//, 'export'],
   ['reports', 'GET', /^\/scheduled\/:id\/latest$/, 'view'],
   // Reviewing (approving / rejecting) a measurement is not the same permission as recording one.
@@ -476,7 +510,10 @@ const RECORD_SCOPE_RULES = Object.freeze({
 // v1 remount and MCP synthetic requests run the handler chain directly, so remountFrom sets policyRoute.
 function recordScopeRule(req, module) {
   const routePath = String(req.policyRoute || req.route?.path || '');
-  return (RECORD_SCOPE_RULES[module] || []).find(([pattern]) => pattern.test(routePath)) || null;
+  // A rule that reads the record from the body belongs to the create: a list on the same path has no body, and
+  // applying it there refused everyone.
+  const reads = String(req.method || '').toUpperCase() === 'GET';
+  return (RECORD_SCOPE_RULES[module] || []).find(([pattern, , , from]) => !(reads && from === 'body') && pattern.test(routePath)) || null;
 }
 
 async function resolveProjectContext(req, module, q = query) {

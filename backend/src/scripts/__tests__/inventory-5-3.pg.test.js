@@ -286,6 +286,9 @@ describePg('5.3 inventory: lots, documents, conversions, replenishment (real Pos
     const overPost = await call('POST', `/api/inventory/returns/${over.body.data.id}/post`, users.keeper);
     expect([overPost.status, overPost.body.error_code]).toEqual([409, 'return_exceeds_issue']);
     expect(overPost.body.error_params).toMatchObject({ requested: 7, returnable: 6 });
+    const { getDocument } = require('../../services/inventoryDocuments');
+    const issueLine = (await getDocument(db.query, overPost.body.error_params.issue_line_id ? (await db.query('SELECT document_id FROM inventory_document_lines WHERE id = $1', [overPost.body.error_params.issue_line_id])).rows[0].document_id : 0)).lines.find((line) => line.id === overPost.body.error_params.issue_line_id);
+    expect(Number(issueLine.returnable)).toBe(6); // the return form shows what is still out
     // an issue with returns cannot be voided; a posted return cannot be voided
     expect((await call('POST', `/api/inventory/issues/${id}/void`, users.manager, { reason: 'x' })).body.error_code).toBe('issue_has_returns');
     expect((await call('POST', `/api/inventory/returns/${ret1.body.data.id}/void`, users.manager, { reason: 'x' })).body.error_code).toBe('return_cannot_be_voided');
@@ -392,6 +395,30 @@ describePg('5.3 inventory: lots, documents, conversions, replenishment (real Pos
     expect(listed.body.data.every((l) => l.project_id === pA)).toBe(true);
   });
 
+  test('12b. lot dates sent by a screen are compared as dates, and lists name the warehouse and the material', async () => {
+    const m = await makeItem('DATES', { tracked: true });
+    const make = (lot_number, dates) => call('POST', '/api/inventory/lots', users.keeper, { warehouse_id: whA, material_id: m, lot_number, ...dates });
+    // Each pair of weekdays once: as text, "Fri ..." sorts before "Mon ...".
+    for (let i = 0; i < 7; i += 1) {
+      expect([i, (await make(`ok-${i}`, { manufactured_date: dateIn(i), expiry_date: dateIn(i + 10) })).status]).toEqual([i, 201]);
+      expect([i, (await make(`bad-${i}`, { manufactured_date: dateIn(i + 10), expiry_date: dateIn(i) })).body.error_code]).toEqual([i, 'lot_dates_inverted']);
+    }
+    expect((await make('old', { expiry_date: dateIn(-3) })).body.data.status).toBe('expired');
+    expect((await make('old', {})).body.error_code).toBe('lot_exists');
+    // Receiving twice into one lot with the same expiry date is not a conflict.
+    const receive = () => call('POST', `/api/warehouses/${whA}/movements`, users.keeper,
+      { material_id: m, movement_type: 'grn', quantity: 3, unit_cost: 1, mir_accepted: true, lot: { lot_number: 'twice', expiry_date: dateIn(12) } });
+    expect([(await receive()).status, (await receive()).status]).toEqual([201, 201]);
+    const named = { material_code: `INV-DATES-${tag}`, material_name_en: 'inv DATES', unit: 'piece', warehouse_name: expect.any(String), project_id: pA };
+    const listed = (await call('GET', `/api/inventory/lots?material_id=${m}`, users.keeperA)).body.data;
+    expect(listed).toEqual([expect.objectContaining({ ...named, lot_number: 'twice', physical: 6 })]);
+    const soon = (await call('GET', `/api/inventory/lots/expiring?material_id=${m}&within_days=30`, users.keeperA)).body.data;
+    expect(soon).toEqual([expect.objectContaining({ ...named, days_to_expiry: 12 })]);
+    const elsewhere = await lotOf(whB, m, 'ELSEWHERE');
+    expect((await call('PUT', `/api/inventory/lots/${elsewhere.id}/status`, users.keeperA, { status: 'blocked' })).status).toBe(403);
+    expect((await call('PUT', `/api/inventory/lots/${elsewhere.id}/status`, users.manager, { status: 'blocked' })).status).toBe(403);
+  });
+
   // ------------------------------------------------------------------------------------------------
   test('13. unit conversions: table is the authority, chains work, material beats company, errors carry codes', async () => {
     const mat = await makeItem('UNIT', { unit: 'bag' });
@@ -417,6 +444,7 @@ describePg('5.3 inventory: lots, documents, conversions, replenishment (real Pos
     expect(await units.convert(db.query, mat, 1, 'bag', 'lb')).toBe(110);
     expect(await units.convert(db.query, mat, 1, 'bag', 'kg')).toBe(50);
     const rows = (await call('GET', `/api/inventory/conversions?material_id=${mat}`, users.keeper)).body.data;
+    expect(rows.find((r) => r.material_id === mat)).toMatchObject({ material_code: `INV-UNIT-${tag}`, material_name_en: 'inv UNIT' });
     const upd = await call('PUT', `/api/inventory/conversions/${rows.find((r) => r.material_id === mat && r.to_unit === 'kg' && r.from_unit === 'bag').id}`, users.owner, { factor: 51 });
     expect(Number(upd.body.data.factor)).toBe(51);
     expect((await call('DELETE', `/api/inventory/conversions/${upd.body.data.id}`, users.owner)).status).toBe(200);

@@ -31,11 +31,11 @@ describe('NotificationPreferences', () => {
     await renderPage(root, container);
     expect(global.fetch.mock.calls.some(([url]) => String(url).includes('/notifications/preferences'))).toBe(true);
     expect(container.textContent).toContain('notifications.preferences.title');
-    // All 16 routed events render, channels via the enums.channel catalog.
-    expect([...container.querySelectorAll('tbody tr')]).toHaveLength(16);
+    // All 18 routed events render, channels via the enums.channel catalog.
+    expect([...container.querySelectorAll('tbody tr')]).toHaveLength(18);
     expect(container.querySelector('thead').textContent).toContain('enums.channel.inApp');
     const checkboxes = [...container.querySelectorAll('tbody input[type="checkbox"]')];
-    expect(checkboxes).toHaveLength(16 * 5);
+    expect(checkboxes).toHaveLength(18 * 5);
     // Default: in_app on; stored rows override (invoice.overdue email on, whatsapp off).
     const checkboxAt = (rowIndex, channelIndex) => checkboxes[rowIndex * 5 + channelIndex];
     expect(checkboxAt(1, 0).checked).toBe(true); // rfi.submitted in_app default on
@@ -73,5 +73,13 @@ describe('NotificationPreferences', () => {
     expect(container.textContent).toContain('errors.serverError');
     expect(container.textContent).not.toContain('Raw server English failure');
     expect(container.querySelector('[data-testid="prefs-defaults-note"]')).toBeNull();
+  });
+
+  test('a role without the edit grant sees its settings but cannot flip a switch the API would refuse', async () => {
+    localStorage.setItem('user', JSON.stringify({ role: 'viewer', policy_modules: ['notifications'], policy_permissions: [{ module: 'notifications', action: 'view' }] }));
+    global.fetch = jest.fn(async () => okJson(PREFS_BODY));
+    await renderPage(root, container);
+    expect([...container.querySelectorAll('tbody input[type="checkbox"]')].every((box) => box.disabled)).toBe(true);
+    expect(container.textContent).toContain('notifications.preferences.readOnly');
   });
 });

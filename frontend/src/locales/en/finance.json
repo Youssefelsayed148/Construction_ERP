@@ -19,6 +19,7 @@
     "client": "Client",
     "supplier": "Supplier",
     "subcontractor": "Subcontractor",
+    "contract": "Contract",
     "contractId": "Contract ID",
     "claimed_work": "Claimed work",
     "claimed_variations": "Claimed variations",
@@ -94,7 +95,19 @@
       "certificate_lines_do_not_balance": "The certificate amounts do not balance."
     },
     "reject": "Reject",
-    "rejected": "Rejected."
+    "rejected": "Rejected.",
+    "costCode": "Cost code (optional)",
+    "noCostCode": "No cost code",
+    "supplierInvoice": "Supplier invoice",
+    "noPayableInvoices": "No approved supplier invoices",
+    "batchPickHelp": "Choose an approved supplier invoice of this project and the amount to pay.",
+    "withdraw": "Withdraw",
+    "withdrawn": "Application withdrawn.",
+    "withdrawConfirm": "Withdraw application {reference}? This cannot be undone.",
+    "voidCreditNote": "Void credit note",
+    "creditNoteVoided": "Credit note voided.",
+    "cancelBatch": "Cancel batch",
+    "batchCancelled": "Payment batch cancelled."
   },
   "accountMappings": {
     "title": "Chart of accounts mappings",
@@ -165,6 +178,7 @@
     "addNewInvoice": "Add New Invoice",
     "selectProject": "Select Project",
     "selectClient": "Select Client",
+    "amountPosted": "This invoice is in the ledger, so its amount is fixed. To change it, void the invoice and issue a new one.",
     "amountEgp": "Amount (EGP)",
     "issueDate": "Issue Date",
     "dueDate": "Due Date",
@@ -184,7 +198,8 @@
     "paymentDate": "Payment Date",
     "paymentMethod": "Payment Method",
     "referenceNumber": "Reference Number",
-    "recordPayment2": "Record Payment"
+    "recordPayment2": "Record Payment",
+    "invoiceNeedsLists": "You can't add an invoice: it needs a client, and your role can't open the clients list. Ask an administrator."
   },
   "cashFlow": {
     "title": "Cash flow",

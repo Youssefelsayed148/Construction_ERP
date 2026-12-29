@@ -2,6 +2,9 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import HSE from './HSE';
+import { signInAs } from '../testUtils/session';
+import { notifyError } from '../components/common/Toast';
+jest.mock('../components/common/Toast', () => ({ ...jest.requireActual('../components/common/Toast'), notifyError: jest.fn() }));
 
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ locale: 'en', t: (key) => key }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,6 +15,7 @@ describe('permit approval rules on the HSE screen', () => {
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const button = (text) => [...container.querySelectorAll('button')].find((b) => b.textContent.includes(text));
   beforeEach(async () => {
+    signInAs();
     decisions = [];
     refuse = (body) => (body.comment ? null : json(400, { success: false, error: 'server English', error_code: 'override_reason_required' }));
     previousFetch = global.fetch;
@@ -22,14 +26,11 @@ describe('permit approval rules on the HSE screen', () => {
       }
       return json(200, { success: true, data: [{ id: 5, permit_number: 'HW-1', permit_type: 'hot_work', title: 'Welding', status: 'pending_approval' }] });
     });
-    jest.spyOn(window, 'alert').mockImplementation(() => {});
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/hse']}><Routes><Route path="/projects/:id/hse" element={<HSE />} /></Routes></MemoryRouter>); });
-    await flush();
-    await act(async () => { button('hse.system.permits').click(); });
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/hse?tab=permits']}><Routes><Route path="/projects/:id/hse" element={<HSE />} /></Routes></MemoryRouter>); });
     await flush();
   });
-  afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.restoreAllMocks(); });
+  afterEach(() => { window.localStorage.clear(); act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.restoreAllMocks(); });
 
   test('an override asks for a reason and resends the decision with it', async () => {
     await act(async () => { button('hse.system.approve').click(); });
@@ -50,6 +51,6 @@ describe('permit approval rules on the HSE screen', () => {
     refuse = () => json(403, { success: false, error: 'server English', error_code: 'permit_self_approval' });
     await act(async () => { button('hse.system.approve').click(); });
     await flush();
-    expect(window.alert).toHaveBeenCalledWith('errors.permit_self_approval');
+    expect(notifyError).toHaveBeenCalledWith('errors.permit_self_approval');
   });
 });

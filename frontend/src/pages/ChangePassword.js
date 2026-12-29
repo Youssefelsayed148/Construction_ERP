@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import ConfirmDialog from '../components/common/ConfirmDialog';
 import FormField from '../components/common/FormField';
 import { useLocale } from '../hooks/useLocale';
 import { authApi, authService } from '../services/api';
 import { useAuth } from '../store';
+import { errorMessage } from '../utils/errorMessage';
 
 const MIN_LENGTH = 12; // backend services/passwords.js MIN_LENGTH
 const EMPTY = { current: '', next: '', confirm: '' };
@@ -57,6 +59,35 @@ export default function ChangePassword() {
           {t(saving ? 'common.loading' : 'auth.password.submit')}
         </button>
       </form>
+      <SignOutEverywhere />
     </div>
+  );
+}
+
+function SignOutEverywhere() {
+  const { t } = useLocale();
+  const navigate = useNavigate();
+  const { logout } = useAuth();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const signOut = async () => {
+    setAsking(false); setBusy(true); setError(null);
+    try {
+      await authApi.logoutAll();
+      logout();
+      navigate('/login', { replace: true });
+    } catch (failure) { setError(failure); setBusy(false); }
+  };
+
+  return (
+    <section className="card" aria-labelledby="sign-out-all-title" style={{ maxWidth: '480px', marginBlockStart: '24px' }}>
+      <h2 id="sign-out-all-title" style={{ fontSize: '1.15rem' }}>{t('auth.signOutAll.title')}</h2>
+      <p className="form-hint" style={{ marginBlock: '8px 16px' }}>{t('auth.signOutAll.description')}</p>
+      {error && <div className="alert alert-danger" role="alert">{errorMessage(error, t)}</div>}
+      <button type="button" className="btn btn-danger" disabled={busy} aria-busy={busy || undefined} onClick={() => setAsking(true)}>{t(busy ? 'common.loading' : 'auth.signOutAll.action')}</button>
+      <ConfirmDialog open={asking} title={t('auth.signOutAll.title')} message={t('auth.signOutAll.confirm')} confirmLabel={t('auth.signOutAll.action')} destructive onConfirm={signOut} onCancel={() => setAsking(false)} />
+    </section>
   );
 }

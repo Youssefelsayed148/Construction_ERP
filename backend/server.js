@@ -99,6 +99,7 @@ app.use('/api/docs', require('./src/routes/doccontrol'));
 app.use('/api/sales', require('./src/routes/units'));
 app.use('/api/actions', require('./src/routes/actions'));
 app.use('/api/notifications', require('./src/routes/notifications'));
+app.use('/api/search', require('./src/routes/search'));
 app.use('/api/locations', require('./src/routes/locations'));
 app.use('/api/quantities', require('./src/routes/quantities'));
 app.use('/api/materials', require('./src/routes/materials'));
@@ -164,6 +165,7 @@ function startBackgroundServices() {
   require('./src/services/escalationScheduler').initEscalationScheduler();
   require('./src/services/replenishment').initReplenishmentScheduler();
   require('./src/services/financeEngine').initReceivableReminderScheduler();
+  require('./src/services/commercialExpiry').initCommercialExpiryScheduler();
   require('./src/services/hseEngine').initPermitExpiryScheduler();
   require('./src/services/webhookService').initWebhookDeliveryScheduler();
   require('./src/routes/reports').initScheduledReportScheduler();

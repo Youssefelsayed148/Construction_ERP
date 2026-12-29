@@ -1,6 +1,9 @@
 import { formatDate as sharedDate } from '../utils/formatters';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
 import { translateEnum } from '../i18n/enums';
-import { ApiError, apiFetch, apiResponseJson } from '../services/apiClient';
+import { ApiError, apiFetch } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 import { errorMessage } from '../utils/errorMessage';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 // Phase 20 — HSE workspace: dashboard, permits, incidents, near misses,
@@ -9,30 +12,19 @@ import TextEntryDialog from '../components/common/TextEntryDialog';
 // empty state (the zero-records requirement), never a blank screen.
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
-import { ArrowLeft, Plus, HardHat, Flame, AlertTriangle, ShieldAlert, Users, Download, Activity } from 'lucide-react';
+import { Plus, Flame, AlertTriangle, ShieldAlert, Users, Download, Activity } from 'lucide-react';
 import LoadMore from '../components/common/LoadMore';
+import useProjectSection from '../components/project/useProjectSection';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => {
-    // A typed server error keeps its code, so the caller can localize it or react to it.
-    if (e.error_code) throw new ApiError({ status: r.status, code: e.error_code, message: e.error, params: e.error_params });
-    throw new Error(e.error || 'Request failed');
-  });
-  return apiResponseJson(r);
-});
+const showError = (error, t) => notifyError(errorMessage(error, t));
 
 const downloadPdf = async (url, filename) => {
-  const res = await apiFetch(url, { headers: headers() });
-  if (!res.ok) throw new Error('PDF failed');
+  const res = await apiFetch(url);
+  if (!res.ok) throw new ApiError({ status: res.status });
   const blob = await res.blob();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -62,9 +54,11 @@ function useProjectData(url) {
   rowsLength.current = rows.length;
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const [path, query = ''] = url.split('?');
       const params = new URLSearchParams(query);
@@ -75,11 +69,11 @@ function useProjectData(url) {
         setRows(current => append ? [...current, ...(r.data || [])] : (r.data || []));
         setTotalCount(r.totalCount ?? null);
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setRows([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [url]);
   useEffect(() => { load(); }, [load]);
-  return { rows, loading, loadingMore, totalCount, reload: load, loadMore: () => load({ append: true }) };
+  return { rows, loading, loadFailed, loadingMore, totalCount, reload: load, loadMore: () => load({ append: true }) };
 }
 
 function EmptyState({ icon: Icon, text }) {
@@ -95,11 +89,14 @@ function EmptyState({ icon: Icon, text }) {
 
 function HseDashboardTab({ projectId, locale, t }) {
   const [dash, setDash] = useState(null);
-  useEffect(() => {
-    const url = projectId ? `${API_URL}/hse/dashboard?project_id=${projectId}` : `${API_URL}/hse/dashboard`;
-    fetchApi(url).then(r => r.success && setDash(r.data)).catch(e => console.error(e));
+  const [loadFailed, setLoadFailed] = useState(false);
+  const load = useCallback(() => {
+    setLoadFailed(false);
+    fetchApi(`${API_URL}/hse/dashboard?project_id=${projectId}`).then(r => setDash(r.data)).catch(() => setLoadFailed(true));
   }, [projectId]);
+  useEffect(() => { load(); }, [load]);
 
+  if (loadFailed) return <ErrorState onRetry={load} />;
   if (!dash) return <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>;
   const cards = [
     { label: t('hse.system.daysWithoutLti'), value: dash.days_without_lti ?? '—', color: 'var(--color-success)' },
@@ -132,7 +129,8 @@ function HseDashboardTab({ projectId, locale, t }) {
 // ============ PERMITS ============
 
 function PermitsTab({ projectId, locale, t }) {
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/permits?project_id=${projectId}`);
+  const can = projectCan(projectId);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/permits?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ permit_type: 'work', title: '', description: '', valid_from: '', valid_to: '', conditions: '' });
   const [overrideTarget, setOverrideTarget] = useState(null);
@@ -149,7 +147,7 @@ function PermitsTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ permit_type: 'work', title: '', description: '', valid_from: '', valid_to: '', conditions: '' });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (permit, path, body = {}) => {
@@ -159,7 +157,7 @@ function PermitsTab({ projectId, locale, t }) {
     } catch (err) {
       // Own request, or both stages by one person: top management may continue with a written reason.
       if (err.code === 'override_reason_required') { setOverrideTarget({ permit, path, body }); return; }
-      alert(errorMessage(err, t));
+      showError(err, t);
     }
   };
 
@@ -175,21 +173,21 @@ function PermitsTab({ projectId, locale, t }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.newPermit')}</button>
+        {can('POST /hse/permits') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.newPermit')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <input className="input" required placeholder={t('hse.system.title')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <select className="input" value={form.permit_type} onChange={e => setForm({ ...form, permit_type: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('hse.system.title')} *</span><input className="form-input" required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.type')}</span><select className="form-select" value={form.permit_type} onChange={e => setForm({ ...form, permit_type: e.target.value })}>
               {Object.entries(PERMIT_TYPE_LABELS[locale] || PERMIT_TYPE_LABELS.en).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-            <input className="input" placeholder={t('hse.system.conditions')} value={form.conditions} onChange={e => setForm({ ...form, conditions: e.target.value })} />
+            </select></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.conditions')}</span><input className="form-input" value={form.conditions} onChange={e => setForm({ ...form, conditions: e.target.value })} /></label>
           </div>
-          <textarea className="input" placeholder={t('hse.system.description')} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <input className="input" type="date" title={t('hse.system.validFrom')} value={form.valid_from} onChange={e => setForm({ ...form, valid_from: e.target.value })} />
-            <input className="input" type="date" title={t('hse.system.validTo')} value={form.valid_to} onChange={e => setForm({ ...form, valid_to: e.target.value })} />
+          <label className="form-group"><span className="form-label">{t('hse.system.description')}</span><textarea className="form-textarea" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.validFrom')}</span><input className="form-input" type="date" value={form.valid_from} onChange={e => setForm({ ...form, valid_from: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.validTo')}</span><input className="form-input" type="date" value={form.valid_to} onChange={e => setForm({ ...form, valid_to: e.target.value })} /></label>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('hse.system.save')}</button>
@@ -197,9 +195,10 @@ function PermitsTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={Flame} text={t('hse.system.noPermitsToWorkIssued')} />
       ) : (
         <div className="table-container">
@@ -210,34 +209,34 @@ function PermitsTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(p => (
-                <tr key={p.id}>
+                <tr key={p.id} data-item-id={p.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{p.permit_number}</td>
                   <td><span className={`badge ${PERMIT_TYPE_BADGE[p.permit_type]}`}>{PERMIT_TYPE_LABELS[locale]?.[p.permit_type] || p.permit_type}</span></td>
                   <td>{p.title}</td>
                   <td>{fmtDate(p.valid_to)}</td>
                   <td><span className={`badge ${PERMIT_STATUS_BADGE[p.status]}`}>{PERMIT_STATUS_LABELS[locale]?.[p.status] || p.status}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {p.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'submit')}>{t('hse.system.submit')}</button>}
-                    {(p.status === 'pending_approval' || p.status === 'approved') && (
+                    {can('POST /hse/permits/:id/submit') && p.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'submit')}>{t('hse.system.submit')}</button>}
+                    {can('POST /hse/permits/:id/decision') && (p.status === 'pending_approval' || p.status === 'approved') && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'decision', { decision: 'approve' })}>{t('hse.system.approve')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'decision', { decision: 'reject' })}>{t('hse.system.reject')}</button>{' '}
                       </>
                     )}
-                    {p.status === 'active' && (
+                    {can('POST /hse/permits/:id/status') && p.status === 'active' && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'suspended' })}>{t('hse.system.suspend')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'closed' })}>{t('hse.system.close')}</button>{' '}
                       </>
                     )}
-                    {p.status === 'suspended' && (
+                    {can('POST /hse/permits/:id/status') && p.status === 'suspended' && (
                       <>
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'active' })}>{t('hse.system.resume')}</button>{' '}
                         <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'closed' })}>{t('hse.system.close')}</button>{' '}
                       </>
                     )}
-                    {p.status === 'rejected' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'pending_approval' })}>{t('hse.system.reopen')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/permits/${p.id}/pdf`, `${p.permit_number}.pdf`)}><Download size={14} /></button>
+                    {can('POST /hse/permits/:id/status') && p.status === 'rejected' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(p, 'status', { status: 'pending_approval' })}>{t('hse.system.reopen')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/permits/${p.id}/pdf`, `${p.permit_number}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -253,10 +252,13 @@ function PermitsTab({ projectId, locale, t }) {
 
 // ============ INCIDENTS ============
 
+const EMPTY_INCIDENT = { incident_date: '', incident_type: '', description: '', incident_category: 'injury', severity: 'minor', is_lti: false, lost_days: 0, injured_party: '', corrective_action: '' };
+
 function IncidentsTab({ projectId, locale, t }) {
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/incidents?project_id=${projectId}`);
+  const can = projectCan(projectId);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/incidents?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState({ description: '', incident_category: 'injury', severity: 'minor', is_lti: false, lost_days: 0, injured_party: '' });
+  const [form, setForm] = useState(EMPTY_INCIDENT);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -264,43 +266,49 @@ function IncidentsTab({ projectId, locale, t }) {
       await fetchApi(`${API_URL}/hse/incidents`, { method: 'POST', body: JSON.stringify({
         project_id: Number(projectId), description: form.description, incident_category: form.incident_category,
         severity: form.severity, is_lti: form.is_lti, lost_days: Number(form.lost_days) || 0, injured_party: form.injured_party,
+        incident_date: form.incident_date || undefined, incident_type: form.incident_type, corrective_action: form.corrective_action,
       }) });
-      setShowModal(false); setForm({ description: '', incident_category: 'injury', severity: 'minor', is_lti: false, lost_days: 0, injured_party: '' });
+      setShowModal(false); setForm(EMPTY_INCIDENT);
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (row, status) => {
     try {
       await fetchApi(`${API_URL}/hse/incidents/${row.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportIncident')}</button>
+        {can('POST /hse/incidents') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportIncident')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <textarea className="input" required placeholder={t('hse.system.description')} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <div className="responsive-grid responsive-grid--three" style={{ gap: '10px' }}>
-            <select className="input" value={form.incident_category} onChange={e => setForm({ ...form, incident_category: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('hse.system.description')} *</span><textarea className="form-textarea" required value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--three" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.category')}</span><select className="form-select" value={form.incident_category} onChange={e => setForm({ ...form, incident_category: e.target.value })}>
               <option value="injury">{t('hse.system.injury')}</option><option value="environmental">{t('hse.system.environmental')}</option>
               <option value="property">{t('hse.system.property')}</option><option value="vehicle">{t('hse.system.vehicle')}</option><option value="other">{t('hse.system.other')}</option>
-            </select>
-            <select className="input" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
+            </select></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.severity')}</span><select className="form-select" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
               <option value="minor">{t('hse.system.minor')}</option><option value="major">{t('hse.system.major')}</option><option value="critical">{t('hse.system.critical')}</option>
-            </select>
-            <input className="input" placeholder={t('hse.system.injuredParty')} value={form.injured_party} onChange={e => setForm({ ...form, injured_party: e.target.value })} />
+            </select></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.injuredParty')}</span><input className="form-input" value={form.injured_party} onChange={e => setForm({ ...form, injured_party: e.target.value })} /></label>
           </div>
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px', alignItems: 'center' }}>
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+          <div className="responsive-grid responsive-grid--three" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.date')}</span><input className="form-input" type="date" value={form.incident_date} onChange={e => setForm({ ...form, incident_date: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.incidentType')}</span><input className="form-input" placeholder={t('hse.system.incidentType')} value={form.incident_type} onChange={e => setForm({ ...form, incident_type: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.correctiveAction')}</span><input className="form-input" placeholder={t('hse.system.correctiveAction')} value={form.corrective_action} onChange={e => setForm({ ...form, corrective_action: e.target.value })} /></label>
+          </div>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0, alignItems: 'center' }}>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, marginBottom: 16 }}>
               <input type="checkbox" checked={form.is_lti} onChange={e => setForm({ ...form, is_lti: e.target.checked })} />
               {t('hse.system.lostTimeInjuryLti')}
             </label>
-            <input className="input" type="number" min="0" placeholder={t('hse.system.lostDays')} value={form.lost_days} onChange={e => setForm({ ...form, lost_days: e.target.value })} disabled={!form.is_lti} />
+            <label className="form-group"><span className="form-label">{t('hse.system.lostDays')}</span><input className="form-input" type="number" min="0" value={form.lost_days} onChange={e => setForm({ ...form, lost_days: e.target.value })} disabled={!form.is_lti} /></label>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('hse.system.save')}</button>
@@ -308,9 +316,10 @@ function IncidentsTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={ShieldAlert} text={t('hse.system.noIncidentsReported')} />
       ) : (
         <div className="table-container">
@@ -322,17 +331,21 @@ function IncidentsTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(i => (
-                <tr key={i.id}>
+                <tr key={i.id} data-item-id={i.id}>
                   <td>{fmtDate(i.incident_date)}</td>
-                  <td>{i.incident_category || '-'}</td>
-                  <td>{i.description}</td>
+                  <td>{i.incident_category || '-'}{i.incident_type && <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>{i.incident_type}</div>}</td>
+                  <td>
+                    {i.description}
+                    {i.injured_party && <div style={{ fontSize: '12px', color: 'var(--color-danger, #e5534b)' }}>{t('hse.system.injuredParty')}: {i.injured_party}</div>}
+                    {i.corrective_action && <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>{t('hse.system.correctiveAction')}: {i.corrective_action}</div>}
+                  </td>
                   <td><span className={`badge ${SEVERITY_BADGE[i.severity]}`}>{translateEnum(t, 'severity', i.severity)}</span></td>
                   <td>{i.is_lti ? <span className="badge badge-danger">{t('hse.system.lti')}</span> : '-'}</td>
                   <td><span className="badge badge-info">{translateEnum(t, 'status', i.status)}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {i.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(i, 'investigating')}>{t('hse.system.investigate')}</button>}
-                    {(i.status === 'open' || i.status === 'investigating') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(i, 'closed')}>{t('hse.system.close')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/incidents/${i.id}/pdf`, `incident-${i.id}.pdf`)}><Download size={14} /></button>
+                    {can('POST /hse/incidents/:id/status') && i.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(i, 'investigating')}>{t('hse.system.investigate')}</button>}
+                    {can('POST /hse/incidents/:id/status') && (i.status === 'open' || i.status === 'investigating') && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(i, 'closed')}>{t('hse.system.close')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/incidents/${i.id}/pdf`, `incident-${i.id}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -348,7 +361,8 @@ function IncidentsTab({ projectId, locale, t }) {
 // ============ NEAR MISSES ============
 
 function NearMissesTab({ projectId, locale, t }) {
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/near-misses?project_id=${projectId}`);
+  const can = projectCan(projectId);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/near-misses?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ description: '', category: '', severity: 'minor', immediate_action: '' });
 
@@ -361,33 +375,34 @@ function NearMissesTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ description: '', category: '', severity: 'minor', immediate_action: '' });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportNearMiss')}</button>
+        {can('POST /hse/near-misses') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.reportNearMiss')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <textarea className="input" required placeholder={t('hse.system.description')} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-            <input className="input" placeholder={t('hse.system.category')} value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} />
-            <select className="input" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('hse.system.description')} *</span><textarea className="form-textarea" required value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+          <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+            <label className="form-group"><span className="form-label">{t('hse.system.category')}</span><input className="form-input" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">{t('hse.system.severity')}</span><select className="form-select" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
               <option value="minor">{t('hse.system.minor')}</option><option value="major">{t('hse.system.major')}</option><option value="critical">{t('hse.system.critical')}</option>
-            </select>
+            </select></label>
           </div>
-          <textarea className="input" placeholder={t('hse.system.immediateAction')} value={form.immediate_action} onChange={e => setForm({ ...form, immediate_action: e.target.value })} />
+          <label className="form-group"><span className="form-label">{t('hse.system.immediateAction')}</span><textarea className="form-textarea" value={form.immediate_action} onChange={e => setForm({ ...form, immediate_action: e.target.value })} /></label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('hse.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('hse.system.cancel')}</button>
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={AlertTriangle} text={t('hse.system.noNearMissesReported')} />
       ) : (
         <div className="table-container">
@@ -398,15 +413,15 @@ function NearMissesTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(n => (
-                <tr key={n.id}>
+                <tr key={n.id} data-item-id={n.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{n.near_miss_number}</td>
                   <td>{fmtDate(n.incident_date)}</td>
                   <td>{n.description}</td>
                   <td><span className={`badge ${SEVERITY_BADGE[n.severity]}`}>{translateEnum(t, 'severity', n.severity)}</span></td>
                   <td><span className="badge badge-info">{translateEnum(t, 'status', n.status)}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {n.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={async () => { try { await fetchApi(`${API_URL}/hse/near-misses/${n.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'closed' }) }); reload(); } catch (e) { alert(e.message); } }}>{t('hse.system.close')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/near-misses/${n.id}/pdf`, `${n.near_miss_number}.pdf`)}><Download size={14} /></button>
+                    {can('POST /hse/near-misses/:id/status') && n.status === 'open' && <button className="btn" style={{ padding: '4px 10px' }} onClick={async () => { try { await fetchApi(`${API_URL}/hse/near-misses/${n.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'closed' }) }); reload(); } catch (e) { showError(e, t); } }}>{t('hse.system.close')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/near-misses/${n.id}/pdf`, `${n.near_miss_number}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -422,8 +437,9 @@ function NearMissesTab({ projectId, locale, t }) {
 // ============ JSA / RISK ASSESSMENTS ============
 
 function JsaTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [kind, setKind] = useState('jsas');
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/${kind}?project_id=${projectId}`);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/${kind}?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ title: '', activity: '', likelihood: 'medium', severity: 'medium', controls: '' });
 
@@ -437,14 +453,14 @@ function JsaTab({ projectId, locale, t }) {
       }) });
       setShowModal(false); setForm({ title: '', activity: '', likelihood: 'medium', severity: 'medium', controls: '' });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   const act = async (row, status) => {
     try {
-      await fetchApi(`${API_URL}/hse/${kind === 'jsas' ? `jsas/${row.id}/status` : `risk-assessments/${row.id}/status`}`, { method: 'POST', body: JSON.stringify({ status }) });
+      await fetchApi(`${API_URL}/hse/jsas/${row.id}/status`, { method: 'POST', body: JSON.stringify({ status }) });
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
@@ -454,32 +470,33 @@ function JsaTab({ projectId, locale, t }) {
           <button className={`btn ${kind === 'jsas' ? 'btn-primary' : ''}`} onClick={() => setKind('jsas')} style={{ padding: '6px 16px', fontSize: '13px' }}>{t('hse.system.jsa')}</button>
           <button className={`btn ${kind === 'risk-assessments' ? 'btn-primary' : ''}`} onClick={() => setKind('risk-assessments')} style={{ padding: '6px 16px', fontSize: '13px' }}>{t('hse.system.riskAssessments')}</button>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.new')}</button>
+        {can(kind === 'jsas' ? 'POST /hse/jsas' : 'POST /hse/risk-assessments') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.new')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <input className="input" required placeholder={t('hse.system.title')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
-          <input className="input" placeholder={t('hse.system.activity')} value={form.activity} onChange={e => setForm({ ...form, activity: e.target.value })} />
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid' }}>
+          <label className="form-group"><span className="form-label">{t('hse.system.title')} *</span><input className="form-input" required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></label>
+          <label className="form-group"><span className="form-label">{t('hse.system.activity')}</span><input className="form-input" value={form.activity} onChange={e => setForm({ ...form, activity: e.target.value })} /></label>
           {kind === 'risk-assessments' && (
-            <div className="responsive-grid responsive-grid--two" style={{ gap: '10px' }}>
-              <select className="input" value={form.likelihood} onChange={e => setForm({ ...form, likelihood: e.target.value })}>
+            <div className="responsive-grid responsive-grid--two" style={{ columnGap: '10px', rowGap: 0 }}>
+              <label className="form-group"><span className="form-label">{t('hse.system.likelihood')}</span><select className="form-select" value={form.likelihood} onChange={e => setForm({ ...form, likelihood: e.target.value })}>
                 <option value="low">{t('hse.system.likelihoodLow')}</option><option value="medium">{t('hse.system.likelihoodMedium')}</option><option value="high">{t('hse.system.likelihoodHigh')}</option>
-              </select>
-              <select className="input" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
+              </select></label>
+              <label className="form-group"><span className="form-label">{t('hse.system.severity')}</span><select className="form-select" value={form.severity} onChange={e => setForm({ ...form, severity: e.target.value })}>
                 <option value="low">{t('hse.system.severityLow')}</option><option value="medium">{t('hse.system.severityMedium')}</option><option value="high">{t('hse.system.severityHigh')}</option>
-              </select>
+              </select></label>
             </div>
           )}
-          <textarea className="input" placeholder={t('hse.system.controls')} value={form.controls} onChange={e => setForm({ ...form, controls: e.target.value })} />
+          <label className="form-group"><span className="form-label">{t('hse.system.controls')}</span><textarea className="form-textarea" value={form.controls} onChange={e => setForm({ ...form, controls: e.target.value })} /></label>
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" type="submit">{t('common.save') || t('hse.system.save')}</button>
             <button className="btn" type="button" onClick={() => setShowModal(false)}>{t('hse.system.cancel')}</button>
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={Activity} text={t('hse.system.noRecordsYet')} />
       ) : kind === 'jsas' ? (
         <div className="table-container">
@@ -487,15 +504,15 @@ function JsaTab({ projectId, locale, t }) {
             <thead><tr><th>{t('hse.system.title')}</th><th>{t('hse.system.activity')}</th><th>{t('hse.system.hazards')}</th><th>{t('hse.system.status')}</th><th>{t('common.actions')}</th></tr></thead>
             <tbody>
               {rows.map(j => (
-                <tr key={j.id}>
+                <tr key={j.id} data-item-id={j.id}>
                   <td style={{ fontWeight: 500 }}>{j.title}</td>
                   <td>{j.activity || '-'}</td>
                   <td>{(j.hazards || []).length}</td>
                   <td><span className="badge badge-info">{translateEnum(t, 'status', j.status)}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {j.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(j, 'reviewed')}>{t('hse.system.review')}</button>}
-                    {j.status === 'reviewed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(j, 'approved')}>{t('hse.system.approve2')}</button>}
-                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/jsas/${j.id}/pdf`, `jsa-${j.id}.pdf`)}><Download size={14} /></button>
+                    {can('POST /hse/jsas/:id/status') && j.status === 'draft' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(j, 'reviewed')}>{t('hse.system.review')}</button>}
+                    {can('POST /hse/jsas/:id/status') && j.status === 'reviewed' && <button className="btn" style={{ padding: '4px 10px' }} onClick={() => act(j, 'approved')}>{t('hse.system.approve2')}</button>}
+                    <button className="btn" style={{ padding: '4px 10px' }} onClick={() => downloadPdf(`${API_URL}/hse/jsas/${j.id}/pdf`, `jsa-${j.id}.pdf`).catch(e => showError(e, t))}><Download size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -508,7 +525,7 @@ function JsaTab({ projectId, locale, t }) {
             <thead><tr><th>{t('hse.system.title')}</th><th>{t('hse.system.activity')}</th><th>{t('hse.system.likelihood')}</th><th>{t('hse.system.severity')}</th><th>{t('hse.system.risk')}</th></tr></thead>
             <tbody>
               {rows.map(ra => (
-                <tr key={ra.id}>
+                <tr key={ra.id} data-item-id={ra.id}>
                   <td style={{ fontWeight: 500 }}>{ra.title}</td>
                   <td>{ra.activity || '-'}</td>
                   <td>{ra.likelihood}</td>
@@ -527,19 +544,22 @@ function JsaTab({ projectId, locale, t }) {
 
 // ============ REGISTERS (inductions / toolbox / PPE / equipment / drills / inspections) ============
 
+const EMPTY_RECORD = { title: '', person_name: '', item: '', equipment_name: '', drill_type: 'fire', value: '' };
+
 function RegistersTab({ projectId, locale, t }) {
+  const can = projectCan(projectId);
   const [kind, setKind] = useState('inspections');
-  const { rows, loading, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/${kind}?project_id=${projectId}`);
+  const { rows, loading, loadFailed, loadingMore, totalCount, reload, loadMore } = useProjectData(`${API_URL}/hse/${kind}?project_id=${projectId}`);
   const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState({ title: '', person_name: '', item: '', equipment_name: '', drill_type: 'fire', value: '' });
+  const [form, setForm] = useState(EMPTY_RECORD);
 
   const KINDS = [
-    { key: 'inspections', label: t('hse.system.inspections') },
-    { key: 'inductions', label: t('hse.system.inductions') },
-    { key: 'toolbox-talks', label: t('hse.system.toolboxTalks') },
-    { key: 'ppe-records', label: t('hse.system.personalProtectiveEquipment') },
-    { key: 'equipment-inspections', label: t('hse.system.equipment') },
-    { key: 'emergency-drills', label: t('hse.system.drills') },
+    { key: 'inspections', create: 'POST /hse/inspections', label: t('hse.system.inspections') },
+    { key: 'inductions', create: 'POST /hse/inductions', label: t('hse.system.inductions') },
+    { key: 'toolbox-talks', create: 'POST /hse/toolbox-talks', label: t('hse.system.toolboxTalks') },
+    { key: 'ppe-records', create: 'POST /hse/ppe-records', label: t('hse.system.personalProtectiveEquipment') },
+    { key: 'equipment-inspections', create: 'POST /hse/equipment-inspections', label: t('hse.system.equipment') },
+    { key: 'emergency-drills', create: 'POST /hse/emergency-drills', label: t('hse.system.drills') },
   ];
 
   const submit = async (e) => {
@@ -553,9 +573,9 @@ function RegistersTab({ projectId, locale, t }) {
       if (kind === 'equipment-inspections') body = { ...body, equipment_name: form.equipment_name, inspector: form.person_name };
       if (kind === 'emergency-drills') body = { ...body, drill_type: form.drill_type, participants_count: Number(form.value || 0) };
       await fetchApi(`${API_URL}/hse/${kind}`, { method: 'POST', body: JSON.stringify(body) });
-      setShowModal(false);
+      setShowModal(false); setForm(EMPTY_RECORD);
       reload();
-    } catch (err) { alert(err.message); }
+    } catch (err) { showError(err, t); }
   };
 
   return (
@@ -566,29 +586,29 @@ function RegistersTab({ projectId, locale, t }) {
             <button key={k.key} className={`btn ${kind === k.key ? 'btn-primary' : ''}`} onClick={() => setKind(k.key)} style={{ padding: '6px 14px', fontSize: '13px' }}>{k.label}</button>
           ))}
         </div>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.add')}</button>
+        {can(KINDS.find(k => k.key === kind).create) && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('hse.system.add')}</button>}
       </div>
       {showModal && (
-        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', gap: '10px', maxWidth: 480 }}>
-          {kind === 'inspections' && <input className="input" placeholder={t('hse.system.findings')} value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} />}
-          {kind === 'inductions' && <input className="input" placeholder={t('hse.system.personName')} value={form.person_name} onChange={e => setForm({ ...form, person_name: e.target.value })} required />}
+        <form className="card" onSubmit={submit} style={{ marginBottom: '16px', display: 'grid', maxWidth: 480 }}>
+          {kind === 'inspections' && <label className="form-group"><span className="form-label">{t('hse.system.findings')}</span><input className="form-input" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} /></label>}
+          {kind === 'inductions' && <label className="form-group"><span className="form-label">{t('hse.system.personName')} *</span><input className="form-input" value={form.person_name} onChange={e => setForm({ ...form, person_name: e.target.value })} required /></label>}
           {kind === 'toolbox-talks' && (
             <>
-              <input className="input" placeholder={t('hse.system.title')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} required />
-              <input className="input" type="number" placeholder={t('hse.system.attendees')} value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} />
+              <label className="form-group"><span className="form-label">{t('hse.system.title')} *</span><input className="form-input" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} required /></label>
+              <label className="form-group"><span className="form-label">{t('hse.system.attendees')}</span><input className="form-input" type="number" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} /></label>
             </>
           )}
           {kind === 'ppe-records' && (
             <>
-              <input className="input" placeholder={t('hse.system.personName')} value={form.person_name} onChange={e => setForm({ ...form, person_name: e.target.value })} required />
-              <input className="input" placeholder={t('hse.system.ppeItem')} value={form.item} onChange={e => setForm({ ...form, item: e.target.value })} required />
+              <label className="form-group"><span className="form-label">{t('hse.system.personName')} *</span><input className="form-input" value={form.person_name} onChange={e => setForm({ ...form, person_name: e.target.value })} required /></label>
+              <label className="form-group"><span className="form-label">{t('hse.system.ppeItem')} *</span><input className="form-input" value={form.item} onChange={e => setForm({ ...form, item: e.target.value })} required /></label>
             </>
           )}
-          {kind === 'equipment-inspections' && <input className="input" placeholder={t('hse.system.equipmentName')} value={form.equipment_name} onChange={e => setForm({ ...form, equipment_name: e.target.value })} required />}
+          {kind === 'equipment-inspections' && <label className="form-group"><span className="form-label">{t('hse.system.equipmentName')} *</span><input className="form-input" value={form.equipment_name} onChange={e => setForm({ ...form, equipment_name: e.target.value })} required /></label>}
           {kind === 'emergency-drills' && (
             <>
-              <input className="input" placeholder={t('hse.system.drillType')} value={form.drill_type} onChange={e => setForm({ ...form, drill_type: e.target.value })} required />
-              <input className="input" type="number" placeholder={t('hse.system.participants')} value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} />
+              <label className="form-group"><span className="form-label">{t('hse.system.drillType')} *</span><input className="form-input" value={form.drill_type} onChange={e => setForm({ ...form, drill_type: e.target.value })} required /></label>
+              <label className="form-group"><span className="form-label">{t('hse.system.participants')}</span><input className="form-input" type="number" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} /></label>
             </>
           )}
           <div style={{ display: 'flex', gap: '8px' }}>
@@ -597,9 +617,10 @@ function RegistersTab({ projectId, locale, t }) {
           </div>
         </form>
       )}
+      {loadFailed && <ErrorState onRetry={() => reload()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadFailed && (
         <EmptyState icon={Users} text={t('hse.system.noRecordsInThisRegister')} />
       ) : (
         <div className="table-container">
@@ -614,7 +635,7 @@ function RegistersTab({ projectId, locale, t }) {
             </tr></thead>
             <tbody>
               {rows.map(r => (
-                <tr key={r.id}>
+                <tr key={r.id} data-item-id={r.id}>
                   {kind === 'inspections' && <><td>{fmtDate(r.inspection_date)}</td><td>{r.inspection_type || t('hse.system.site')}</td><td><span className="badge badge-info">{translateEnum(t, 'status', r.status)}</span></td><td>{r.findings || '-'}</td></>}
                   {kind === 'inductions' && <><td>{r.person_name}</td><td>{r.organization_name || '-'}</td><td>{fmtDate(r.induction_date)}</td><td>{r.induction_type}</td></>}
                   {kind === 'toolbox-talks' && <><td>{r.title}</td><td>{r.topic || '-'}</td><td>{r.attendees_count}</td><td>{fmtDate(r.held_at)}</td></>}
@@ -636,43 +657,11 @@ function RegistersTab({ projectId, locale, t }) {
 
 export default function HSE() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
-  const [tab, setTab] = useState('dashboard');
-
-  const TABS = [
-    { key: 'dashboard', icon: Activity, label: t('hse.system.hseDashboard') },
-    { key: 'permits', icon: Flame, label: t('hse.system.permits') },
-    { key: 'incidents', icon: ShieldAlert, label: t('hse.incidents') },
-    { key: 'nearmisses', icon: AlertTriangle, label: t('hse.system.nearMisses') },
-    { key: 'jsa', icon: HardHat, label: t('hse.system.jsaRisk') },
-    { key: 'registers', icon: Users, label: t('hse.system.registers') },
-  ];
+  const tab = useProjectSection(id, 'hse');
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}><ArrowLeft size={16} /></button>
-        <div>
-          <h1>{t('hse.system.hse')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('hse.system.permitsIncidentsSafetyRegisters')}
-          </p>
-        </div>
-      </div>
-
-      <div className="level-line" />
-
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        {TABS.map(tb => (
-          <button key={tb.key} className={`btn ${tab === tb.key ? 'btn-primary' : ''}`}
-            style={{ padding: '6px 16px', fontSize: '13px' }} onClick={() => setTab(tb.key)}>
-            <tb.icon size={14} />
-            {tb.label}
-          </button>
-        ))}
-      </div>
-
       {tab === 'dashboard' && <HseDashboardTab projectId={id} locale={locale} t={t} />}
       {tab === 'permits' && <PermitsTab projectId={id} locale={locale} t={t} />}
       {tab === 'incidents' && <IncidentsTab projectId={id} locale={locale} t={t} />}

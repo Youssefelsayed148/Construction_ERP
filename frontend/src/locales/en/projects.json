@@ -13,26 +13,85 @@
     },
     "groups": {
       "overview": "Overview",
-      "scope": "Scope & Planning",
-      "site": "Site & Quality",
-      "procurement": "Procurement & Cost",
-      "documents": "Documents & Reports",
-      "handover": "Handover & Sales"
+      "plan": "Plan",
+      "site": "Site",
+      "quality": "Quality & Safety",
+      "commercial": "Commercial",
+      "documents": "Documents",
+      "handover": "Handover"
     },
+    "unnamed": "Project {id}",
     "tabs": {
       "boq": "BOQ",
-      "locations": "Locations & Quantities",
-      "schedule": "Schedule",
-      "site": "Site Management",
-      "siteWorkspace": "Site Workspace",
-      "workOrders": "Work Orders",
-      "qhse": "Quality & HSE",
-      "hse": "HSE Workspace",
-      "operations": "Materials & Commercial",
-      "documents": "Documents",
+      "locations": "Locations & quantities",
+      "workOrders": "Work orders",
       "reports": "Reports",
-      "handover": "Handover & Closeout",
-      "units": "Units & Sales"
+      "units": "Units & sales",
+      "quantities": "Quantity review"
+    },
+    "sections": {
+      "schedule": {
+        "activities": "Schedule",
+        "links": "Activity links",
+        "views": "Schedule analysis",
+        "wbs": "Work breakdown",
+        "calendars": "Working calendars",
+        "baselines": "Baselines"
+      },
+      "site": {
+        "today": "Today",
+        "reports": "Daily reports",
+        "instructions": "Instructions",
+        "visits": "Site visits"
+      },
+      "qhse": {
+        "ncrs": "NCRs",
+        "tests": "Tests",
+        "wirs": "Inspection requests",
+        "itp": "Inspection plans",
+        "punch": "Punch list",
+        "incidents": "Incidents",
+        "inspections": "Safety inspections",
+        "capa": "Corrective actions (CAPA)",
+        "certificates": "Certificates",
+        "mockups": "Mock-ups",
+        "calibration": "Calibration"
+      },
+      "hse": {
+        "permits": "Permits",
+        "incidents": "Incidents",
+        "nearmisses": "Near misses",
+        "dashboard": "Safety summary",
+        "jsa": "Job safety analysis & risks",
+        "registers": "Safety registers"
+      },
+      "operations": {
+        "procurement": "Procurement",
+        "materials": "Material planning",
+        "inventory": "Warehouses",
+        "valuations": "Valuations",
+        "commercial": "Budget & forecast",
+        "finance": "Finance",
+        "retention": "Retention",
+        "guarantees": "Guarantees & insurances",
+        "contracts": "Contracts"
+      },
+      "documents": {
+        "library": "Library",
+        "rfis": "RFIs",
+        "submittals": "Submittals",
+        "register": "Document registers",
+        "transmittals": "Transmittals",
+        "correspondence": "Correspondence",
+        "search": "Search all records"
+      },
+      "handover": {
+        "lifecycle": "Handover stages",
+        "package": "Handover package",
+        "assets": "Asset register",
+        "warranties": "Warranties",
+        "claims": "Warranty claims"
+      }
     }
   },
   "workPackage": {
@@ -43,25 +102,12 @@
     "empty": "This project has no work packages yet. Create them under Scope & Planning first."
   },
   "operations": {
-    "title": "Project operations",
-    "description": "Materials, stock, procurement, commercial control and finance in one project-scoped workspace.",
-    "project": "Project",
     "refresh": "Refresh",
-    "modules": "Project operations modules",
     "noRecords": "No records for this project yet.",
     "loadError": "This project section could not be loaded. Refresh and try again.",
     "warehouse": "Warehouse",
     "projectWarehouse": "Project warehouse",
     "openInventory": "Open inventory",
-    "tabs": {
-      "materials": "Material planning",
-      "inventory": "Inventory",
-      "procurement": "Procurement",
-      "commercial": "Commercial",
-      "valuations": "Valuations",
-      "retention": "Retention",
-      "finance": "Finance"
-    },
     "fields": {
       "material": "Material",
       "location": "Location",
@@ -125,7 +171,7 @@
     "projectType": "Project Type",
     "selectClient": "Select Client",
     "selectPm": "Select PM",
-    "noDepartment": "No Department",
+    "clientFixed": "Your role cannot open the client list, so the client stays as it is.",
     "egp": "(EGP)",
     "expectedCompletion": "Expected Completion",
     "editPhase": "Edit Phase",
@@ -152,7 +198,6 @@
     "pm": "PM:",
     "totalUnits": "Total Units",
     "soldValue": "Sold Value",
-    "buildingsUnitInventorySalesStatus": "Buildings, unit inventory & sales status",
     "addBuilding": "Add Building",
     "noBuildingsYetAddYourFirstBuilding": "No buildings yet. Add your first building.",
     "deleteUnit": "Delete unit {code}?",
@@ -212,5 +257,35 @@
     "weekdayThu": "Thu",
     "weekdayFri": "Fri",
     "weekdaySat": "Sat"
+  },
+  "access": {
+    "title": "Who can open this project",
+    "intro": "People with access to all projects can open it too and are not listed here.",
+    "add": "Give access",
+    "addProject": "Add a project",
+    "give": "Give access",
+    "giveAll": "Give all projects",
+    "person": "Person",
+    "project": "Project",
+    "role": "Role",
+    "organization": "Organization",
+    "organizationHint": "The company, client or consultant this person works for. They see only its records.",
+    "noOrganizations": "There is no organization of this kind yet. Add it under Administration > Organizations.",
+    "notLinked": "This person is not linked to an organization yet. An administrator must give the first access.",
+    "expires": "Access until",
+    "expiresHint": "Leave empty for no end date.",
+    "noExpiry": "No end date",
+    "expired": "Ended",
+    "alreadyAll": "This person can already open every project.",
+    "limit": "Only the projects assigned to this person",
+    "limitHint": "Today this person can open every project. After saving, only the ones on their list.",
+    "notYourself": "You cannot change your own access.",
+    "allProjects": "All projects",
+    "personTitle": "Project access of {name}",
+    "empty": "Nobody has been given access to this project only.",
+    "personEmpty": "This person cannot open any project yet.",
+    "remove": "Remove access",
+    "removeTitle": "Remove access?",
+    "removeMessage": "{name} will no longer be able to open: {place}."
   }
 }

@@ -1,0 +1,5 @@
+.access-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+.access-form { display: flex; flex-direction: column; gap: 12px; margin-block: 12px; }
+.access-check { display: flex; align-items: flex-start; gap: 8px; }
+.access-check input { margin-block-start: 4px; }
+.access-check small { display: block; }

@@ -11,8 +11,14 @@ const { auditedMutation } = require('../utils/auditedMutation');
 const inventoryEngine = require('../services/inventoryEngine');
 const { reasonFrom } = require('../utils/reason');
 const { svcError } = require('../utils/serviceErrors');
-const { routeFail } = require('../utils/typedRoute');
+const { routeFail, typedBody } = require('../utils/typedRoute');
+const { assertNotOwnWork } = require('../services/directDecision');
+const { makerCheckerEnforced } = require('../services/commercialErrors');
+const { isTopRole } = require('../services/roles');
 const { PORTAL_FAMILY_BY_ROLE } = require('../services/portalFamily');
+
+// A new completion is stored as pending_verification (the column default); pending is the older word for the same.
+const undecided = (completion) => ['pending', 'pending_verification'].includes(completion.status || 'pending');
 
 const WO_STATUSES = ['planned', 'in_progress', 'completed', 'cancelled'];
 
@@ -156,10 +162,10 @@ router.post('/:id/materials', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
       item_id: Joi.number().integer().required(), boq_item_id: Joi.number().integer().optional(),
-      planned_quantity: Joi.number().min(0).default(0), actual_quantity: Joi.number().min(0).default(0),
+      planned_quantity: Joi.number().min(0).empty(null).default(0), actual_quantity: Joi.number().min(0).empty(null).default(0),
       // Cost is derived from the stock ledger (weighted average) when material is issued; a client-supplied
       // unit_cost is ignored.
-      unit_cost: Joi.any().strip(), warehouse_id: Joi.number().integer().optional(),
+      unit_cost: Joi.any().strip(), warehouse_id: Joi.number().integer().empty(null),
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
@@ -249,7 +255,7 @@ router.post('/:id/equipment', authenticate, authorize(), async (req, res) => {
   try {
     const schema = Joi.object({
       equipment_id: Joi.number().integer().required(), hours: Joi.number().min(0).default(0),
-      hourly_cost: Joi.number().min(0).default(0), work_date: Joi.date().iso().required(),
+      hourly_cost: Joi.number().min(0).empty(null).default(0), work_date: Joi.date().iso().required(),
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message });
@@ -271,8 +277,17 @@ router.get('/:id/completions', authenticate, authorize(), async (req, res) => {
   try {
     const wo = await query('SELECT id FROM work_orders WHERE id = $1', [req.params.id]);
     if (wo.rows.length === 0) return res.status(404).json({ success: false, error: 'Work order not found' });
-    const r = await queryPaginated(req, res, query, { sql: 'SELECT wc.*, u.name as verified_name FROM work_completions wc LEFT JOIN users u ON wc.verified_by = u.id WHERE wc.work_order_id = $1 ORDER BY wc.completion_date, wc.id', params: [req.params.id], orderBy: [{"column":"completion_date","direction":"ASC"},{"column":"id","direction":"ASC"}] });
-    res.json({ success: true, data: r.rows });
+    const r = await queryPaginated(req, res, query, {
+      sql: `SELECT wc.*, u.name AS verified_name, bi.code AS boq_item_code, bi.description AS boq_item_description,
+                   bi.description_en AS boq_item_description_en, bi.description_ar AS boq_item_description_ar,
+                   EXISTS (SELECT 1 FROM quantity_measurements qm WHERE qm.source_type = 'work_completion' AND qm.source_id = wc.id AND qm.measured_by = $2) AS recorded_by_me
+              FROM work_completions wc LEFT JOIN users u ON wc.verified_by = u.id LEFT JOIN boq_items bi ON bi.id = wc.boq_item_id
+             WHERE wc.work_order_id = $1`,
+      params: [req.params.id, req.user.id], orderBy: [{ column: 'wc.completion_date' }, { column: 'wc.id' }], tieBreaker: 'wc.id',
+    });
+    // Own work is left to somebody else; a top role may still decide it with a written reason (the same rule as below).
+    const ownBlocked = r.rows.some((c) => c.recorded_by_me) && !isTopRole(req.user.role) && await makerCheckerEnforced(query);
+    res.json({ success: true, data: r.rows.map((c) => ({ ...c, can_decide: undecided(c) && !(ownBlocked && c.recorded_by_me) })) });
   } catch (e) { routeFail(res, e, 'workorders.GET /:id/completions', req); }
 });
 
@@ -284,7 +299,7 @@ router.post('/:id/completions', authenticate, authorize(), async (req, res) => {
       project_location_id: Joi.number().integer().optional().allow(null),
     });
     const { error, value } = schema.validate(req.body);
-    if (error) return res.status(400).json({ success: false, error: error.details[0].message });
+    if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error', error_params: { field: error.details[0].path.join('.') } });
 
     const wo = await query('SELECT project_id FROM work_orders WHERE id = $1', [req.params.id]);
     if (wo.rows.length === 0) return res.status(404).json({ success: false, error: 'Work order not found' });
@@ -297,6 +312,12 @@ router.post('/:id/completions', authenticate, authorize(), async (req, res) => {
     // quantity engine's "executed quantity enters the system ONLY as a
     // measurement" invariant (ground rule 2: transactional multi-record writes).
     const completionAudit = await auditedMutation(req, { action: 'create', module: 'work_orders', entityType: 'work_completion' }, async (txQuery) => {
+      // The caller was authorized for the work order's project only: the item and the place must be in it too.
+      const boqItem = (await txQuery('SELECT unit, project_id FROM boq_items WHERE id = $1', [value.boq_item_id])).rows[0];
+      const place = value.project_location_id && (await txQuery('SELECT project_id FROM project_locations WHERE id = $1', [value.project_location_id])).rows[0];
+      if (Number(boqItem?.project_id) !== Number(projectId) || (value.project_location_id && Number(place?.project_id) !== Number(projectId))) {
+        throw svcError(400, 'measurement_wrong_project', "The BOQ item and the location must belong to the work order's project");
+      }
 
       // work_completions.project_location_id is NOT NULL once the Phase 8
       // migration's backfill is verified (migrate-21), so a completion
@@ -315,15 +336,13 @@ router.post('/:id/completions', authenticate, authorize(), async (req, res) => {
 
       // Phase 8: executed quantity enters the system ONLY as a measurement.
       // The completion itself stays unverified until the WO verify step.
-      const boqItem = await txQuery('SELECT unit FROM boq_items WHERE id = $1', [value.boq_item_id]);
-      const unit = boqItem.rows[0] ? boqItem.rows[0].unit : null;
       await txQuery(
         `INSERT INTO quantity_measurements
            (project_id, project_location_id, boq_item_id, boq_location_allocation_id,
             measured_date, quantity, unit, source_type, source_id, measured_by, approval_state, photos)
          VALUES ($1,$2,$3,$4,$5,$6,$7,'work_completion',$8,$9,'pending','[]')`,
         [projectId, locationId, value.boq_item_id, allocId, value.completion_date,
-         value.quantity_completed, unit, r.rows[0].id, req.user.id]
+         value.quantity_completed, boqItem.unit, r.rows[0].id, req.user.id]
       );
 
       return { data: r.rows[0], entityId: r.rows[0].id, projectId, after: r.rows[0], description: `Recorded completion for WO #${req.params.id}: BOQ item ${value.boq_item_id} qty ${value.quantity_completed}` };
@@ -335,34 +354,42 @@ router.post('/:id/completions', authenticate, authorize(), async (req, res) => {
 
 router.put('/:woId/completions/:compId/verify', authenticate, authorize(), async (req, res) => {
   try {
-    const comp = await query('SELECT * FROM work_completions WHERE id = $1', [req.params.compId]);
-    if (comp.rows.length === 0) return res.status(404).json({ success: false, error: 'Completion not found' });
+    const value = typedBody(Joi.object({
+      status: Joi.string().valid('verified', 'rejected').required(), comment: Joi.string().trim().max(1000).allow('', null),
+    }), req, res);
+    if (!value) return;
+    const { status } = value;
 
-    const { status } = req.body;
-    if (!['verified', 'rejected'].includes(status)) return res.status(400).json({ success: false, error: 'Invalid status' });
+    await auditedMutation(req, { action: status, module: 'work_orders', entityType: 'work_completion' }, async (q) => {
+      // Locked, so that two people deciding at once cannot both book it.
+      const comp = (await q('SELECT * FROM work_completions WHERE id = $1 AND work_order_id = $2 FOR UPDATE', [req.params.compId, req.params.woId])).rows[0];
+      if (!comp) throw svcError(404, 'completion_not_found', 'Completion not found on this work order');
+      if (!undecided(comp)) throw svcError(409, 'completion_already_decided', `This completion is already ${comp.status}`, { status: comp.status });
+      const projectId = (await q('SELECT project_id FROM work_orders WHERE id = $1', [comp.work_order_id])).rows[0].project_id;
 
-    await transaction(async (client) => {
-      const updated = await client.query(
-        `UPDATE work_completions SET status = $1, verified_by = $2, verified_at = NOW(), updated_at = NOW() WHERE id = $3 RETURNING *`,
-        [status, req.user.id, req.params.compId]
-      );
+      // Who recorded the work is kept on its measurement. Rejecting one's own is refused as well, as for a quantity review.
+      const own = (await q(
+        "SELECT 1 FROM quantity_measurements WHERE source_type = 'work_completion' AND source_id = $1 AND measured_by = $2 LIMIT 1", [comp.id, req.user.id]
+      )).rows.length > 0;
+      const override = await assertNotOwnWork(q, { user: req.user, makerId: own ? req.user.id : null, what: 'work completion', reason: value.comment });
+
+      const after = (await q(
+        'UPDATE work_completions SET status = $1, verified_by = $2, verified_at = NOW(), updated_at = NOW() WHERE id = $3 RETURNING *',
+        [status, req.user.id, comp.id]
+      )).rows[0];
 
       if (status === 'verified') {
         // Phase 8: executed quantity comes from quantity_measurements only.
         // Approve the completion's measurement, then recompute the derived
         // summaries FROM the measurements — the stored completed_quantity
         // column mirrors the derived value during the transition.
-        const engine = require('../services/quantityEngine');
-        await client.query(
+        await q(
           `UPDATE quantity_measurements SET approval_state = 'approved', reviewed_by = $1, updated_at = NOW()
            WHERE source_type = 'work_completion' AND source_id = $2`,
-          [req.user.id, req.params.compId]
+          [req.user.id, comp.id]
         );
         // Allocations, quantity-driven activities and the project's derived progress follow the approval.
-        const woProject = (await client.query('SELECT project_id FROM work_orders WHERE id = $1', [comp.rows[0].work_order_id])).rows[0];
-        await require('../services/progressEngine').onMeasurementsChanged(
-          (q, p) => client.query(q, p), { boqItemId: comp.rows[0].boq_item_id, projectId: woProject.project_id }
-        );
+        await require('../services/progressEngine').onMeasurementsChanged(q, { boqItemId: comp.boq_item_id, projectId });
 
         // Job costing consumes this event: it is enqueued in THIS transaction, so it is delivered only after the
         // verification commits and is lost never (a failed enqueue rolls the verification back).
@@ -371,10 +398,19 @@ router.put('/:woId/completions/:compId/verify', authenticate, authorize(), async
           entityType: 'work_completion',
           entityId: req.params.compId,
           userId: req.user.id, userName: req.user.name, userRole: req.user.role,
-          payload: { work_order_id: comp.rows[0].work_order_id, boq_item_id: comp.rows[0].boq_item_id, quantity: comp.rows[0].quantity_completed }
-        }, { query: (text, params) => client.query(text, params) });
+          payload: { work_order_id: comp.work_order_id, boq_item_id: comp.boq_item_id, quantity: comp.quantity_completed }
+        }, { query: q });
+      } else {
+        // A refused completion leaves the reviewers' queue with its measurement.
+        await q(
+          `UPDATE quantity_measurements SET approval_state = 'rejected', reviewed_by = $1, updated_at = NOW()
+           WHERE source_type = 'work_completion' AND source_id = $2 AND approval_state = 'pending'`, [req.user.id, comp.id]
+        );
       }
-      await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: status, module: 'work_orders', description: `${status === 'verified' ? 'Verified' : 'Rejected'} work completion #${req.params.compId}`, entityId: req.params.compId, entityType: 'work_completion' }, { query: (text, params) => client.query(text, params) });
+      return {
+        data: after, entityId: comp.id, projectId, before: comp, after: override ? { ...after, override } : after, oldStatus: comp.status, newStatus: status,
+        description: `${status === 'verified' ? 'Verified' : 'Rejected'} work completion #${comp.id}${override ? ` they recorded themselves (override: ${override})` : value.comment ? `: ${value.comment}` : ''}`,
+      };
     });
     res.json({ success: true, message: status === 'verified' ? 'Verified' : 'Rejected' });
   } catch (e) { routeFail(res, e, 'workorders.PUT /:woId/completions/:compId/verify', req); }

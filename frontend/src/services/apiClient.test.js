@@ -71,3 +71,25 @@ describe('api client', () => {
     await expect(apiJson('/api/items')).rejects.toBeInstanceOf(ApiError);
   });
 });
+
+describe('a write that is already on its way', () => {
+  let previous;
+  beforeEach(() => { previous = global.fetch; });
+  afterEach(() => { global.fetch = previous; });
+  const reply = () => new Response(JSON.stringify({ success: true, data: { id: 1 } }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+  const post = (body) => apiJson('/api/things', { method: 'POST', body: JSON.stringify(body) });
+
+  test('is sent once, and both callers get the answer', async () => {
+    global.fetch = jest.fn(async () => reply());
+    const [first, second] = await Promise.all([post({ a: 1 }), post({ a: 1 })]);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(second.data).toEqual(first.data);
+  });
+
+  test('does not hold back a different write, or the same one later', async () => {
+    global.fetch = jest.fn(async () => reply());
+    await Promise.all([post({ a: 1 }), post({ a: 2 })]);
+    await post({ a: 1 });
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+});

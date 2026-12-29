@@ -4,11 +4,19 @@ What each role sees, read from the running application on 2026-12-28 by signing 
 Every internal role also has Notification preferences and Change password. The server checks every request again; hiding a tab is not the protection.
 To print the current permissions: `npm --prefix backend run report:access -- --matrix`.
 
+Updated 2026-12-29 (branch `feature/daily-work-ui`, not deployed): every role now starts on My Work and the menu is grouped. Migration 0098 adds `actions:respond` (answer and finish one's own tasks) and 0099 lets `site_manager` and `construction_manager` upload photos. All 25 current internal roles were walked again, English and Arabic, desktop and phone.
+
+**Which projects a person sees** (owner approval 2026-12-29). Project and site staff see only their assigned projects; owner, admin, CEO, COO, finance, HR and the other head-office roles see all. A new account of a project or site role starts without a project until one is chosen. Existing people keep what they have until an owner, admin, CEO or COO gives them a project with "Only the projects assigned to this person" ticked. Set it on the project page ("Who can open this project") or in Administration > Users > Project access. New screens follow the existing permissions: Warehouses (`warehouses:view`), Quantity review, Guarantees and insurances (`commercial:view`).
+
+**Added by migration 0100** (owner approval 2026-12-29): `owner_ceo` and `coo` create user accounts (only owner and CEO create owner-level ones); `owner_ceo`, `coo` and `project_manager` add and edit warehouses and transfer stock; `site_manager` and `site_engineer` add locations; `project_manager` and `contracts_manager` withdraw payment claims and close guarantees and insurances; `accountant_ap` and `accountant_ar` void credit notes and cancel payment batches. Voiding a retention release now goes with approving one, so the accountants do not get it.
+
+**Added by migration 0105** (owner approval 2026-12-29), each as an action of its own: `finance_manager` marks a certified subcontractor certificate paid (`subcontractors:pay`; not one they certified themselves) and edits bank accounts (`organizations:manage_bank_accounts`); `accountant_ap` reads bank accounts (`organizations:view_bank_accounts`), with full numbers since migration 0106 (`organizations:view_full_bank_accounts`), under Administration; `owner_ceo` and `coo` approve or reject leave (`hr:decide_leave`), never their own; `planning_engineer` adds and edits parts of the work breakdown (`projects:edit_wbs`) and `project_manager` deletes them (`projects:delete_wbs`). Whoever could do one of these before still can.
+
 ## Current roles (34)
 
 | Role | Main tabs | Tabs inside a project |
 |---|---|---|
-| Payables Accountant (`accountant_ap`) | Dashboard, Inventory, Price comparison, Suppliers, Expenses, Invoices, Cash flow, Approvals, My Actions | - |
+| Payables Accountant (`accountant_ap`) | Dashboard, Inventory, Price comparison, Suppliers, Expenses, Invoices, Cash flow, Approvals, My Actions, Administration | - |
 | Receivables Accountant (`accountant_ar`) | Dashboard, Clients, Expenses, Invoices, Cash flow, Approvals, My Actions | - |
 | Business Development (`business_development`) | Dashboard, Projects, Clients, Legal, My Actions | Operations, Reports, Units |
 | Client Executive (`client_executive`) | Client portal | - |
@@ -42,6 +50,8 @@ To print the current permissions: `npm --prefix backend run report:access -- --m
 | Technical Office Engineer (`technical_office_engineer`) | Projects, My Actions, Administration | BOQ, Documents, Locations |
 | Testing Laboratory (`testing_lab`) | Supplier portal | - |
 | Viewer (`viewer`) | Projects | - |
+
+The two accountants cannot open projects. In the invoice form (`accountant_ar`) and the new-expense form (`accountant_ap`) they choose from a list of project codes and names only (`GET /api/invoices/projects` and `/api/expenses/projects`, under `invoices:create` and `expenses:create`, no new grant). The receivables accountant chooses the client by hand.
 
 ## Old roles (14), to be retired
 

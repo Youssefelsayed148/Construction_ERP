@@ -40,6 +40,7 @@ router.get('/', authenticate, authorize(), async (req, res) => {
       project_id: req.query.project_id || null,
       organization_id: req.query.organization_id || null,
       role_key: req.query.role_key || null,
+      user_id: req.query.user_id || null,
     });
     res.json({ success: true, data: rows });
   } catch (e) { return fail(res, e); }
@@ -48,7 +49,9 @@ router.get('/', authenticate, authorize(), async (req, res) => {
 router.post('/', authenticate, authorize('owner', 'admin', 'owner_ceo', 'coo', 'projects_director', 'project_manager', 'construction_manager', 'hr_manager'), async (req, res) => {
     try {
       const schema = Joi.object({
-        project_id: Joi.number().integer().required(),
+        project_id: Joi.number().integer().when('all_projects', { is: true, then: Joi.forbidden(), otherwise: Joi.required() }),
+        all_projects: Joi.boolean().default(false),
+        limit_to_projects: Joi.boolean().default(false),
         user_id: Joi.number().integer().required(),
         role_key: Joi.string().required(),
         organization_id: Joi.number().integer().allow(null),
@@ -62,7 +65,7 @@ router.post('/', authenticate, authorize('owner', 'admin', 'owner_ceo', 'coo', '
         const result = await team.assignTeamMember(q, { ...value, granted_by: req.user.id });
         await policy.recordAuditEvent({
           entity: 'team_assignment', entityId: result.assignment.id, action: 'create',
-          after: { user_id: value.user_id, project_id: authorizedProjectId(req, value), role_key: value.role_key, expires_at: value.expires_at || null },
+          after: { user_id: value.user_id, project_id: result.assignment.project_id, role_key: value.role_key, expires_at: value.expires_at || null, organization_id: value.organization_id || null, narrowed: result.narrowed },
           userId: req.user.id,
         }, { query: q });
         return result;

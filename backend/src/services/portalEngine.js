@@ -246,7 +246,7 @@ async function acknowledgeInstruction(q, userId, { project_id, instruction_id, r
   try {
     const fresh = (await safeAll(q, 'SELECT action_item_id FROM engineer_instructions WHERE id = $1', [instruction_id]))[0];
     if (fresh && fresh.action_item_id != null) {
-      await require('./actionService').complete(fresh.action_item_id, userId, { query: q });
+      await require('./actionService').complete(fresh.action_item_id, userId, { query: q, bySource: true });
     }
   } catch (e) { /* action sync best-effort */ }
   return (await safeAll(q, 'SELECT * FROM engineer_instructions WHERE id = $1', [instruction_id]))[0];

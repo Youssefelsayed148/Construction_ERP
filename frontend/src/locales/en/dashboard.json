@@ -250,6 +250,8 @@
   "system": {
     "activeProjects": "Active Projects",
     "projectsAtRisk": "Projects at Risk",
+    "riskProgress": "{percent} complete",
+    "riskDue": "expected finish",
     "netProfit": "Net Profit",
     "outstanding": "Outstanding",
     "pendingApprovals": "Pending Approvals",
@@ -300,6 +302,7 @@
     "noSiteReport": "no site report filed in 2+ days"
   },
   "noAccessTitle": "Nothing to show yet",
+  "partlyFailed": "Some figures could not be loaded, so the numbers below may be incomplete.",
   "noAccessBody": "Your account has no project or module access assigned. Ask an administrator to assign a role.",
   "hiddenValue": "Hidden: your role cannot see this value"
 }

@@ -1,27 +1,20 @@
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
 import LoadMore from '../components/common/LoadMore';
 import { ArrowLeft, Edit, Plus, Users, Calendar, Flag, MapPin, X, Briefcase, TrendingUp, TrendingDown } from 'lucide-react';
 import { formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
 import { authService } from '../services/api';
-import { hasProjectPermission } from '../utils/projectNav';
+import { projectCan } from '../utils/projectActions';
+import { ErrorState } from '../components/common/States';
 import { canSeeProjectMoney, mayLoad } from '../utils/access';
+import { ProjectAccessCard } from '../components/access/ProjectAccess';
 import ProjectCalendars from '../components/project/ProjectCalendars';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
 
 const STATUS_LABELS = {
   en: { planning: 'Planning', active: 'Active', on_hold: 'On Hold', completed: 'Completed', closed: 'Closed' },
@@ -59,6 +52,7 @@ const ALL_TYPES = ['residential', 'commercial', 'industrial', 'infrastructure', 
 function ProjectDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const onProjectLoaded = useOutletContext()?.onProjectLoaded;
   const { t, locale } = useLocale();
   const [project, setProject] = useState(null);
   const [phases, setPhases] = useState([]);
@@ -66,9 +60,12 @@ function ProjectDetail() {
   const [milestones, setMilestones] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const can = projectCan(id);
+  // A role that may not read the client list sees the current client and why it cannot be changed here, never an empty choice.
   const [employees, setEmployees] = useState([]);
   const [managers, setManagers] = useState([]);
   const [clients, setClients] = useState([]);
+  const [lookupErrors, setLookupErrors] = useState({});
   const [lookupCounts, setLookupCounts] = useState({ employees: null, managers: null, clients: null });
   const [loadingLookup, setLoadingLookup] = useState({ employees: false, managers: false, clients: false });
   const [finance, setFinance] = useState(null);
@@ -85,6 +82,7 @@ function ProjectDetail() {
       const res = await fetchApi(`${API_URL}/projects/${id}`);
       if (res.success) {
         setProject(res.data || res);
+        onProjectLoaded?.(res.data || res);
         setPhases(res.data?.phases || res.phases || []);
         setTeam(res.data?.team || res.team || []);
         setMilestones(res.data?.milestones || res.milestones || []);
@@ -96,28 +94,32 @@ function ProjectDetail() {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, onProjectLoaded]);
 
   const loadEmployees = useCallback(async () => {
+    setLookupErrors({});
     try {
-      const res = await fetchApi(`${API_URL}/hr/employees?limit=200&offset=0`);
-      if (res.success) { setEmployees(res.data || []); setLookupCounts(current => ({ ...current, employees: res.totalCount ?? null })); }
-    } catch (e) { console.error(e); }
+      const res = await fetchApi(`${API_URL}/projects/assignable-people?limit=200&offset=0`);
+      setEmployees(res.data || []); setLookupCounts(current => ({ ...current, employees: res.totalCount ?? null }));
+    } catch (e) { setLookupErrors({ employees: e }); }
   }, []);
 
-  const loadClients = useCallback(async () => {
-    try {
-      const res = await fetchApi(`${API_URL}/clients?limit=200&offset=0`);
-      if (res.success) { setClients(res.data || []); setLookupCounts(current => ({ ...current, clients: res.totalCount ?? null })); }
-    } catch (e) { console.error(e); }
-  }, []);
-
-  const loadManagers = useCallback(async () => {
-    try {
-      const res = await fetchApi(`${API_URL}/hr/employees?is_manager=true&limit=200&offset=0`);
-      if (res.success) { setManagers(res.data || []); setLookupCounts(current => ({ ...current, managers: res.totalCount ?? null })); }
-    } catch (e) { console.error(e); }
-  }, []);
+  const loadEditLists = useCallback(async () => {
+    setLookupErrors({});
+    const may = projectCan(id);
+    if (may('GET /clients')) {
+      try {
+        const res = await fetchApi(`${API_URL}/clients?limit=200&offset=0`);
+        setClients(res.data || []); setLookupCounts(current => ({ ...current, clients: res.totalCount ?? null }));
+      } catch (e) { setLookupErrors(current => ({ ...current, clients: e })); }
+    }
+    if (may('GET /projects/assignable-people')) {
+      try {
+        const res = await fetchApi(`${API_URL}/projects/assignable-people?is_manager=true&limit=200&offset=0`);
+        setManagers(res.data || []); setLookupCounts(current => ({ ...current, managers: res.totalCount ?? null }));
+      } catch (e) { setLookupErrors(current => ({ ...current, managers: e })); }
+    }
+  }, [id]);
 
   const loadMoreLookup = async (kind) => {
     setLoadingLookup(current => ({ ...current, [kind]: true }));
@@ -125,13 +127,13 @@ function ProjectDetail() {
     const params = new URLSearchParams({ limit: '200', offset: String(rows.length) });
     if (kind === 'managers') params.set('is_manager', 'true');
     try {
-      const result = await fetchApi(`${API_URL}${kind === 'clients' ? '/clients' : '/hr/employees'}?${params}`);
+      const result = await fetchApi(`${API_URL}${kind === 'clients' ? '/clients' : '/projects/assignable-people'}?${params}`);
       const next = result.data || [];
       if (kind === 'clients') setClients(current => [...current, ...next]);
       if (kind === 'managers') setManagers(current => [...current, ...next]);
       if (kind === 'employees') setEmployees(current => [...current, ...next]);
       setLookupCounts(current => ({ ...current, [kind]: result.totalCount ?? null }));
-    } catch (lookupError) { setError(lookupError.message); }
+    } catch (lookupError) { setLookupErrors(current => ({ ...current, [kind]: lookupError })); }
     finally { setLoadingLookup(current => ({ ...current, [kind]: false })); }
   };
 
@@ -146,11 +148,6 @@ function ProjectDetail() {
     };
     loadFinance();
   }, [id, loadProject]);
-
-  const projectName = () => {
-    if (!project) return '';
-    return localizedName(project, locale);
-  };
 
   const statusLabel = (s) => STATUS_LABELS[locale]?.[s] || s;
   const typeLabel = (tp) => TYPE_LABELS[locale]?.[tp] || tp;
@@ -181,7 +178,7 @@ function ProjectDetail() {
           <ArrowLeft size={16} />
           {t('projects.system.backToProjects')}
         </button>
-        <div className="alert alert-danger">{errorMessage(error, t)}</div>
+        <ErrorState message={errorMessage(error, t)} onRetry={loadProject} />
       </div>
     );
   }
@@ -190,8 +187,6 @@ function ProjectDetail() {
 
   // Presentation only: the API still decides what each role may read (utils/projectNav.js).
   const showFinancials = canSeeProjectMoney(authService.getCurrentUser());
-  const canManageCalendars = hasProjectPermission(authService.getCurrentUser(), 'projects', 'edit', Number(id))
-    || hasProjectPermission(authService.getCurrentUser(), 'projects', 'create', Number(id));
   const infoCards = [
     { icon: Briefcase, label: t('projects.system.client'), value: clientName() },
     { icon: Users, label: t('projects.system.projectManager'), value: localizedName(project, locale, ['project_manager_name']) || '-' },
@@ -214,31 +209,14 @@ function ProjectDetail() {
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate('/projects')}>
-          <ArrowLeft size={16} />
-        </button>
-        <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <span style={{ fontFamily: 'monospace', color: 'var(--color-accent)', fontSize: '14px', fontWeight: 600 }}>
-              {project.code}
-            </span>
-            <h1 style={{ fontSize: '1.4rem', fontWeight: 600 }}>{projectName()}</h1>
-            <span className={`badge ${STATUS_BADGE[project.status] || 'badge-info'}`}>
-              {statusLabel(project.status)}
-            </span>
-            <span className={`badge badge-info`}>
-              {typeLabel(project.project_type)}
-            </span>
-          </div>
-        </div>
-        <button className="btn btn-primary" onClick={() => { loadClients(); loadManagers(); setEditModal(true); }}>
+      <div className="project-page-actions">
+        <span className={`badge ${STATUS_BADGE[project.status] || 'badge-info'}`}>{statusLabel(project.status)}</span>
+        <span className="badge badge-info" style={{ marginInlineEnd: 'auto' }}>{typeLabel(project.project_type)}</span>
+        {can('PUT /projects/:id') && <button className="btn btn-primary" onClick={() => { loadEditLists(); setEditModal(true); }}>
           <Edit size={16} />
           {t('projects.system.edit')}
-        </button>
+        </button>}
       </div>
-
-      <div className="level-line" />
 
       {/* Info cards row */}
       <div className="stats-grid">
@@ -285,10 +263,10 @@ function ProjectDetail() {
       <div className="card">
         <div className="card-header">
           <h3 className="card-title">{t('projects.system.projectPhases')}</h3>
-          <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => setPhaseModal({})}>
+          {can('POST /projects/:id/phases') && <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => setPhaseModal({})}>
             <Plus size={14} />
             {t('projects.system.addPhase')}
-          </button>
+          </button>}
         </div>
         {phases.length === 0 ? (
           <p style={{ color: 'var(--color-text-secondary)', padding: '20px 0', textAlign: 'center' }}>
@@ -321,9 +299,9 @@ function ProjectDetail() {
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '4px' }}>
-                    <button className="btn" style={{ padding: '4px 8px' }} onClick={() => setPhaseModal(ph)}>
+                    {can('PUT /projects/:projectId/phases/:phaseId') && <button className="btn" style={{ padding: '4px 8px' }} onClick={() => setPhaseModal(ph)}>
                       <Edit size={12} />
-                    </button>
+                    </button>}
                   </div>
                 </div>
               );
@@ -336,10 +314,10 @@ function ProjectDetail() {
       <div className="card">
         <div className="card-header">
           <h3 className="card-title">{t('projects.system.projectTeam')}</h3>
-          <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => { loadEmployees(); setTeamModal(true); }}>
+          {can('POST /projects/:id/team') && can('GET /projects/assignable-people') && <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => { loadEmployees(); setTeamModal(true); }}>
             <Plus size={14} />
             {t('projects.system.addMember')}
-          </button>
+          </button>}
         </div>
         {team.length === 0 ? (
           <p style={{ color: 'var(--color-text-secondary)', padding: '20px 0', textAlign: 'center' }}>
@@ -352,7 +330,7 @@ function ProjectDetail() {
                 <tr>
                   <th>{t('projects.system.name')}</th>
                   <th>{t('projects.system.role')}</th>
-                  <th>{t('common.actions')}</th>
+                  {can('DELETE /projects/:projectId/team/:teamId') && <th>{t('common.actions')}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -371,16 +349,16 @@ function ProjectDetail() {
                     <td>
                       <span className="badge badge-info">{teamRoleLabel(tm.role)}</span>
                     </td>
-                    <td>
+                    {can('DELETE /projects/:projectId/team/:teamId') && <td>
                       <button className="btn btn-danger" style={{ padding: '4px 8px' }} onClick={async () => {
                         try {
                           await fetchApi(`${API_URL}/projects/${id}/team/${tm.id}`, { method: 'DELETE' });
                           loadProject();
-                        } catch (e) { alert(e.message); }
+                        } catch (e) { notifyError(errorMessage(e, t)); }
                       }}>
                         <X size={12} />
                       </button>
-                    </td>
+                    </td>}
                   </tr>
                   );
                 })}
@@ -390,14 +368,16 @@ function ProjectDetail() {
         )}
       </div>
 
+      <ProjectAccessCard projectId={Number(id)} user={authService.getCurrentUser()} />
+
       {/* Milestone timeline */}
       <div className="card">
         <div className="card-header">
           <h3 className="card-title">{t('projects.system.milestones')}</h3>
-          <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => setMilestoneModal({})}>
+          {can('POST /projects/:id/milestones') && <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => setMilestoneModal({})}>
             <Plus size={14} />
             {t('projects.system.addMilestone')}
-          </button>
+          </button>}
         </div>
         {milestones.length === 0 ? (
           <p style={{ color: 'var(--color-text-secondary)', padding: '20px 0', textAlign: 'center' }}>
@@ -406,7 +386,7 @@ function ProjectDetail() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
             {milestones.map((m, idx) => (
-              <div key={m.id} style={{ display: 'flex', gap: '16px', position: 'relative' }}>
+              <div key={m.id} data-item-id={m.id} style={{ display: 'flex', gap: '16px', position: 'relative' }}>
                 <div style={{
                   display: 'flex', flexDirection: 'column', alignItems: 'center', width: '24px', flexShrink: 0
                 }}>
@@ -441,9 +421,9 @@ function ProjectDetail() {
                       <span className={`badge ${m.achieved_date ? 'badge-success' : 'badge-warning'}`}>
                         {m.achieved_date ? (t('projects.system.done')) : (t('projects.system.pending'))}
                       </span>
-                      <button className="btn" style={{ padding: '4px 8px' }} onClick={() => setMilestoneModal(m)}>
+                      {can('PUT /projects/:projectId/milestones/:milestoneId') && <button className="btn" style={{ padding: '4px 8px' }} onClick={() => setMilestoneModal(m)}>
                         <Edit size={12} />
-                      </button>
+                      </button>}
                     </div>
                   </div>
                   {m.description && (
@@ -459,12 +439,13 @@ function ProjectDetail() {
       </div>
 
       {/* Calendars (project setup) */}
-      <ProjectCalendars projectId={id} locale={locale} t={t} canManage={canManageCalendars} />
+      <ProjectCalendars projectId={id} locale={locale} t={t} />
 
       {/* Phase Modal */}
       {phaseModal && (
         <PhaseModal
           phase={phaseModal}
+          canSetProgress={can('PUT /projects/:projectId/phases/:phaseId completion_percentage')}
           locale={locale}
           t={t}
           projectId={id}
@@ -479,6 +460,8 @@ function ProjectDetail() {
           locale={locale}
           t={t}
           employees={employees}
+          loadError={lookupErrors.employees}
+          onRetry={loadEmployees}
           totalCount={lookupCounts.employees}
           loadingMore={loadingLookup.employees}
           onLoadMore={() => loadMoreLookup('employees')}
@@ -506,8 +489,10 @@ function ProjectDetail() {
           project={project}
           locale={locale}
           t={t}
-          clients={clients}
+          clients={can('GET /clients') ? clients : null}
           managers={managers}
+          lookupErrors={lookupErrors}
+          onRetryLookups={loadEditLists}
           lookupCounts={lookupCounts}
           loadingLookup={loadingLookup}
           loadMoreLookup={loadMoreLookup}
@@ -530,7 +515,15 @@ export function clientAddressAutofill(current, selectedClient) {
   return next;
 }
 
-function EditProjectModal({ project, locale, t, onClose, onSave, clients, managers, lookupCounts, loadingLookup, loadMoreLookup }) {  const [form, setForm] = useState({
+// A value the user may not change here, with the reason under it.
+function FixedValue({ value, reason }) {
+  return <><p style={{ margin: 0 }}>{value}</p><p className="form-hint">{reason}</p></>;
+}
+
+function EditProjectModal({ project, locale, t, onClose, onSave, clients, managers, lookupErrors, onRetryLookups, lookupCounts, loadingLookup, loadMoreLookup }) {
+  // The API leaves the money out for roles that may not see it; sending it back would overwrite it with zero.
+  const hasMoney = project.contract_value !== undefined && project.budget !== undefined;
+  const [form, setForm] = useState({
     name_en: project.name_en || '', name_ar: project.name_ar || '',
     address: project.address || '', city: project.city || '',
     project_type: project.project_type || 'residential',
@@ -543,11 +536,14 @@ function EditProjectModal({ project, locale, t, onClose, onSave, clients, manage
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const currentClient = localizedName(project, locale, ['client_name']) || '—';
+  const currentManager = localizedName(project, locale, ['project_manager_name']) || '—';
+
   const handleChange = (field, value) => {
     setForm(f => {
       const next = { ...f, [field]: value };
       if (field === 'client_id' && value) {
-        const selectedClient = clients.find(c => c.id === Number(value));
+        const selectedClient = (clients || []).find(c => c.id === Number(value));
         Object.assign(next, clientAddressAutofill(next, selectedClient));
       }
       return next;
@@ -561,8 +557,8 @@ function EditProjectModal({ project, locale, t, onClose, onSave, clients, manage
     try {
       const body = {
         ...form,
-        contract_value: Number(form.contract_value) || 0,
-        budget: Number(form.budget) || 0,
+        contract_value: hasMoney ? Number(form.contract_value) || 0 : undefined,
+        budget: hasMoney ? Number(form.budget) || 0 : undefined,
         client_id: form.client_id ? Number(form.client_id) : null,
         project_manager_id: form.project_manager_id ? Number(form.project_manager_id) : null,
         start_date: form.start_date || null,
@@ -629,35 +625,31 @@ function EditProjectModal({ project, locale, t, onClose, onSave, clients, manage
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
                   <label className="form-label">{t('projects.system.client')}</label>
-                  <select className="form-select" value={form.client_id} onChange={e => handleChange('client_id', e.target.value)}>
+                  {clients ? <select className="form-select" value={form.client_id} onChange={e => handleChange('client_id', e.target.value)}>
                     <option value="">-- {t('projects.system.selectClient')} --</option>
+                    {project.client_id && !clients.some(c => c.id === project.client_id) && <option value={project.client_id}>{currentClient}</option>}
                     {clients.map(c => (
                       <option key={c.id} value={c.id}>{localizedName(c, locale)} ({c.code})</option>
                     ))}
-                  </select>
-                  <LoadMore loadedCount={clients.length} totalCount={lookupCounts.clients} loading={loadingLookup.clients} onLoadMore={() => loadMoreLookup('clients')} t={t} />
+                  </select> : <FixedValue value={currentClient} reason={t('projects.system.clientFixed')} />}
+                  {clients && <LoadMore loadedCount={clients.length} totalCount={lookupCounts.clients} loading={loadingLookup.clients} onLoadMore={() => loadMoreLookup('clients')} t={t} />}
+                  {lookupErrors.clients && <ErrorState message={errorMessage(lookupErrors.clients, t)} onRetry={onRetryLookups} />}
                 </div>
                 <div className="form-group">
                   <label className="form-label">{t('projects.system.projectManager')}</label>
                   <select className="form-select" value={form.project_manager_id} onChange={e => handleChange('project_manager_id', e.target.value)}>
                     <option value="">-- {t('projects.system.selectPm')} --</option>
-                    {Object.entries(managers.reduce((groups, m) => {
-                      const dept = m.department || (t('projects.system.noDepartment'));
-                      (groups[dept] = groups[dept] || []).push(m);
-                      return groups;
-                    }, {})).map(([dept, deptManagers]) => (
-                      <optgroup key={dept} label={dept}>
-                        {deptManagers.map(m => (
-                          <option key={m.id} value={m.id}>{localizedName(m, locale)}</option>
-                        ))}
-                      </optgroup>
+                    {project.project_manager_id && !managers.some(m => m.id === project.project_manager_id) && <option value={project.project_manager_id}>{currentManager}</option>}
+                    {managers.map(m => (
+                      <option key={m.id} value={m.id}>{localizedName(m, locale)}{m.designation ? ` — ${m.designation}` : ''}</option>
                     ))}
                   </select>
                   <LoadMore loadedCount={managers.length} totalCount={lookupCounts.managers} loading={loadingLookup.managers} onLoadMore={() => loadMoreLookup('managers')} t={t} />
+                  {lookupErrors.managers && <ErrorState message={errorMessage(lookupErrors.managers, t)} onRetry={onRetryLookups} />}
                 </div>
               </div>
 
-              <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
+              {hasMoney && <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
                   <label className="form-label">{t('projects.system.contractValue')}  {t('projects.system.egp')}</label>
                   <input className="form-input" type="number" min="0" value={form.contract_value} onChange={e => handleChange('contract_value', e.target.value)} />
@@ -666,7 +658,7 @@ function EditProjectModal({ project, locale, t, onClose, onSave, clients, manage
                   <label className="form-label">{t('projects.system.budget')}  {t('projects.system.egp')}</label>
                   <input className="form-input" type="number" min="0" value={form.budget} onChange={e => handleChange('budget', e.target.value)} />
                 </div>
-              </div>
+              </div>}
 
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
                 <div className="form-group">
@@ -703,7 +695,7 @@ const toDateInput = (value) => {
   return Number.isNaN(date.getTime()) ? '' : `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-export function PhaseModal({ phase, locale, t, projectId, onClose, onSave }) {
+export function PhaseModal({ phase, canSetProgress = false, locale, t, projectId, onClose, onSave }) {
   const isEdit = !!phase && !!phase.id;
   const [form, setForm] = useState({
     name_en: phase?.name_en || '',
@@ -776,7 +768,7 @@ export function PhaseModal({ phase, locale, t, projectId, onClose, onSave }) {
                   </div>
                   <div className="form-group">
                     <label className="form-label">{t('projects.system.completion')}</label>
-                    <input className="form-input" type="number" min="0" max="100" value={form.completion_percentage} onChange={e => handleChange('completion_percentage', e.target.value)} />
+                    <input className="form-input" type="number" min="0" max="100" disabled={!canSetProgress} value={form.completion_percentage} onChange={e => handleChange('completion_percentage', e.target.value)} />
                   </div>
                 </div>
               )}
@@ -807,7 +799,7 @@ export function PhaseModal({ phase, locale, t, projectId, onClose, onSave }) {
   );
 }
 
-function TeamModal({ locale, t, employees, totalCount, loadingMore, onLoadMore, projectId, onClose, onSave }) {
+function TeamModal({ locale, t, employees, loadError, onRetry, totalCount, loadingMore, onLoadMore, projectId, onClose, onSave }) {
   const [form, setForm] = useState({ employee_id: '', role: 'project_manager' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -851,6 +843,7 @@ function TeamModal({ locale, t, employees, totalCount, loadingMore, onLoadMore, 
                   })}
                 </select>
                 <LoadMore loadedCount={employees.length} totalCount={totalCount} loading={loadingMore} onLoadMore={onLoadMore} t={t} />
+                {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={onRetry} />}
               </div>
               <div className="form-group">
                 <label className="form-label">{t('projects.system.role')}</label>
@@ -899,7 +892,8 @@ export function MilestoneModal({ milestone, locale, t, projectId, onClose, onSav
         : `${API_URL}/projects/${projectId}/milestones`;
       const method = isEdit ? 'PUT' : 'POST';
       const body = { ...form };
-      if (!form.achieved_date) delete body.achieved_date;
+      // Clearing the date of a stored milestone has to say so; a new one simply has none.
+      if (!form.achieved_date) { if (isEdit) body.achieved_date = null; else delete body.achieved_date; }
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }

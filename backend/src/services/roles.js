@@ -43,6 +43,12 @@ const LEGACY_FOR = Object.freeze({
 const TOP_ROLES = Object.freeze(['owner', 'admin', 'owner_ceo', 'coo']);
 const isTopRole = (role) => TOP_ROLES.includes(role);
 
+// Site and project staff work on the projects they are assigned to: a new account in one of these roles starts without
+// access to every project (owner decision 2026-12-29). Head-office roles keep a company-wide seat.
+const PROJECT_STAFF_ROLES = Object.freeze(['project_manager', 'construction_manager', 'site_manager', 'site_engineer', 'planning_engineer',
+  'technical_office_engineer', 'quantity_surveyor', 'qa_qc_manager', 'hse_manager', 'document_controller']);
+const isProjectStaff = (role) => PROJECT_STAFF_ROLES.includes(role);
+
 // Every role key that satisfies a rule naming `roles`. One hop only: "engineer" adds site_engineer, never hse_manager.
 function expandRoles(roles) {
   const out = new Set();
@@ -62,4 +68,4 @@ function rolesServedBy(roles) {
   return [...new Set([...held, ...ALL_MAPPED.filter((key) => held.some((role) => roleMatches(role, [key])))])];
 }
 
-module.exports = { CANONICAL_FOR, LEGACY_FOR, TOP_ROLES, isTopRole, expandRoles, roleMatches, rolesServedBy };
+module.exports = { CANONICAL_FOR, LEGACY_FOR, TOP_ROLES, isTopRole, PROJECT_STAFF_ROLES, isProjectStaff, expandRoles, roleMatches, rolesServedBy };

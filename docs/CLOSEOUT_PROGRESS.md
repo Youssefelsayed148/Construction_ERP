@@ -1965,3 +1965,22 @@ Implementation 854e8bd and LF checkpoint 855ee52 committed. Pilot migrate exited
 
 - Code complete on `closeout/batch-a-to-6`, local only. Done, not done, decisions and gaps: top of `STATE.md`. Results: end of `docs/CLOSEOUT_LOG.md`.
 - New reference: `docs/ROLES_AND_APPROVALS.md` (tabs of every role, approval chains).
+
+## 2026-12-29 - Daily-work UI finished and checked (cloud session)
+
+- Branch `feature/daily-work-ui`, pushed, not deployed, no pull request. Summary, gaps and decisions: top of `STATE.md`. Form results: top of `docs/FORM_CHECK_FINDINGS.md`.
+
+## 2026-12-29 - Essential screens (owner approved)
+
+- Project access per user, warehouses and transfers, locations, quantity review, guarantees and insurances, claim reject/withdraw, credit note void, batch cancel, three small form fixes. Branch `feature/daily-work-ui`, pushed, not deployed. No migration. Details: top of `STATE.md`.
+
+## 2026-12-29 - Pull request 62 and owner approvals 1-5
+
+- Draft pull request 62 (`feature/daily-work-ui` to `main`). Migration 0100 gives the approved permissions; two names-only lists; a payment claim picks its contract. Not merged, not deployed. Details: top of `STATE.md`.
+
+## 2026-12-29 - All remaining screens and small fixes (owner approved)
+
+- The screens and fixes listed as items 12 to 14 at the top of `STATE.md`, on `feature/daily-work-ui` (pull request 62). Migrations 0101 and 0104. Not merged, not deployed.
+- 2026-12-29: second owner approvals (migration 0105) built and tested; see STATE.md item 15.
+
+- 2026-12-29: owner decisions of STATE.md item 16 (migration 0106) built and tested; merge of pull request 62 approved, deployment not.

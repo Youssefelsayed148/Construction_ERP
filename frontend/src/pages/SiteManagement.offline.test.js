@@ -1,9 +1,10 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import SiteManagement from './SiteManagement';
 import { siteReportQueueStore, syncQueuedSiteReports } from '../services/siteReportQueue';
+import { signInAs } from '../testUtils/session';
 
-jest.mock('react-router-dom', () => ({ useParams: () => ({ id: '5' }), useNavigate: () => jest.fn() }));
 jest.mock('../hooks/useLocale', () => ({
   useLocale: () => ({ locale: 'en', setLocale: jest.fn(), t: require('../testUtils/systemText').systemText }),
 }));
@@ -14,13 +15,14 @@ jest.mock('../services/siteReportQueue', () => ({
 }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
+const page = (path) => <MemoryRouter initialEntries={[path]}><Routes><Route path="/projects/:id/site" element={<SiteManagement />} /></Routes></MemoryRouter>;
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 
 describe('daily site report that the server does not confirm', () => {
   let container; let root; let fail;
   beforeEach(() => {
     localStorage.setItem('token', 'test');
-    localStorage.setItem('user', JSON.stringify({ id: 7 }));
+    localStorage.setItem('user', JSON.stringify({ ...signInAs(), id: 7 }));
     siteReportQueueStore.add.mockResolvedValue();
     siteReportQueueStore.list.mockResolvedValue([]);
     syncQueuedSiteReports.mockResolvedValue({ synced: 0 });
@@ -41,7 +43,7 @@ describe('daily site report that the server does not confirm', () => {
     ['the service is unavailable', () => Promise.resolve({ ok: false, status: 503, headers: { get: () => null }, clone: () => ({ json: async () => ({}) }), json: async () => ({}) })],
   ])('is queued on the device when %s', async (_name, failure) => {
     fail = failure;
-    await act(async () => root.render(<SiteManagement />));
+    await act(async () => root.render(page('/projects/5/site?tab=reports')));
     await act(async () => { [...container.querySelectorAll('button')].find((b) => b.textContent.includes('File Today')).click(); });
     const summary = container.querySelector('.modal textarea');
     await act(async () => {

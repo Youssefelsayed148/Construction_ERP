@@ -83,14 +83,17 @@
     "executed": "منفذ",
     "success": "نجاح",
     "awaitingApproval": "بانتظار الموافقة",
-    "inReview": "قيد المراجعة"
+    "inReview": "قيد المراجعة",
+    "withdrawn": "مسحوب",
+    "called": "تم تسييله"
   },
   "priority": {
     "low": "منخفضة",
     "medium": "متوسطة",
     "high": "عالية",
     "urgent": "عاجلة",
-    "critical": "حرجة"
+    "critical": "حرجة",
+    "normal": "عادية"
   },
   "severity": {
     "minor": "بسيطة",
@@ -280,5 +283,74 @@
     "takingOver": "الاستلام",
     "dlpWarranty": "فترة ضمان العيوب",
     "finalCompletion": "الإنجاز النهائي"
+  },
+  "documentCategory": {
+    "drawings": "الرسومات",
+    "contracts": "العقود",
+    "reports": "التقارير",
+    "photos": "الصور",
+    "correspondence": "المراسلات",
+    "permits&Approvals": "التصاريح والموافقات"
+  },
+  "locationType": {
+    "site": "الموقع العام",
+    "zone": "منطقة",
+    "building": "مبنى",
+    "floor": "طابق",
+    "block": "بلوك",
+    "wing": "جناح",
+    "area": "مساحة",
+    "room": "غرفة",
+    "unit": "وحدة",
+    "chainage": "محطة طريق"
+  },
+  "measurementSource": {
+    "manual": "إدخال يدوي",
+    "dailyReport": "تقرير يومي",
+    "workCompletion": "أمر عمل",
+    "import": "استيراد"
+  },
+  "guaranteeType": {
+    "advancePayment": "دفعة مقدمة",
+    "performance": "حسن تنفيذ",
+    "retention": "استقطاع ضمان",
+    "bid": "ابتدائي",
+    "maintenance": "صيانة"
+  },
+  "insuranceType": {
+    "contractorsAllRisk": "جميع أخطار المقاولين",
+    "thirdPartyLiability": "المسؤولية تجاه الغير",
+    "workmenCompensation": "إصابات العمل",
+    "professionalIndemnity": "المسؤولية المهنية",
+    "plantEquipment": "المعدات والآلات",
+    "other": "أخرى"
+  },
+  "itemCategory": {
+    "rawMaterial": "مواد خام",
+    "finishedMaterial": "مواد مصنعة",
+    "equipmentRental": "تأجير معدات",
+    "consumable": "مواد استهلاكية",
+    "tool": "أدوات",
+    "safety": "سلامة",
+    "other": "أخرى"
+  },
+  "replenishmentAlert": {
+    "belowMinimum": "أقل من حد إعادة الطلب",
+    "projectedShortage": "نقص متوقع",
+    "excessSlowMoving": "مخزون زائد بطيء الحركة",
+    "rejectedDelivery": "توريد مرفوض",
+    "delayedPo": "أمر شراء متأخر",
+    "abnormalWastage": "هالك غير معتاد",
+    "expiringMaterial": "تنتهي صلاحيته قريبًا"
+    },
+  "partyRole": {
+    "employer": "صاحب العمل",
+    "contractor": "المقاول",
+    "engineer": "المهندس الاستشاري",
+    "subcontractor": "مقاول الباطن",
+    "guarantor": "الضامن",
+    "insurer": "شركة التأمين",
+    "supplier": "المورد",
+    "other": "أخرى"
   }
 }

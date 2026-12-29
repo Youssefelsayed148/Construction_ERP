@@ -29,14 +29,14 @@ describe('module overrides', () => {
 
 describe('action overrides', () => {
   const MOUNT_FILES = {
-    approvals: 'approvals', commercial: 'commercial', consultant: 'consultant', 'client-portal': 'client', docs: 'doccontrol', 'finance-ledger': 'financeLedger', handover: 'handover',
-    procurement: 'procurement', projects: 'projects', qhse: 'qhse', subcontractors: 'subcontractors', 'work-orders': 'workorders', reports: 'reports',
-    invoices: 'invoices', quantities: 'quantities', items: 'items', payments: 'payments', suppliers: 'suppliers', inventory: 'inventory', materials: 'materials', notifications: 'notifications',
+    hr: 'hr', approvals: 'approvals', commercial: 'commercial', consultant: 'consultant', 'client-portal': 'client', docs: 'doccontrol', 'finance-ledger': 'financeLedger', handover: 'handover',
+    procurement: 'procurement', projects: ['projects', 'project-setup'], qhse: 'qhse', subcontractors: 'subcontractors', 'work-orders': 'workorders', reports: 'reports',
+    invoices: 'invoices', expenses: 'expenses', quantities: 'quantities', items: 'items', payments: 'payments', suppliers: 'suppliers', inventory: 'inventory', materials: 'materials', notifications: 'notifications', actions: 'actions', warehouses: 'warehouses', organizations: 'organizations',
   };
 
   test('every override matches a real route with that method', () => {
     for (const [mount, method, pattern] of policy.ACTION_OVERRIDES) {
-      const hits = routesOf(MOUNT_FILES[mount]).filter((r) => r.method === method && pattern.test(r.path));
+      const hits = [].concat(MOUNT_FILES[mount]).flatMap(routesOf).filter((r) => r.method === method && pattern.test(r.path));
       expect([mount, String(pattern), hits.length > 0]).toEqual([mount, String(pattern), true]);
     }
   });
@@ -55,6 +55,15 @@ describe('action overrides', () => {
     // a user's own notification feed: mark-read / retry are edits, since no canonical role holds notifications.create
     expect(act('notifications', 'POST', '/:id/read')).toBe('edit');
     expect(act('notifications', 'POST', '/deliveries/:id/retry')).toBe('edit');
+    expect(act('notifications', 'POST', '/read-all')).toBe('edit');
+    expect(act('actions', 'POST', '/:id/acknowledge')).toBe('respond');
+    expect(act('actions', 'POST', '/:id/complete')).toBe('respond');
+    expect(act('actions', 'POST', '/:id/delegate')).toBe('create');
+    expect(act('warehouses', 'PUT', '/transfers/:id/cancel')).toBe(act('warehouses', 'PUT', '/transfers/:id/complete'));
+    expect(act('warehouses', 'PUT', '/transfers/:id/cancel')).toBe('manage');
+    expect(act('subcontractors', 'PUT', '/certificates/:id', null, { status: 'certified' })).toBe('approve');
+    expect(act('subcontractors', 'PUT', '/certificates/:id', null, { status: 'paid' })).toBe('pay');
+    expect(act('actions', 'POST', '/')).toBe('create');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'approved' })).toBe('approve');
     expect(act('consultant', 'POST', '/wirs/:id/result', null, { result: 'rejected' })).toBe('reject');
     expect(act('consultant', 'POST', '/variations/:id/recommendation', null, { decision: 'approve' })).toBe('approve');

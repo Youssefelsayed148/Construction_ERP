@@ -5,6 +5,7 @@
     "refresh": "Refresh",
     "event": "Event",
     "toggle": "Toggle preference",
+    "readOnly": "Your role can see these settings but not change them.",
     "defaultsNote": "No personal overrides yet: in-app notifications are on for every event and the other channels are off.",
     "footnote": "Channels without a personal switch follow the defaults: in-app on, everything else off until a provider is configured.",
     "events": {
@@ -23,7 +24,9 @@
       "deliveryReceived": "Goods received",
       "variationApproved": "Variation approved",
       "handoverAdvanced": "Handover advanced",
-      "wirSubmitted": "Work inspection request submitted"
+      "wirSubmitted": "Work inspection request submitted",
+      "guaranteeExpiring": "Guarantee expiring",
+      "insuranceExpiring": "Insurance expiring"
     }
   }
 }

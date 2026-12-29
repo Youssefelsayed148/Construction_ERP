@@ -1,65 +1,85 @@
 import { apiFetch } from '../../services/apiClient';
-import React, { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, Outlet, useLocation, useParams } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { useLocale } from '../../hooks/useLocale';
 import { useSessionUser } from '../../store/AuthContext';
-import { groupForPath, visibleGroups } from '../../utils/projectNav';
+import { groupEntries, groupForPath, hasProjectPermission, openSection, pageSections, visibleGroups } from '../../utils/projectNav';
+import { localizedName } from '../../utils/formatters';
+import PageBoundary from '../layout/PageBoundary';
+import TabBar from '../common/TabBar';
+import '../../styles/project.css';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
-// Layout route for /projects/:id and every sub-page under it: six groups, then the sub-tabs of the active group.
-// Tab labels come from the catalog; which tabs exist comes from utils/projectNav.js (presentation only).
+// The two rows of a project: its groups, then the sections of the open group. Labels come from the catalog; which
+// entries exist comes from utils/projectNav.js (presentation only).
 export function ProjectTabs({ projectId, projectType }) {
   const { t } = useLocale();
-  const location = useLocation();
+  const { pathname, search } = useLocation();
   const user = useSessionUser();
   const base = `/projects/${projectId}`;
-  const rest = location.pathname.startsWith(base) ? location.pathname.slice(base.length).replace(/^\/+|\/+$/g, '') : '';
-  const activeKey = groupForPath(rest.split('/')[0]);
+  const page = (pathname.startsWith(base) ? pathname.slice(base.length) : '').replace(/^\/+/, '').split('/')[0];
   const groups = visibleGroups(user, Number(projectId), projectType);
-  const active = groups.find((g) => g.key === activeKey) || groups[0] || null;
-  const groupLabel = (g) => t(`projects.nav.groups.${g.key}`);
+  const active = groups.find((group) => group.key === groupForPath(page)) || groups[0] || null;
+  const groupLabel = (group) => t(`projects.nav.groups.${group.key}`);
+  const entries = active ? groupEntries(active, user, Number(projectId)) : [];
+  const sections = pageSections(user, Number(projectId), page);
+  const open = sections.length ? `${page}/${openSection(sections, new URLSearchParams(search).get('tab'))}` : page;
+  const current = entries.find((entry) => entry.key === open);
 
   return (
-    <div className="project-tabs">
-      <nav className="project-tabs-groups" aria-label={t('projects.nav.aria.groups')}>
-        {groups.map((g) => {
-          const target = g.key === 'overview' ? base : `${base}/${g.tabs[0].path}`;
-          return (
-            <NavLink key={g.key} to={target} end className={`project-tab${g.key === active.key ? ' active' : ''}`}
-              aria-current={g.key === active.key ? 'page' : undefined}>
-              {groupLabel(g)}
-            </NavLink>
-          );
-        })}
+    <div className="project-nav">
+      <nav className="project-nav-groups" aria-label={t('projects.nav.aria.groups')}>
+        {groups.map((group) => (
+          <Link key={group.key} to={group.key === 'overview' ? base : `${base}/${group.tabs[0].path}`}
+            className={`project-nav-group${group.key === active.key ? ' active' : ''}`} aria-current={group.key === active.key ? 'true' : undefined}>
+            {groupLabel(group)}
+          </Link>
+        ))}
       </nav>
-      {active?.tabs.length > 0 && (
-        <nav className="project-tabs-sub" aria-label={t('projects.nav.aria.tabs', { group: groupLabel(active) })}>
-          {active.tabs.map((tab) => (
-            <NavLink key={tab.key} to={`${base}/${tab.path}`} className="project-subtab">{t(`projects.nav.tabs.${tab.key}`)}</NavLink>
-          ))}
-        </nav>
+      {entries.length > 0 && (
+        <TabBar label={t('projects.nav.aria.tabs', { group: groupLabel(active) })} active={open}
+          items={entries.map((entry) => ({ key: entry.key, to: `${base}/${entry.address}`, label: t(entry.label), more: entry.more }))} />
       )}
+      {active && <h2 className="sr-only">{current ? t(current.label) : groupLabel(active)}</h2>}
     </div>
   );
 }
 
+// Layout route for /projects/:id and every page under it: which project this is, where the user is, then the page.
 export default function ProjectShell() {
   const { id } = useParams();
-  const [projectType, setProjectType] = useState(null);
+  const { t, locale } = useLocale();
+  const user = useSessionUser();
+  const [loaded, setLoaded] = useState(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    // Only the type is needed here (to hide Units & Sales); a failure leaves every permitted tab visible.
+    setFailed(false);
+    // A failure (offline, or no access to the project record) leaves every permitted tab visible and the project's number as its name.
     apiFetch(`${API_URL}/projects/${id}`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
       .then((r) => (r.ok ? r.json() : null))
-      .then((body) => { if (!cancelled && body?.data?.project_type) setProjectType(body.data.project_type); })
-      .catch(() => { /* type stays unknown: every permitted tab is shown */ });
+      .then((body) => { if (!cancelled) { if (body?.data?.id) setLoaded(body.data); else setFailed(true); } })
+      .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
   }, [id]);
+  // The overview reports the project after an edit, so the header never shows the old name.
+  const onProjectLoaded = useCallback((project) => { if (project?.id) setLoaded(project); }, []);
+  const project = loaded && Number(loaded.id) === Number(id) ? loaded : null;
   return (
     <>
-      <ProjectTabs projectId={id} projectType={projectType} />
-      <Outlet />
+      <header className="project-header">
+        {hasProjectPermission(user, 'projects', 'view', Number(id)) && (
+          <Link to="/projects" className="project-header-back" aria-label={t('projects.system.backToProjects')} title={t('projects.system.backToProjects')}>
+            <ArrowLeft size={18} aria-hidden="true" />
+          </Link>
+        )}
+        <h1>{project ? localizedName(project, locale) : (failed && t('projects.nav.unnamed', { id })) || '\u00a0'}</h1>
+        {project?.code && <span className="project-header-code">{project.code}</span>}
+      </header>
+      <ProjectTabs projectId={id} projectType={project?.project_type || null} />
+      <PageBoundary><Outlet context={{ onProjectLoaded }} /></PageBoundary>
     </>
   );
 }

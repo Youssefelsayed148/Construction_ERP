@@ -11,6 +11,8 @@ const passwords = require('../services/passwords');
 const authLockout = require('../services/authLockout');
 const { routeFail } = require('../utils/typedRoute');
 const { isExternalPortalRole } = require('../services/portalFamily');
+const { isProjectStaff } = require('../services/roles');
+const { assignTeamMember } = require('../services/teamService');
 const { mayAdministerRole } = require('../services/accountAuthority');
 
 // POST /api/auth/register
@@ -23,7 +25,9 @@ router.post('/register', authenticate, authorize('owner', 'admin'), async (req, 
       // Any key in `roles`; new accounts default to the least-privilege role, not a working role.
       role: Joi.string().pattern(/^[a-z][a-z0-9_]*$/).default('viewer'),
       department: Joi.string().optional(),
-      module_permissions: Joi.array().items(Joi.string()).optional()
+      module_permissions: Joi.array().items(Joi.string()).optional(),
+      project_ids: Joi.array().items(Joi.number().integer().positive()).unique().default([]),
+      all_projects: Joi.boolean(),
     });
 
     const { error, value } = schema.validate(req.body);
@@ -41,21 +45,30 @@ router.post('/register', authenticate, authorize('owner', 'admin'), async (req, 
 
     const hashedPassword = await passwords.hashPassword(value.password);
 
+    // The administrator knows this password, so the user replaces it at the first sign-in, as after a reset.
     // The user and their company-wide role assignment are created together: a user without a
     // user_project_roles row has no access at all (Phase 1.2).
     const result = await transaction(async (client) => {
       const created = await client.query(
-        `INSERT INTO users (name, email, password, role, department, module_permissions, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, true) RETURNING id, name, email, role, department, module_permissions, is_active, created_at`,
+        `INSERT INTO users (name, email, password, role, department, module_permissions, is_active, must_change_password)
+         VALUES ($1, $2, $3, $4, $5, $6, true, true) RETURNING id, name, email, role, department, module_permissions, is_active, must_change_password, created_at`,
         [value.name, value.email, hashedPassword, value.role, value.department || null, value.module_permissions || []]
       );
-      // Project-bound external roles get no company-wide row; they are assigned per project.
-      if (!isExternalPortalRole(value.role)) {
-        await client.query(
+      // Portal roles and site/project staff are assigned per project; head-office roles reach every project unless
+      // projects are named. A project staff account without a choice starts with no project (owner decision 2026-12-29).
+      const q = client.query.bind(client);
+      const everywhere = !isExternalPortalRole(value.role)
+        && (value.all_projects ?? (!isProjectStaff(value.role) && !value.project_ids.length));
+      if (everywhere) {
+        await q(
           `INSERT INTO user_project_roles (user_id, project_id, role_id, granted_by)
            SELECT $1, NULL, id, $3 FROM roles WHERE key = $2`,
           [created.rows[0].id, value.role, req.user.id]
         );
+      } else {
+        for (const project_id of value.project_ids) {
+          await assignTeamMember(q, { project_id, user_id: created.rows[0].id, role_key: value.role, granted_by: req.user.id });
+        }
       }
       await logActivity({
         userId: req.user.id, userName: req.user.name, userRole: req.user.role,

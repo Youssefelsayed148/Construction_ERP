@@ -390,4 +390,50 @@ describe('consultant portal observation form', () => {
     expect(String(post[0])).toContain('/rfqs/41/quotations');
     expect(JSON.parse(post[1].body)).toEqual({ supplier_id: 7, lines: [{ rfq_line_id: 51, quantity: 3, unit_price: 185.25 }] });
   });
+
+  const show = async (kind, data, grants) => {
+    global.fetch = jest.fn(async (url, options = {}) => ({ ok: true, json: async () => ({ success: true, data: options.method === 'POST' ? { id: 1 } : String(url).includes('/reviews') ? [] : data }) }));
+    if (grants) window.localStorage.setItem('user', JSON.stringify({ role: 'x', policy_modules: [...new Set(grants.map(([module]) => module))], policy_permissions: grants.map(([module, action]) => ({ module, action })) }));
+    await act(async () => { root.render(<PortalDashboard kind={kind} />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  };
+  const button = (text) => [...container.querySelectorAll('button')].find((node) => node.textContent.includes(text));
+  const options = () => [...container.querySelectorAll('form select')][1];
+
+  test('a review offers only the stages the record can move to, and is sent for the current revision', async () => {
+    await show('consultant', {
+      rfis_awaiting_response: { items: [{ id: 5, status: 'open', revision: 1 }, { id: 6, status: 'discipline_review', revision: 2 }] },
+      submittals_awaiting_review: { items: [{ id: 7, status: 'reviewer', revision: 3 }] },
+      observations_awaiting_verification: { items: [{ id: 8 }] },
+    });
+    const values = () => [...options().options].map((option) => option.value);
+    await act(async () => { button('portals.quickActions.reviewRfi').click(); });
+    expect(values()).toEqual(['coordinator']);
+    await fill('form select', '6');
+    expect(values()).toEqual(['official_response', 'discipline_review']);
+    expect(options().value).toBe('official_response');
+    await act(async () => { button('portals.quickActions.advanceObservation').click(); });
+    expect(values()).toEqual(['accept', 'reject']);
+    await act(async () => { button('portals.quickActions.reviewSubmittal').click(); });
+    expect(values()).toEqual(['response', 'reviewer']);
+    await fill('form textarea', 'Approved as noted');
+    await act(async () => { container.querySelector('form button[type="submit"]').click(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const [url, request] = global.fetch.mock.calls.find(([, sent]) => sent.method === 'POST');
+    expect(url).toContain('/submittals/7/response');
+    expect(JSON.parse(request.body)).toEqual({ stage: 'response', comments: 'Approved as noted', revision: 3, response_code: 'A' });
+  });
+
+  test('portal actions the role is not granted are not offered', async () => {
+    await show('consultant', { project_ids: [1] }, [['consultant', 'view'], ['consultant', 'respond']]);
+    expect(button('portals.observation.raise')).toBeUndefined();
+    expect(button('portals.quickActions.reviewRfi')).toBeDefined();
+    act(() => root.unmount()); root = createRoot(container);
+    await show('supplier', {}, [['portal', 'view']]);
+    expect(container.querySelector('.portal-actions')).toBeNull();
+    act(() => root.unmount()); root = createRoot(container);
+    await show('supplier', {}, [['portal', 'view'], ['portal', 'create']]);
+    expect(button('portals.quickActions.submitInvoice')).toBeDefined();
+    expect(button('portals.quickActions.uploadCertificate')).toBeUndefined();
+  });
 });

@@ -16,6 +16,7 @@ const { logActivity } = require('../utils/activity');
 const policy = require('../services/policy');
 const org = require('../services/orgService');
 const team = require('../services/teamService');
+const { roleMatches } = require('../services/roles');
 
 const paginatedReader = (req, res, orderBy) => (sql, params) => queryPaginated(req, res, query, { sql, params, orderBy });
 
@@ -166,7 +167,7 @@ router.put('/departments/:id', authenticate, authorize('owner', 'admin', 'owner_
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error' });
     const updated = await auditedOrgMutation((q) => org.updateDepartment(q, req.params.id, value),
-      (row) => ({ entity: 'department', entityId: row.id, action: 'edit', after: { is_active: row.is_active }, userId: req.user.id }));
+      (row) => ({ entity: 'department', entityId: row.id, action: 'edit', after: row, userId: req.user.id }));
     res.json({ success: true, data: updated });
   } catch (e) { return fail(res, e); }
 });
@@ -239,13 +240,19 @@ router.delete('/qualifications/:id', authenticate, authorize(), async (req, res)
 
 // ============ bank accounts ============
 
+const BANK_ACCOUNT_ROLES = ['owner', 'admin', 'owner_ceo', 'coo', 'finance_manager'];
+// Full numbers go to those who edit or pay from them; every other reader gets the last four characters.
+const seesFullNumbers = async (req) => !req.preview && roleMatches(req.user.role, [...BANK_ACCOUNT_ROLES, 'accountant_ap'])
+  && policy.hasPermission(req.user, 'organizations', 'view_full_bank_accounts');
+
 router.get('/bank-accounts', authenticate, authorize(), async (req, res) => {
   try {
-    res.json({ success: true, data: await org.listBankAccounts(paginatedReader(req, res, [{ column: 'id' }]), { organization_id: req.query.organization_id || null }) });
+    const rows = await org.listBankAccounts(paginatedReader(req, res, [{ column: 'id' }]), { organization_id: req.query.organization_id || null });
+    res.json({ success: true, data: (await seesFullNumbers(req)) ? rows : rows.map(org.maskBankAccount) });
   } catch (e) { return fail(res, e); }
 });
 
-router.post('/bank-accounts', authenticate, authorize('owner', 'admin', 'owner_ceo', 'coo', 'finance_manager', 'accountant_ap'), async (req, res) => {
+router.post('/bank-accounts', authenticate, authorize(...BANK_ACCOUNT_ROLES), async (req, res) => {
   try {
     const schema = Joi.object({
       organization_id: Joi.number().integer().required(),
@@ -256,12 +263,12 @@ router.post('/bank-accounts', authenticate, authorize('owner', 'admin', 'owner_c
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error' });
     const created = await auditedOrgMutation((q) => org.createBankAccount(q, value, { transaction: work => work({ query: q }) }),
-      (row) => ({ entity: 'org_bank_account', entityId: row.id, action: 'create', after: row, userId: req.user.id }));
+      (row) => ({ entity: 'org_bank_account', entityId: row.id, action: 'create', after: org.maskBankAccount(row), userId: req.user.id }));
     res.status(201).json({ success: true, data: created });
   } catch (e) { return fail(res, e); }
 });
 
-router.put('/bank-accounts/:id', authenticate, authorize('owner', 'admin', 'owner_ceo', 'coo', 'finance_manager', 'accountant_ap'), async (req, res) => {
+router.put('/bank-accounts/:id', authenticate, authorize(...BANK_ACCOUNT_ROLES), async (req, res) => {
   try {
     const schema = Joi.object({
       bank_name: Joi.string(), iban: Joi.string().allow(null, ''), account_no: Joi.string().allow(null, ''),
@@ -269,13 +276,16 @@ router.put('/bank-accounts/:id', authenticate, authorize('owner', 'admin', 'owne
     });
     const { error, value } = schema.validate(req.body);
     if (error) return res.status(400).json({ success: false, error: error.details[0].message, error_code: 'validation_error' });
-    const updated = await auditedOrgMutation((q) => org.updateBankAccount(q, req.params.id, value),
-      (row) => ({ entity: 'org_bank_account', entityId: row.id, action: 'edit', userId: req.user.id }));
+    let before;
+    const updated = await auditedOrgMutation(async (q) => {
+      before = (await q('SELECT * FROM org_bank_accounts WHERE id = $1 FOR UPDATE', [Number(req.params.id) || null])).rows[0];
+      return org.updateBankAccount(q, req.params.id, value);
+    }, (row) => ({ entity: 'org_bank_account', entityId: row.id, action: 'edit', before: org.maskBankAccount(before), after: org.maskBankAccount(row), userId: req.user.id }));
     res.json({ success: true, data: updated });
   } catch (e) { return fail(res, e); }
 });
 
-router.post('/bank-accounts/:id/make-primary', authenticate, authorize('owner', 'admin', 'owner_ceo', 'coo', 'finance_manager', 'accountant_ap'), async (req, res) => {
+router.post('/bank-accounts/:id/make-primary', authenticate, authorize(...BANK_ACCOUNT_ROLES), async (req, res) => {
   try {
     const updated = await auditedOrgMutation((q) => org.setPrimaryBankAccount(q, req.body.organization_id, req.params.id, { transaction: work => work({ query: q }) }),
       (row) => ({ entity: 'org_bank_account', entityId: row.id, action: 'edit', after: { is_primary: true }, userId: req.user.id }));
@@ -318,8 +328,16 @@ router.get('/team', authenticate, authorize(), async (req, res) => {
       project_id: req.query.project_id || null,
       organization_id: req.query.organization_id || null,
       role_key: req.query.role_key || null,
+      user_id: req.query.user_id || null,
     });
     res.json({ success: true, data: rows });
+  } catch (e) { return fail(res, e); }
+});
+
+// GET /team/candidates?project_id= — the people a project's access form offers. Judged as team.create on that project.
+router.get('/team/candidates', authenticate, authorize(), async (req, res) => {
+  try {
+    res.json({ success: true, data: await team.listCandidates(query) });
   } catch (e) { return fail(res, e); }
 });
 
@@ -333,7 +351,9 @@ router.get('/:id', authenticate, authorize(), async (req, res) => {
 router.post('/team', authenticate, authorize('owner', 'admin', 'owner_ceo', 'coo', 'projects_director', 'project_manager', 'construction_manager', 'hr_manager'), async (req, res) => {
     try {
       const schema = Joi.object({
-        project_id: Joi.number().integer().required(),
+        project_id: Joi.number().integer().when('all_projects', { is: true, then: Joi.forbidden(), otherwise: Joi.required() }),
+        all_projects: Joi.boolean().default(false),
+        limit_to_projects: Joi.boolean().default(false),
         user_id: Joi.number().integer().required(),
         role_key: Joi.string().required(),
         organization_id: Joi.number().integer().allow(null),
@@ -347,12 +367,12 @@ router.post('/team', authenticate, authorize('owner', 'admin', 'owner_ceo', 'coo
         const result = await team.assignTeamMember(q, { ...value, granted_by: req.user.id });
         await policy.recordAuditEvent({
           entity: 'team_assignment', entityId: result.assignment.id, action: 'create',
-          after: { user_id: value.user_id, project_id: authorizedProjectId(req, value), role_key: value.role_key, expires_at: value.expires_at || null },
+          after: { user_id: value.user_id, project_id: result.assignment.project_id, role_key: value.role_key, expires_at: value.expires_at || null, organization_id: value.organization_id || null, narrowed: result.narrowed },
           userId: req.user.id,
         }, { query: q });
         await logActivity({
           userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'team',
-          description: `Assigned ${value.role_key} to user #${value.user_id} on project #${authorizedProjectId(req, value)}`,
+          description: `Assigned ${value.role_key} to user #${value.user_id} on ${result.assignment.project_id == null ? 'every project' : `project #${result.assignment.project_id}`}`,
           entityId: result.assignment.id, entityType: 'team_assignment',
         }, { query: q });
         return result;

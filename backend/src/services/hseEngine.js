@@ -388,7 +388,28 @@ function initPermitExpiryScheduler(opts = {}) {
   execute().catch((e) => console.error('[HSE] initial permit expiry sweep failed:', e.message));
 }
 
+// The one way an incident is saved: /api/hse/incidents and /api/qhse/incidents both call it inside their audited
+// transaction, so the safety and project managers are alerted whichever address the caller used.
+async function reportIncident(q, { value, projectId, user }) {
+  const row = (await q(
+    `INSERT INTO incidents (project_id, incident_date, incident_type, incident_category, severity, description,
+       injured_party, is_lti, lost_days, corrective_action, investigation_notes, root_cause, reported_by)
+     VALUES ($1,COALESCE($2, CURRENT_DATE),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+    [projectId, value.incident_date || null, value.incident_type || null, value.incident_category || 'other',
+      value.severity, value.description, value.injured_party || null, value.is_lti === true, value.lost_days || 0,
+      value.corrective_action || null, value.investigation_notes || null, value.root_cause || null, user.id]
+  )).rows[0];
+  const title = `${row.severity}${row.is_lti ? ', LTI' : ''}`;
+  await fireEvent({
+    eventType: 'incident.reported', entityType: 'incident', entityId: row.id,
+    userId: user.id, userName: user.name, userRole: user.role,
+    payload: { project_id: row.project_id, title },
+  }, { query: q });
+  return { data: row, entityId: row.id, projectId: row.project_id, after: row, description: `Reported incident (${title})` };
+}
+
 module.exports = {
+  reportIncident,
   SIGN_OFF_TYPES,
   PERMIT_TRANSITIONS,
   createPermit,

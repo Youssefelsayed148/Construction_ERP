@@ -1,32 +1,23 @@
 import { formatDate as sharedDate } from '../utils/formatters';
-import { ApiError, apiFetch, apiResponseJson } from '../services/apiClient';
+import { ErrorState } from '../components/common/States';
+import { projectCan } from '../utils/projectActions';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
 import { mayLoad } from '../utils/access';
+import { canOpenProjectPage } from '../utils/projectNav';
+import useProjectSection from '../components/project/useProjectSection';
 import { authService } from '../services/api';
 import TextEntryDialog from '../components/common/TextEntryDialog';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Plus, FlaskConical, AlertOctagon, ShieldCheck, Siren, X, CheckCircle, ClipboardCheck, ListChecks, Wrench, PackageCheck, Gauge } from 'lucide-react';
+import { Plus, FlaskConical, AlertOctagon, ShieldCheck, Siren, X, CheckCircle } from 'lucide-react';
 import { ItpTab, WirTab, PunchTab, CapaTab, MockUpsTab, CalibrationTab } from './QHSEExtended';
 import QHSECertificatesTab from './QHSECertificatesTab';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => {
-    // A typed server error keeps its code, so the caller can localize it or react to it.
-    if (e.error_code) throw new ApiError({ status: r.status, code: e.error_code, message: e.error, params: e.error_params });
-    throw new Error(e.error || 'Request failed');
-  });
-  return apiResponseJson(r);
-});
 
 const formatDate = sharedDate;
 
@@ -67,12 +58,14 @@ const INCIDENT_STATUS_BADGE = { open: 'badge-danger', investigating: 'badge-warn
 
 function QHSE() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { t, locale } = useLocale();
-  const [tab, setTab] = useState('tests');
-  const [summary, setSummary] = useState({ openNcrs: 0, failedTests: 0, openIncidents: 0, inspections: 0 });
+  const tab = useProjectSection(id, 'qhse');
+  const location = useLocation();
+  const [summary, setSummary] = useState(null);
+  const [summaryFailed, setSummaryFailed] = useState(false);
 
   const loadSummary = useCallback(async () => {
+    setSummaryFailed(false);
     try {
       const [ncrs, tests, incidents, inspections] = await Promise.all([
         fetchApi(`${API_URL}/qhse/ncrs?project_id=${id}`),
@@ -86,64 +79,33 @@ function QHSE() {
         openIncidents: (incidents.data || []).filter(i => i.status !== 'closed').length,
         inspections: (inspections.data || []).length,
       });
-    } catch (e) { console.error(e); }
+    } catch (e) { setSummary(null); setSummaryFailed(true); }
   }, [id]);
 
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
-  const TABS = [
-    { key: 'tests', icon: FlaskConical, label: t('qhse.system.qualityTests') },
-    { key: 'ncrs', icon: AlertOctagon, label: t('qhse.system.ncrs') },
-    { key: 'itp', icon: ClipboardCheck, label: t('qhse.system.itp') },
-    { key: 'wirs', icon: ShieldCheck, label: t('qhse.system.wirs') },
-    { key: 'punch', icon: ListChecks, label: t('qhse.system.punchItems') },
-    { key: 'capa', icon: Wrench, label: t('qhse.system.capa') },
-    { key: 'mockups', icon: PackageCheck, label: t('qhse.system.mockUps') },
-    { key: 'calibration', icon: Gauge, label: t('qhse.system.calibration') },
-    { key: 'certificates', icon: ClipboardCheck, label: t('qhse.certificates.title') },
-    { key: 'inspections', icon: ShieldCheck, label: t('qhse.system.safetyInspections') },
-    { key: 'incidents', icon: Siren, label: t('qhse.system.incidents') },
+  const summaryCards = [
+    { label: t('qhse.system.openNcrs'), value: summary?.openNcrs ?? '—', color: summary?.openNcrs > 0 ? 'var(--color-danger, #e5534b)' : 'var(--color-success)' },
+    { label: t('qhse.system.failedTests'), value: summary?.failedTests ?? '—', color: summary?.failedTests > 0 ? 'var(--color-danger, #e5534b)' : 'var(--color-success)' },
+    { label: t('qhse.system.openIncidents'), value: summary?.openIncidents ?? '—', color: summary?.openIncidents > 0 ? 'var(--color-warning)' : 'var(--color-success)' },
+    { label: t('qhse.system.inspections'), value: summary?.inspections ?? '—', color: 'var(--color-accent)' },
   ];
 
-  const summaryCards = [
-    { label: t('qhse.system.openNcrs'), value: summary.openNcrs, color: summary.openNcrs > 0 ? 'var(--color-danger, #e5534b)' : 'var(--color-success)' },
-    { label: t('qhse.system.failedTests'), value: summary.failedTests, color: summary.failedTests > 0 ? 'var(--color-danger, #e5534b)' : 'var(--color-success)' },
-    { label: t('qhse.system.openIncidents'), value: summary.openIncidents, color: summary.openIncidents > 0 ? 'var(--color-warning)' : 'var(--color-success)' },
-    { label: t('qhse.system.inspections'), value: summary.inspections, color: 'var(--color-accent)' },
-  ];
+  // Incidents live on the HSE page. Links to them here still arrive, for everyone who may open that page.
+  const params = new URLSearchParams(location.search);
+  if (params.get('tab') === 'incidents' && canOpenProjectPage(authService.getCurrentUser(), id, 'hse')) {
+    return <Navigate to={`/projects/${id}/hse?${params}`} replace />;
+  }
 
   return (
     <div className="page-container">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
-        <button className="btn" onClick={() => navigate(`/projects/${id}`)}>
-          <ArrowLeft size={16} />
-        </button>
-        <div>
-          <h1>{t('qhse.title')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('qhse.system.qualityTestsNcrsSiteSafety')}
-          </p>
-        </div>
-      </div>
-
-      <div className="level-line" />
-
+      {summaryFailed && <ErrorState onRetry={loadSummary} />}
       <div className="stats-grid">
         {summaryCards.map((c, i) => (
           <div className="stat-card" key={i}>
             <div className="stat-label">{c.label}</div>
             <div className="stat-value" style={{ color: c.color }}>{c.value}</div>
           </div>
-        ))}
-      </div>
-
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        {TABS.map(tb => (
-          <button key={tb.key} className={`btn ${tab === tb.key ? 'btn-primary' : ''}`}
-            style={{ padding: '6px 16px', fontSize: '13px' }} onClick={() => setTab(tb.key)}>
-            <tb.icon size={14} />
-            {tb.label}
-          </button>
         ))}
       </div>
 
@@ -165,9 +127,11 @@ function QHSE() {
 // ============ QUALITY TESTS ============
 
 function QualityTestsTab({ projectId, locale, t, onChanged }) {
+  const can = projectCan(projectId);
   const [tests, setTests] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = tests.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -175,11 +139,12 @@ function QualityTestsTab({ projectId, locale, t, onChanged }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const res = await fetchApi(`${API_URL}/qhse/quality-tests?${params}`);
       if (res.success) { setTests(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setTests([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -188,15 +153,16 @@ function QualityTestsTab({ projectId, locale, t, onChanged }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+        {can('POST /qhse/quality-tests') && <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={16} />
           {t('qhse.system.logTest')}
-        </button>
+        </button>}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : tests.length === 0 ? (
+      ) : tests.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <FlaskConical size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noQualityTestsLogged')}</p>
@@ -216,14 +182,14 @@ function QualityTestsTab({ projectId, locale, t, onChanged }) {
             </thead>
             <tbody>
               {tests.map(qt => (
-                <tr key={qt.id}>
+                <tr key={qt.id} data-item-id={qt.id}>
                   <td style={{ fontWeight: 500 }}>{qt.test_type}</td>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{formatDate(qt.test_date)}</td>
                   <td><span className={`badge ${RESULT_BADGE[qt.result]}`}>{RESULT_LABELS[locale]?.[qt.result] || qt.result}</span></td>
                   <td style={{ fontSize: '13px' }}>{qt.tested_by || '-'}</td>
                   <td style={{ fontSize: '13px', color: 'var(--color-text-secondary)' }}>{qt.notes || '-'}</td>
                   <td>
-                    {qt.result === 'fail' && (
+                    {can('POST /qhse/ncrs') && qt.result === 'fail' && (
                       <button className="btn btn-danger" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => setRaiseNcrFor(qt)}>
                         <AlertOctagon size={12} />
                         {t('qhse.system.raiseNcr')}
@@ -320,9 +286,11 @@ function TestModal({ projectId, locale, t, onClose, onSave }) {
 // ============ NCRs ============
 
 function NcrsTab({ projectId, locale, t, onChanged }) {
+  const can = projectCan(projectId);
   const [ncrs, setNcrs] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = ncrs.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -332,13 +300,14 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId });
       if (statusFilter !== 'all') params.append('status', statusFilter);
       params.set('limit', '200'); params.set('offset', String(append ? rowsLength.current : 0));
       const res = await fetchApi(`${API_URL}/qhse/ncrs?${params}`);
       if (res.success) { setNcrs(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setNcrs([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId, statusFilter]);
 
@@ -360,7 +329,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
     } catch (e) {
       // Closing an NCR they corrected themselves: top management may continue with a written reason.
       if (e.code === 'override_reason_required') { setOverrideTarget(ncr); return; }
-      alert(errorMessage(e, t));
+      notifyError(errorMessage(e, t));
     }
   };
 
@@ -376,9 +345,11 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
 
   const resolveNcr = async (resolution_notes) => {
     const next = NCR_NEXT[resolutionTarget.status];
-    await fetchApi(`${API_URL}/qhse/ncrs/${resolutionTarget.id}/status`, {
-      method: 'POST', body: JSON.stringify({ status: next, resolution_notes }),
-    });
+    try {
+      await fetchApi(`${API_URL}/qhse/ncrs/${resolutionTarget.id}/status`, {
+        method: 'POST', body: JSON.stringify({ status: next, resolution_notes }),
+      });
+    } catch (e) { throw new Error(errorMessage(e, t)); }
     setResolutionTarget(null);
     load(); onChanged();
   };
@@ -393,15 +364,16 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
             </button>
           ))}
         </div>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+        {can('POST /qhse/ncrs') && <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={16} />
           {t('qhse.system.raiseNcr')}
-        </button>
+        </button>}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : ncrs.length === 0 ? (
+      ) : ncrs.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <AlertOctagon size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noNcrs')}</p>
@@ -421,7 +393,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
             </thead>
             <tbody>
               {ncrs.map(n => (
-                <tr key={n.id}>
+                <tr key={n.id} data-item-id={n.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{n.ncr_number}</td>
                   <td style={{ fontWeight: 500 }}>
                     {n.description}
@@ -431,7 +403,7 @@ function NcrsTab({ projectId, locale, t, onChanged }) {
                   <td><span className={`badge ${NCR_STATUS_BADGE[n.status]}`}>{NCR_STATUS_LABELS[locale]?.[n.status] || n.status}</span></td>
                   <td style={{ fontSize: '13px' }}>{n.raised_by_name || '-'}</td>
                   <td>
-                    {NCR_NEXT[n.status] && (NCR_NEXT[n.status] !== 'closed' || mayLoad(authService.getCurrentUser(), 'qhse', 'approve', n.project_id)) && (
+                    {can('POST /qhse/ncrs/:id/status') && NCR_NEXT[n.status] && (NCR_NEXT[n.status] !== 'closed' || mayLoad(authService.getCurrentUser(), 'qhse', 'approve', n.project_id)) && (
                       <button className="btn btn-success" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => advance(n)}>
                         <CheckCircle size={12} />
                         {NCR_NEXT_LABELS[locale]?.[NCR_NEXT[n.status]]}
@@ -516,31 +488,27 @@ function NcrModal({ projectId, locale, t, fromTest, onClose, onSave }) {
 
 // ============ SAFETY INSPECTIONS ============
 
-const DEFAULT_CHECKLIST = [
-  'PPE compliance (helmets, boots, vests)',
-  'Scaffolding safety',
-  'Excavation protection',
-  'Electrical safety',
-  'Fire extinguishers available',
-  'First aid kit available',
-  'Housekeeping / site cleanliness',
-];
+// Recorded on the inspection in the language of the person who makes it.
+const DEFAULT_CHECKLIST = ['ppe', 'scaffolding', 'excavation', 'electrical', 'extinguishers', 'firstAid', 'housekeeping'];
 
 function InspectionsTab({ projectId, locale, t, onChanged }) {
+  const can = projectCan(projectId);
   const [inspections, setInspections] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = inspections.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const res = await fetchApi(`${API_URL}/qhse/inspections?${params}`);
       if (res.success) { setInspections(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setInspections([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -549,15 +517,16 @@ function InspectionsTab({ projectId, locale, t, onChanged }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+        {can('POST /qhse/inspections') && <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={16} />
           {t('qhse.system.newInspection')}
-        </button>
+        </button>}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : inspections.length === 0 ? (
+      ) : inspections.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <ShieldCheck size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noInspectionsLogged')}</p>
@@ -568,7 +537,7 @@ function InspectionsTab({ projectId, locale, t, onChanged }) {
             const items = Array.isArray(insp.checklist_items) ? insp.checklist_items : [];
             const okCount = items.filter(i => i.ok).length;
             return (
-              <div className="card" key={insp.id}>
+              <div className="card" key={insp.id} data-item-id={insp.id}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{formatDate(insp.inspection_date)}</span>
@@ -603,7 +572,7 @@ function InspectionsTab({ projectId, locale, t, onChanged }) {
 function InspectionModal({ projectId, locale, t, onClose, onSave }) {
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({ inspection_date: today, findings: '', status: 'pending' });
-  const [checklist, setChecklist] = useState(DEFAULT_CHECKLIST.map(item => ({ item, ok: false, note: '' })));
+  const [checklist, setChecklist] = useState(() => DEFAULT_CHECKLIST.map(key => ({ key, ok: false, note: '' })));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -613,7 +582,7 @@ function InspectionModal({ projectId, locale, t, onClose, onSave }) {
     e.preventDefault();
     setSaving(true); setError('');
     try {
-      const body = { ...form, inspection_date: form.inspection_date || undefined, project_id: Number(projectId), checklist_items: checklist };
+      const body = { ...form, inspection_date: form.inspection_date || undefined, project_id: Number(projectId), checklist_items: checklist.map(({ key, ...rest }) => ({ item: t(`qhse.system.inspectionItems.${key}`), ...rest })) };
       const res = await fetchApi(`${API_URL}/qhse/inspections`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
@@ -648,7 +617,7 @@ function InspectionModal({ projectId, locale, t, onClose, onSave }) {
                 {checklist.map((it, i) => (
                   <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', padding: '4px 0', cursor: 'pointer' }}>
                     <input type="checkbox" checked={it.ok} onChange={() => toggleItem(i)} />
-                    <span>{it.item}</span>
+                    <span>{t(`qhse.system.inspectionItems.${it.key}`)}</span>
                   </label>
                 ))}
               </div>
@@ -674,20 +643,23 @@ function InspectionModal({ projectId, locale, t, onClose, onSave }) {
 // ============ SAFETY INCIDENTS ============
 
 function IncidentsTab({ projectId, locale, t, onChanged }) {
+  const can = projectCan(projectId);
   const [incidents, setIncidents] = useState([]);
   const rowsLength = useRef(0); rowsLength.current = incidents.length;
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
 
   const load = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadFailed(false);
     try {
       const params = new URLSearchParams({ project_id: projectId, limit: '200', offset: String(append ? rowsLength.current : 0) });
       const res = await fetchApi(`${API_URL}/qhse/incidents?${params}`);
       if (res.success) { setIncidents(current => append ? [...current, ...(res.data || [])] : (res.data || [])); setTotalCount(res.totalCount ?? null); }
-    } catch (e) { console.error(e); }
+    } catch (e) { if (!append) setIncidents([]); setLoadFailed(true); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId]);
 
@@ -697,21 +669,22 @@ function IncidentsTab({ projectId, locale, t, onChanged }) {
     try {
       await fetchApi(`${API_URL}/qhse/incidents/${incident.id}`, { method: 'PUT', body: JSON.stringify({ status }) });
       load(); onChanged();
-    } catch (e) { alert(e.message); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
   };
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+        {can('POST /qhse/incidents') && <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={16} />
           {t('qhse.system.reportIncident')}
-        </button>
+        </button>}
       </div>
 
+      {loadFailed && <ErrorState onRetry={() => load()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '40px' }}><span className="spinner" /></div>
-      ) : incidents.length === 0 ? (
+      ) : incidents.length === 0 ? !loadFailed && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <Siren size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>{t('qhse.system.noIncidentsReported')}</p>
@@ -731,7 +704,7 @@ function IncidentsTab({ projectId, locale, t, onChanged }) {
             </thead>
             <tbody>
               {incidents.map(inc => (
-                <tr key={inc.id}>
+                <tr key={inc.id} data-item-id={inc.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: '13px' }}>{formatDate(inc.incident_date)}</td>
                   <td>{inc.incident_type || '-'}</td>
                   <td><span className={`badge ${SEVERITY_BADGE[inc.severity]}`}>{SEVERITY_LABELS[locale]?.[inc.severity] || inc.severity}</span></td>
@@ -743,12 +716,12 @@ function IncidentsTab({ projectId, locale, t, onChanged }) {
                   <td><span className={`badge ${INCIDENT_STATUS_BADGE[inc.status]}`}>{INCIDENT_STATUS_LABELS[locale]?.[inc.status] || inc.status}</span></td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {inc.status === 'open' && (
+                      {can('PUT /qhse/incidents/:id') && inc.status === 'open' && (
                         <button className="btn" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => updateStatus(inc, 'investigating')}>
                           {t('qhse.system.investigate')}
                         </button>
                       )}
-                      {inc.status !== 'closed' && (
+                      {can('PUT /qhse/incidents/:id') && inc.status !== 'closed' && (
                         <button className="btn btn-success" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => updateStatus(inc, 'closed')}>
                           {t('qhse.system.close')}
                         </button>

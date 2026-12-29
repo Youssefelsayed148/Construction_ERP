@@ -83,24 +83,25 @@ async function renderDocument(spec) {
       }
 
       // Line table.
-      if (Array.isArray(spec.columns) && spec.columns.length) {
+      const columns = tableColumns(spec.columns, pageWidth);
+      if (columns.length) {
         y += 6;
         doc.font('Helvetica-Bold').fontSize(9).fillColor('#1a3c5e');
         let x = left;
-        for (const col of spec.columns) {
+        for (const col of columns) {
           doc.text(col.label, x, y, { width: col.width, align: col.align || 'left' });
           x += col.width;
         }
-        y += 14;
+        y += Math.max(14, ...columns.map((col) => doc.heightOfString(col.label, { width: col.width }) + 3));
         doc.moveTo(left, y).lineTo(left + pageWidth, y).strokeColor('#1a3c5e').stroke();
         y += 5;
         doc.font('Helvetica').fontSize(9).fillColor('#000000');
         for (const row of spec.rows || []) {
-          const heights = spec.columns.map((c) => doc.heightOfString(cellText(row, c), { width: c.width - 4 }));
+          const heights = columns.map((c) => doc.heightOfString(cellText(row, c), { width: c.width - 4 }));
           const rowHeight = Math.max(...heights, 12);
           if (y + rowHeight > doc.page.height - 70) { doc.addPage(); y = 60; }
           let cx = left;
-          for (const col of spec.columns) {
+          for (const col of columns) {
             doc.text(cellText(row, col), cx, y, { width: col.width - 4, align: col.align || 'left' });
             cx += col.width;
           }
@@ -133,6 +134,7 @@ async function renderDocument(spec) {
       const range = doc.bufferedPageRange();
       for (let i = range.start; i < range.start + range.count; i++) {
         doc.switchToPage(i);
+        doc.page.margins.bottom = 0; // the footer stands in the margin, where PDFKit would otherwise start a new page
         doc.font('Helvetica').fontSize(8).fillColor('#888888')
           .text(`${BRAND.footer} — ${spec.number || ''} — page ${i + 1} of ${range.count}`,
             left, doc.page.height - 40, { width: pageWidth, align: 'center', lineBreak: false });
@@ -142,6 +144,11 @@ async function renderDocument(spec) {
       reject(e);
     }
   });
+}
+
+// The reports and the QA/QC documents name their columns with plain strings over array rows: equal widths then.
+function tableColumns(columns, pageWidth) {
+  return (columns || []).map((col, index) => (typeof col === 'string' ? { key: index, label: col, width: pageWidth / columns.length } : col));
 }
 
 function cellText(row, col) {

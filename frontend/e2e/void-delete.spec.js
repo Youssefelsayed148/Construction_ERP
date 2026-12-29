@@ -91,7 +91,7 @@ test('voiding a payment from the invoice detail needs a reason; the voided payme
   await page.evaluate(() => { history.pushState({}, '', '/invoices'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await page.getByRole('button', { name: 'View Details' }).click();
   await page.locator('.modal-wide').getByRole('button', { name: 'Void', exact: true }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: 'Void payment' });
   await expect(dialog).toContainText('Void payment');
   await dialog.getByRole('button', { name: 'Void' }).click();
   await expect(dialog.getByRole('alert')).toContainText('Please enter a reason');

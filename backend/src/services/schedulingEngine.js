@@ -164,6 +164,30 @@ function computeSchedule(activities, relationships) {
   return { project_finish: new Date(projectFinish).toISOString().slice(0, 10), activities: results };
 }
 
+// The links of a schedule as a graph. A link whose successor already leads back to its predecessor closes a circle, and
+// the critical path of a circle has no answer.
+function linkGraph(relationships = []) {
+  const next = new Map();
+  const add = (predecessor, successor) => {
+    const key = String(predecessor);
+    if (!next.has(key)) next.set(key, []);
+    next.get(key).push(String(successor));
+  };
+  relationships.forEach((rel) => add(rel.predecessor_id, rel.successor_id));
+  const closesCircle = (predecessor, successor) => {
+    const goal = String(predecessor);
+    const open = [String(successor)];
+    const seen = new Set(open);
+    while (open.length) {
+      const key = open.pop();
+      if (key === goal) return true;
+      for (const following of next.get(key) || []) if (!seen.has(following)) { seen.add(following); open.push(following); }
+    }
+    return false;
+  };
+  return { add, closesCircle };
+}
+
 // Planned progress % at the data date — time-phased from planned dates.
 function plannedProgress(activity, dataDate = new Date()) {
   const ps = toDate(activity.planned_start);
@@ -436,6 +460,7 @@ async function scheduleAlerts(q, projectId, dataDate = new Date()) {
 
 module.exports = {
   computeSchedule,
+  linkGraph,
   plannedProgress,
   scheduleVariancePercent,
   earnedValue,

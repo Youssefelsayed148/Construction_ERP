@@ -331,6 +331,15 @@ async function markRead(notificationId, userId, opts = {}) {
   return { ok: true, updated: result.rowCount != null ? result.rowCount : 0 };
 }
 
+async function markAllRead(userId, opts = {}) {
+  const client = clientFor(opts);
+  const result = await client.query(
+    `UPDATE notifications SET status = 'read', read_at = $2 WHERE user_id = $1 AND status = 'unread'`,
+    [userId, new Date()]
+  );
+  return { updated: result.rowCount || 0 };
+}
+
 async function getPreferences(userId, opts = {}) {
   const client = clientFor(opts);
   return (await client.query('SELECT * FROM notification_preferences WHERE user_id = $1', [userId])).rows;
@@ -423,6 +432,7 @@ module.exports = {
   getNotifications,
   unreadCount,
   markRead,
+  markAllRead,
   getPreferences,
   setPreference,
   getDeliveries,

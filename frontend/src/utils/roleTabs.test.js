@@ -9,7 +9,7 @@ import { mainMenuItems } from '../components/layout/Sidebar';
 import { permittedAdminAreas } from '../pages/AdminWorkspace';
 import { canOpenPage, isMenuItemVisible } from './access';
 import { portalFamilyOf } from './portalFamily';
-import { canOpenProjectPage, visibleGroups } from './projectNav';
+import { canOpenProjectPage, groupEntries, pageSections, visibleGroups } from './projectNav';
 
 const userFor = (role, extra = []) => {
   const grants = [...new Set([...fixture.roles[role], ...extra])].map((entry) => entry.split(':'));
@@ -19,42 +19,45 @@ const userFor = (role, extra = []) => {
 const mainTabs = (user) => mainMenuItems.filter((item) => isMenuItemVisible(user, item)).map((item) => item.path.slice(1));
 const projectTabs = (user) => visibleGroups(user, 5, 'mixed').flatMap((group) => (group.key === 'overview' ? ['overview'] : group.tabs.map((tab) => tab.path)));
 
-const LEGACY_MAIN = 'dashboard projects inventory deliveries reservations procurement/comparison clients suppliers assets hr hr/payroll expenses invoices cash-flow legal approvals my-actions notification-preferences';
-const ALL_MAIN = `${LEGACY_MAIN} settings admin agent-activity`;
-const ALL_PROJECT = 'overview boq locations schedule site site-workspace work-orders qhse hse operations documents reports handover units';
+// The menu's own order. Approvals are a tab of My Work (/my-actions).
+const ORDER = 'my-actions dashboard projects inventory deliveries warehouses reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal admin settings agent-activity notification-preferences'.split(' ');
+const inMenuOrder = (list) => list.split(' ').sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).join(' ');
+const LEGACY_MAIN = 'my-actions dashboard projects inventory deliveries warehouses reservations procurement/comparison suppliers assets invoices expenses cash-flow hr hr/payroll clients legal notification-preferences';
+const ALL_MAIN = inMenuOrder(`${LEGACY_MAIN} admin settings agent-activity`);
+const ALL_PROJECT = 'overview schedule boq locations site work-orders quantities qhse hse operations units documents reports handover';
 
 const MAIN = {
   owner: ALL_MAIN, admin: ALL_MAIN, owner_ceo: ALL_MAIN, coo: ALL_MAIN,
-  project_manager: 'dashboard projects inventory deliveries reservations clients suppliers invoices approvals my-actions notification-preferences admin',
-  site_manager: 'dashboard projects reservations approvals my-actions notification-preferences',
-  site_engineer: 'projects reservations my-actions notification-preferences',
-  qa_qc_manager: 'dashboard projects approvals my-actions notification-preferences admin',
-  hse_manager: 'dashboard projects approvals my-actions notification-preferences',
-  procurement_manager: 'dashboard projects inventory deliveries reservations procurement/comparison suppliers invoices approvals my-actions notification-preferences admin',
-  procurement_officer: 'projects inventory deliveries reservations procurement/comparison suppliers my-actions notification-preferences',
-  storekeeper: 'projects inventory deliveries reservations my-actions notification-preferences admin',
-  finance_manager: 'dashboard projects inventory reservations procurement/comparison clients suppliers hr hr/payroll expenses invoices cash-flow approvals my-actions notification-preferences admin',
-  accountant_ap: 'dashboard inventory procurement/comparison suppliers expenses invoices cash-flow approvals my-actions notification-preferences',
-  accountant_ar: 'dashboard clients expenses invoices cash-flow approvals my-actions notification-preferences',
-  quantity_surveyor: 'projects procurement/comparison invoices approvals my-actions notification-preferences admin',
-  commercial_manager: 'dashboard projects clients invoices cash-flow approvals my-actions notification-preferences admin',
-  contracts_manager: 'dashboard projects clients invoices legal approvals my-actions notification-preferences admin',
-  hr_manager: 'dashboard projects hr hr/payroll approvals my-actions notification-preferences',
+  project_manager: 'my-actions dashboard projects inventory deliveries warehouses reservations suppliers invoices clients admin notification-preferences',
+  site_manager: 'my-actions dashboard projects warehouses reservations notification-preferences',
+  site_engineer: 'my-actions projects warehouses reservations notification-preferences',
+  qa_qc_manager: 'my-actions dashboard projects admin notification-preferences',
+  hse_manager: 'my-actions dashboard projects notification-preferences',
+  procurement_manager: 'my-actions dashboard projects inventory deliveries warehouses reservations procurement/comparison suppliers invoices admin notification-preferences',
+  procurement_officer: 'my-actions projects inventory deliveries warehouses reservations procurement/comparison suppliers notification-preferences',
+  storekeeper: 'my-actions projects inventory deliveries warehouses reservations admin notification-preferences',
+  finance_manager: 'my-actions dashboard projects inventory warehouses reservations procurement/comparison suppliers invoices expenses cash-flow hr hr/payroll clients admin notification-preferences',
+  accountant_ap: 'my-actions dashboard inventory procurement/comparison suppliers invoices expenses cash-flow admin notification-preferences',
+  accountant_ar: 'my-actions dashboard invoices expenses cash-flow clients notification-preferences',
+  quantity_surveyor: 'my-actions projects procurement/comparison invoices admin notification-preferences',
+  commercial_manager: 'my-actions dashboard projects invoices cash-flow clients admin notification-preferences',
+  contracts_manager: 'my-actions dashboard projects invoices clients legal admin notification-preferences',
+  hr_manager: 'my-actions dashboard projects hr hr/payroll notification-preferences',
 };
 const PROJECT = {
   owner: ALL_PROJECT, admin: ALL_PROJECT, owner_ceo: ALL_PROJECT, coo: ALL_PROJECT, project_manager: ALL_PROJECT, finance_manager: ALL_PROJECT,
-  site_manager: 'overview boq locations schedule site site-workspace work-orders qhse hse documents reports',
-  site_engineer: 'overview boq locations schedule site site-workspace work-orders qhse hse documents',
-  qa_qc_manager: 'overview schedule site site-workspace work-orders qhse hse documents reports handover',
-  hse_manager: 'overview schedule site site-workspace qhse hse reports',
+  site_manager: 'overview schedule boq locations site work-orders quantities qhse hse documents reports',
+  site_engineer: 'overview schedule boq locations site work-orders quantities qhse hse documents',
+  qa_qc_manager: 'overview schedule site work-orders quantities qhse hse documents reports handover',
+  hse_manager: 'overview schedule site qhse hse reports',
   procurement_manager: 'overview operations reports',
   procurement_officer: 'overview operations',
   storekeeper: 'overview locations',
   // The accountants hold no projects grant, so they have no way into a project; the API refuses the project itself.
   accountant_ap: 'operations reports',
   accountant_ar: 'operations reports',
-  quantity_surveyor: 'overview boq locations schedule operations documents reports',
-  commercial_manager: 'overview boq locations operations reports units',
+  quantity_surveyor: 'overview schedule boq locations quantities operations documents reports',
+  commercial_manager: 'overview boq locations quantities operations units reports',
   contracts_manager: 'overview boq operations documents reports',
   hr_manager: 'overview reports',
 };
@@ -62,18 +65,13 @@ const PROJECT = {
 const PENDING = {
   owner_ceo: { 'handover:view': 'handover', 'agent:view': 'agent-activity' },
   coo: { 'handover:view': 'handover', 'agent:view': 'agent-activity' },
-  site_manager: { 'approvals:view': 'approvals' },
-  hr_manager: { 'approvals:view': 'approvals' },
   // handover:view also opens the warranty SLA list, the one administration area of this role
-  qa_qc_manager: { 'approvals:view': 'approvals', 'handover:view': ['handover', 'admin'] },
-  hse_manager: { 'approvals:view': 'approvals' },
-  procurement_manager: { 'approvals:view': 'approvals' },
+  qa_qc_manager: { 'handover:view': ['handover', 'admin'] },
   procurement_officer: { 'projects:view': ['projects', 'overview'] },
   accountant_ap: { 'invoices:view': 'invoices' },
   accountant_ar: { 'expenses:view': 'expenses' },
-  quantity_surveyor: { 'approvals:view': 'approvals', 'procurement:see_supplier_value': 'procurement/comparison' },
-  commercial_manager: { 'approvals:view': 'approvals' },
-  contracts_manager: { 'approvals:view': 'approvals', 'boq:view': 'boq' },
+  quantity_surveyor: { 'procurement:see_supplier_value': 'procurement/comparison' },
+  contracts_manager: { 'boq:view': 'boq' },
 };
 const waiting = (role) => Object.entries(PENDING[role] || {}).filter(([grant]) => !fixture.roles[role].includes(grant)).flatMap(([, tab]) => tab);
 
@@ -94,7 +92,7 @@ describe('tabs per role from the migrated grants', () => {
   test.each(['manager', 'staff', 'accountant', 'engineer', 'site_supervisor', 'purchasing_mgr', 'legal_mgr', 'maintenance_mgr'])(
     'legacy %s keeps every tab it had', (role) => {
       const user = userFor(role);
-      expect(mainTabs(user)).toEqual(`${LEGACY_MAIN} admin`.split(' '));
+      expect(mainTabs(user)).toEqual(inMenuOrder(`${LEGACY_MAIN} admin`).split(' '));
       expect(projectTabs(user)).toEqual(ALL_PROJECT.split(' '));
     });
 
@@ -107,6 +105,33 @@ describe('tabs per role from the migrated grants', () => {
         expect([role, tab, canOpenProjectPage(user, 5, tab === 'overview' ? '' : tab)]).toEqual([role, tab, shown.includes(tab)]);
       }
     }
+  });
+
+  test('incidents have one place, and no role that could open them lost them', () => {
+    const quality = (role) => {
+      const user = userFor(role);
+      const group = visibleGroups(user, 5, 'mixed').find((entry) => entry.key === 'quality');
+      return group ? groupEntries(group, user, 5).map((entry) => entry.key).filter((key) => key.endsWith('/incidents')) : [];
+    };
+    for (const role of Object.keys(fixture.roles)) {
+      const holds = (module) => fixture.roles[role].some((grant) => [`${module}:view`, `${module}:*`, '*:*'].includes(grant));
+      expect([role, quality(role)]).toEqual([role, holds('hse') ? ['hse/incidents'] : holds('qhse') ? ['qhse/incidents'] : []]);
+    }
+    expect(quality('pmc_manager')).toEqual(['qhse/incidents']);
+    // Reporting and moving an incident on the HSE page both need hse:create: nobody who did it on the quality page lacks it.
+    for (const role of Object.keys(fixture.roles).filter((key) => fixture.roles[key].includes('hse:view') && fixture.roles[key].some((grant) => /^qhse:(create|edit)$/.test(grant)))) {
+      expect([role, fixture.roles[role].includes('hse:create')]).toEqual([role, true]);
+    }
+  });
+
+  test('commercial sections follow the grant of each module', () => {
+    const sections = (role) => pageSections(userFor(role), 5, 'operations').map((section) => section.key);
+    for (const role of ['procurement_officer', 'quantity_surveyor', 'commercial_manager', 'finance_manager']) {
+      const modules = { procurement: 'procurement', materials: 'materials', inventory: 'warehouses', valuations: 'invoices', commercial: 'commercial', contracts: 'subcontractors', guarantees: 'commercial', finance: 'finance', retention: 'finance-ledger' };
+      expect([role, sections(role)]).toEqual([role, Object.keys(modules).filter((key) => fixture.roles[role].includes(`${modules[key]}:view`))]);
+    }
+    // Contracts open with either grant: reading client contracts or subcontracts.
+    expect([sections('business_development').includes('contracts'), sections('construction_manager').includes('contracts'), sections('equipment_manager').includes('contracts')]).toEqual([true, true, false]);
   });
 
   test('external roles can open no internal page and no administration area', () => {

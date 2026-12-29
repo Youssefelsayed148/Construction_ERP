@@ -5,7 +5,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowRight, ArrowLeft, Check, X, Building2, Layers, Network, Users, Globe, ShieldCheck, FileCheck, CalendarRange, FolderTree, BellRing } from 'lucide-react';
+import { ArrowRight, ArrowLeft, Check, X, Building2, Layers, Network, Users, Globe, ShieldCheck, FileCheck, FolderTree } from 'lucide-react';
 import { localizedName, pickByLocale } from '../utils/formatters';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -47,10 +47,7 @@ const STEPS = [
   { id: 'participants', icons: Globe, en: 'External Participants', ar: 'الأطراف الخارجية' },
   { id: 'permissions', icons: ShieldCheck, en: 'Permission Profile', ar: 'ملف الصلاحيات' },
   { id: 'approvals', icons: FileCheck, en: 'Approval Matrix', ar: 'مصفوفة الاعتماد' },
-  { id: 'boq', icons: FolderTree, en: 'BOQ / CBS', ar: 'جدول الكميات' },
-  { id: 'schedule', icons: CalendarRange, en: 'Schedule', ar: 'الجدول الزمني' },
   { id: 'documents', icons: FolderTree, en: 'Documents & Registers', ar: 'المستندات والسجلات' },
-  { id: 'notifications', icons: BellRing, en: 'Notifications & SLA', ar: 'التنبيهات واتفاقية الخدمة' },
 ];
 
 const initialForm = {
@@ -69,12 +66,6 @@ const initialForm = {
   team: [], participants: [],
   // Step 6
   visibility_policy: 'standard',
-  // Step 7
-  approval_overrides: [],
-  // Step 8/9
-  boq: null, schedule: null,
-  // Step 11
-  sla_hours: 48, notification_channels: ['in_app'],
 };
 function ProjectWizard() {
   const { t, locale } = useLocale();
@@ -92,19 +83,28 @@ function ProjectWizard() {
   const lookupRowsRef = useRef(lookupRows); lookupRowsRef.current = lookupRows;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [lookupsFailed, setLookupsFailed] = useState(false);
 
   const loadLookups = useCallback(async () => {
-    try { const r = await fetchApi(`${API_URL}/projects/templates`); if (r.success) setTemplates(r.data || []); } catch (e) { /* none seeded yet */ }
-    try { const r = await fetchApi(`${API_URL}/clients?limit=200&offset=0`); if (r.success) { setClients(r.data || []); setLookupCounts(current => ({ ...current, clients: r.totalCount ?? null })); } } catch (e) { /* ignore */ }
-    try { const r = await fetchApi(`${API_URL}/hr/employees?is_manager=true&limit=200&offset=0`); if (r.success) { setManagers(r.data || []); setLookupCounts(current => ({ ...current, managers: r.totalCount ?? null })); } } catch (e) { /* ignore */ }
-    try { const r = await fetchApi(`${API_URL}/hr/employees?limit=200&offset=0`); if (r.success) { setEmployees(r.data || []); setLookupCounts(current => ({ ...current, employees: r.totalCount ?? null })); } } catch (e) { /* ignore */ }
+    const load = async (kind, path, setRows) => {
+      const result = await fetchApi(`${API_URL}${path}`);
+      setRows(result.data || []);
+      if (kind) setLookupCounts(current => ({ ...current, [kind]: result.totalCount ?? null }));
+    };
+    const results = await Promise.allSettled([
+      load(null, '/projects/templates', setTemplates),
+      load('clients', '/clients?limit=200&offset=0', setClients),
+      load('managers', '/projects/assignable-people?is_manager=true&limit=200&offset=0', setManagers),
+      load('employees', '/projects/assignable-people?limit=200&offset=0', setEmployees),
+    ]);
+    setLookupsFailed(results.some(result => result.status === 'rejected'));
   }, []);
 
   const loadMoreLookup = async (kind) => {
     setLoadingLookup(current => ({ ...current, [kind]: true }));
     const rows = lookupRowsRef.current[kind] || [];
     const params = new URLSearchParams({ limit: '200', offset: String(rows.length) });
-    const path = kind === 'clients' ? '/clients' : '/hr/employees';
+    const path = kind === 'clients' ? '/clients' : '/projects/assignable-people';
     if (kind === 'managers') params.set('is_manager', 'true');
     try {
       const result = await fetchApi(`${API_URL}${path}?${params}`);
@@ -138,8 +138,7 @@ function ProjectWizard() {
     const emp = employees.find(e => e.id === Number(employeeId));
     if (!emp) return;
     if (form.team.some(m => m.employee_id === emp.id)) return;
-    const email = emp.email || null;
-    setForm(f => ({ ...f, team: [...f.team, { employee_id: emp.id, email, role: 'site_engineer' }] }));
+    setForm(f => ({ ...f, team: [...f.team, { employee_id: emp.id, role: 'site_engineer' }] }));
   };
 
   const addParticipant = (clientId, type) => {
@@ -150,7 +149,7 @@ function ProjectWizard() {
 
   const stepValid = (i) => {
     if (i === 0) return form.name_ar.trim().length > 0; // the route requires the Arabic name
-    return true; // steps 2-11 are all optional/preview steps
+    return true; // steps 2-8 are all optional/preview steps
   };
 
   const handleFinish = async () => {
@@ -175,7 +174,7 @@ function ProjectWizard() {
         <div>
           <h1>{t('projectWizard.system.newProjectWizard')}</h1>
           <p style={{ color: 'var(--color-text-secondary)' }}>
-            {t('projectWizard.system.11StepsEverythingIsCommittedAtomicallyOnFinish')}
+            {t('projectWizard.system.stepsEverythingIsCommittedAtomicallyOnFinish')}
           </p>
         </div>
         <button className="btn" onClick={() => navigate('/projects')}>
@@ -199,6 +198,10 @@ function ProjectWizard() {
           </button>
         ))}
       </div>
+
+      {lookupsFailed && <div className="alert alert-danger" role="alert">
+        {t('projectWizard.system.lookupsFailed')} <button type="button" className="btn btn-sm" onClick={loadLookups}>{t('common.states.retry')}</button>
+      </div>}
 
       <div className="card" style={{ padding: '24px', maxWidth: '900px' }}>
         {/* Step 1 — basic info */}
@@ -303,9 +306,6 @@ function ProjectWizard() {
                 <label className="form-label">{t('projectWizard.system.completionDate')}</label>
                 <input className="form-input" type="date" value={form.expected_completion} onChange={e => set('expected_completion', e.target.value)} />
               </div>
-              <div className="form-group">
-                <label className="form-label">{t('projectWizard.system.taxRetentionHandledInSteps67')}</label>
-              </div>
             </div>
             <div className="responsive-grid responsive-grid--four" style={{ gap: '16px' }}>
               <div className="form-group">
@@ -394,7 +394,7 @@ function ProjectWizard() {
               <select className="form-select" value="" onChange={e => addTeamMember(e.target.value)}>
                 <option value="">{t('projectWizard.system.selectEmployee')}</option>
                 {employees.filter(e => !form.team.some(m => m.employee_id === e.id)).map(e => (
-                  <option key={e.id} value={e.id}>{localizedName(e, locale)} {e.email ? `(${e.email})` : ''}</option>
+                  <option key={e.id} value={e.id}>{localizedName(e, locale)} {e.designation ? `(${e.designation})` : ''}</option>
                 ))}
               </select>
               <LoadMore loadedCount={employees.length} totalCount={lookupCounts.employees} loading={loadingLookup.employees} onLoadMore={() => loadMoreLookup('employees')} t={t} />
@@ -496,34 +496,8 @@ function ProjectWizard() {
           </div>
         )}
 
-        {/* Step 8 — BOQ/CBS */}
+        {/* Step 8 — documents & registers */}
         {step === 7 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div className="form-group">
-              <label className="form-label">{t('projectWizard.system.boqCbsSourceFileOptionalImport')}</label>
-              <input className="form-input" type="file" onChange={e => set('boq', e.target.files[0] ? e.target.files[0].name : null)} />
-            </div>
-            <p style={{ color: 'var(--color-text-secondary)' }}>
-              {form.boq ? t('projectWizard.system.queuedImportRunsAfterProvisioning', { boq: form.boq }) : t('projectWizard.system.blankBoqSectionsItemsCanBeBuiltOrImportedLater')}
-            </p>
-          </div>
-        )}
-
-        {/* Step 9 — schedule */}
-        {step === 8 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div className="form-group">
-              <label className="form-label">{t('projectWizard.system.scheduleImportOptional')}</label>
-              <input className="form-input" type="file" onChange={e => set('schedule', e.target.files[0] ? e.target.files[0].name : null)} />
-            </div>
-            <p style={{ color: 'var(--color-text-secondary)' }}>
-              {form.schedule ? t('projectWizard.system.queued', { schedule: form.schedule }) : t('projectWizard.system.blankMilestonesCanBeAddedFromTheProjectPage')}
-            </p>
-          </div>
-        )}
-
-        {/* Step 10 — documents & registers */}
-        {step === 9 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <p style={{ color: 'var(--color-text-secondary)' }}>
               {t('projectWizard.system.theseStandardFoldersAndRegistersAreCreatedAutomaticallyOnFinish')}
@@ -540,34 +514,6 @@ function ProjectWizard() {
             {['site-diary', 'safety-incidents', 'inspections', 'correspondence'].map(r => (
               <div key={r} style={{ fontSize: '13px', color: 'var(--color-text-secondary)' }}>{t('projectWizard.system.register')} {r}</div>
             ))}
-          </div>
-        )}
-
-        {/* Step 11 — notifications / SLA */}
-        {step === 10 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div className="form-group" style={{ maxWidth: '240px' }}>
-              <label className="form-label">{t('projectWizard.system.approvalSlaHours')}</label>
-              <input className="form-input" type="number" min="1" value={form.sla_hours} onChange={e => set('sla_hours', e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label className="form-label">{t('projectWizard.system.notificationChannels')}</label>
-              {['in_app', 'email', 'sms', 'whatsapp'].map(ch => (
-                <label key={ch} style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px' }}>
-                  <input
-                    type="checkbox"
-                    checked={form.notification_channels?.includes(ch)}
-                    onChange={e => setForm(f => ({
-                      ...f,
-                      notification_channels: e.target.checked
-                        ? [...(f.notification_channels || []), ch]
-                        : (f.notification_channels || []).filter(x => x !== ch),
-                    }))}
-                  />
-                  {translateEnum(t, 'channel', ch)}
-                </label>
-              ))}
-            </div>
           </div>
         )}
 

@@ -8,7 +8,8 @@ const { queryPaginated } = require('../utils/pagination');
 const { authenticate, authorize } = require('../middleware/auth');
 const { logActivity, fireEvent } = require('../utils/activity');
 const { auditedMutation } = require('../utils/auditedMutation');
-const { routeFail } = require('../utils/typedRoute');
+const { routeFail, typedBody } = require('../utils/typedRoute');
+const certificates = require('../services/subCertificates');
 
 // -- Subcontractors --
 router.get('/', authenticate, authorize(), async (req, res) => {
@@ -221,33 +222,25 @@ router.put('/verifications/:id', authenticate, authorize(), async (req, res) => 
 // -- Payment Certificates --
 router.get('/certificates/:contractId', authenticate, authorize(), async (req, res) => {
   try {
-    const data = await queryPaginated(req, res, query, { sql: `SELECT spc.*, u.name as certifier_name FROM sub_payment_certificates spc LEFT JOIN users u ON spc.certified_by = u.id WHERE spc.sub_contract_id = $1 ORDER BY period_from DESC`, params: [req.params.contractId], orderBy: [{"column":"period_from","direction":"DESC"}] });
-    res.json({ success: true, data: data.rows });
+    const data = await queryPaginated(req, res, query, { sql: `SELECT spc.*, u.name AS certifier_name, m.name AS created_by_name FROM sub_payment_certificates spc LEFT JOIN users u ON spc.certified_by = u.id LEFT JOIN users m ON spc.created_by = m.id WHERE spc.sub_contract_id = $1`, params: [req.params.contractId], orderBy: [{ column: 'period_from', direction: 'DESC' }, { column: 'id', direction: 'DESC' }] });
+    res.json({ success: true, data: data.rows, paid_to_date: await certificates.paidToDate(query, req.params.contractId) });
   } catch (e) { routeFail(res, e, 'subcontractors.GET /certificates/:contractId', req); }
 });
 
+const certificateAmount = Joi.number().min(0).precision(2).default(0);
 router.post('/certificates', authenticate, authorize(), async (req, res) => {
   try {
-    const schema = Joi.object({
+    const value = typedBody(Joi.object({
       sub_contract_id: Joi.number().integer().required(), period_from: Joi.date().iso().required(),
-      period_to: Joi.date().iso().required(), work_value: Joi.number().min(0).default(0),
-      retention_deduction: Joi.number().min(0).default(0), previous_paid: Joi.number().min(0).default(0),
-      penalties: Joi.number().min(0).default(0), materials_deducted: Joi.number().min(0).default(0),
-      notes: Joi.string().allow(''),
-    });
-    const { error, value } = schema.validate(req.body);
-    if (error) return res.status(400).json({ success: false, error: error.details[0].message });
-
-    const net_payable = value.work_value - value.retention_deduction - value.previous_paid - value.penalties - value.materials_deducted;
-
+      period_to: Joi.date().iso().required(), work_value: certificateAmount, retention_deduction: certificateAmount,
+      // Left out, it is what was already paid on this subcontract.
+      previous_paid: Joi.number().min(0).precision(2), penalties: certificateAmount, materials_deducted: certificateAmount,
+      notes: Joi.string().allow('', null),
+    }), req, res);
+    if (!value) return;
     const out = await auditedMutation(req, { action: 'create', module: 'subcontractors', entityType: 'sub_payment_certificate' }, async (q) => {
-      const cert_number = await nextNumber(q, { table: 'sub_payment_certificates', column: 'certificate_number', prefix: 'PC', pad: 4 });
-      const r = await q(
-        `INSERT INTO sub_payment_certificates (certificate_number, sub_contract_id, period_from, period_to, work_value, retention_deduction, previous_paid, penalties, materials_deducted, net_payable, notes)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-        [cert_number, value.sub_contract_id, value.period_from, value.period_to, value.work_value, value.retention_deduction, value.previous_paid, value.penalties, value.materials_deducted, net_payable, value.notes]
-      );
-      return { data: r.rows[0], entityId: r.rows[0].id, after: r.rows[0], amount: net_payable, description: `Created subcontractor certificate ${cert_number}` };
+      const { row, projectId } = await certificates.createCertificate(q, value, req.user);
+      return { data: row, entityId: row.id, projectId, after: row, amount: Number(row.net_payable), description: `Created subcontractor certificate ${row.certificate_number}` };
     });
     res.status(201).json({ success: true, data: out.data });
   } catch (e) { routeFail(res, e, 'subcontractors.POST /certificates', req); }
@@ -255,34 +248,34 @@ router.post('/certificates', authenticate, authorize(), async (req, res) => {
 
 router.put('/certificates/:id', authenticate, authorize(), async (req, res) => {
   try {
-    const { status } = req.body;
-    if (!['certified', 'paid'].includes(status)) return res.status(400).json({ success: false, error: 'Invalid status' });
-
+    const value = typedBody(Joi.object({ status: Joi.string().valid('certified', 'paid').required() }).unknown(true), req, res);
+    if (!value) return;
     // The status change and the payment event (which books the project cost) commit together.
-    const r = await auditedMutation(req, { action: 'update', module: 'subcontractors', entityType: 'sub_payment_certificate' }, async (q) => {
-      const before = (await q('SELECT * FROM sub_payment_certificates WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
-      if (!before) return { skipAudit: true };
-      const updated = await q(
-        `UPDATE sub_payment_certificates SET status = $1, certified_by = COALESCE(certified_by, $2), paid_at = CASE WHEN $4::boolean THEN NOW() ELSE paid_at END, updated_at = NOW() WHERE id = $3 RETURNING *`,
-        // $4 is separate from $1: using one parameter as both the status and the 'paid' comparison made PostgreSQL deduce
-        // two types for it, so this update failed on every call (found by the A2.5 tests).
-        [status, req.user.id, req.params.id, status === 'paid']
-      );
-      if (status === 'paid') {
+    const out = await auditedMutation(req, { action: 'update', module: 'subcontractors', entityType: 'sub_payment_certificate' }, async (q) => {
+      const { before, row, projectId } = await certificates.moveCertificate(q, req.params.id, value.status, req.user);
+      if (value.status === 'paid') {
         await fireEvent({
-          eventType: 'sub_payment.paid',
-          entityType: 'sub_payment_certificate',
-          entityId: req.params.id,
+          eventType: 'sub_payment.paid', entityType: 'sub_payment_certificate', entityId: row.id,
           userId: req.user.id, userName: req.user.name, userRole: req.user.role,
-          payload: { sub_contract_id: updated.rows[0].sub_contract_id, amount: updated.rows[0].net_payable, project_id: updated.rows[0].project_id }
+          payload: { sub_contract_id: row.sub_contract_id, amount: row.net_payable, project_id: projectId },
         }, { query: q });
       }
-      return { data: updated.rows[0], entityId: before.id, before, after: updated.rows[0], oldStatus: before.status, newStatus: status, amount: Number(updated.rows[0].net_payable), description: `Subcontractor certificate ${before.certificate_number} ${status}` };
+      return { data: row, entityId: row.id, projectId, before, after: row, oldStatus: before.status, newStatus: row.status, amount: Number(row.net_payable), description: `Subcontractor certificate ${row.certificate_number} ${row.status}` };
     });
-    if (!r.data) return res.status(404).json({ success: false, error: 'Certificate not found' });
-
-    res.json({ success: true, data: r.data });
+    res.json({ success: true, data: out.data });
   } catch (e) { routeFail(res, e, 'subcontractors.PUT /certificates/:id', req); }
+});
+
+router.put('/certificates/:id/cancel', authenticate, authorize(), async (req, res) => {
+  try {
+    const value = typedBody(Joi.object({ reason: Joi.string().trim().max(1000).required() }), req, res);
+    if (!value) return;
+    const out = await auditedMutation(req, { action: 'cancel', module: 'subcontractors', entityType: 'sub_payment_certificate' }, async (q) => {
+      const { before, row, projectId } = await certificates.cancelCertificate(q, req.params.id, value.reason, req.user);
+      return { data: row, entityId: row.id, projectId, before, after: row, oldStatus: before.status, newStatus: row.status, description: `Subcontractor certificate ${row.certificate_number} cancelled` };
+    });
+    res.json({ success: true, data: out.data });
+  } catch (e) { routeFail(res, e, 'subcontractors.PUT /certificates/:id/cancel', req); }
 });
 
 module.exports = router;

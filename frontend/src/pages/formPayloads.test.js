@@ -7,6 +7,7 @@ import AgentActivity from './AgentActivity';
 import ProjectDetail from './ProjectDetail';
 import QHSE from './QHSE';
 import Clients from './Clients';
+import { signInAs } from '../testUtils/session';
 
 // Create/edit bodies must match the route schemas, which refuse empty strings and nulls for unset fields.
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ t: (key) => key, locale: 'en' }) }));
@@ -15,6 +16,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 describe('form payloads', () => {
   let container; let root; let previousFetch; let rows;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch; rows = {};
     window.localStorage.setItem('token', 'test-token');
     global.fetch = jest.fn(async (url) => ({
@@ -26,7 +28,7 @@ describe('form payloads', () => {
   afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; window.localStorage.clear(); });
 
   const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  const render = async (page) => { await act(async () => { root.render(<MemoryRouter>{page}</MemoryRouter>); }); await flush(); };
+  const render = async (page, path = '/') => { await act(async () => { root.render(<MemoryRouter initialEntries={[path]}>{page}</MemoryRouter>); }); await flush(); };
   const click = async (node) => { await act(async () => { node.click(); }); await flush(); };
   const type = async (node, value) => act(async () => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'value').set.call(node, value);
@@ -58,10 +60,17 @@ describe('form payloads', () => {
   });
 
   test('an agent decision without a comment sends an empty string', async () => {
-    rows['/agent/requests'] = [{ id: 3, tool: 'x', requesting_user_id: 1, required_approver_role: 'owner' }];
+    rows['/agent/requests'] = [{ id: 3, tool: 'x', requesting_user_id: 2, required_approver_role: 'owner' }];
     await render(<AgentActivity />);
     await click([...container.querySelectorAll('button')].find((button) => button.textContent.includes('agents.system.reject')));
     expect(posted()).toEqual({ decision: 'reject', comment: '' });
+  });
+
+  test('nobody is offered a decision on their own agent request', async () => {
+    rows['/agent/requests'] = [{ id: 3, tool: 'x', requesting_user_id: 1, required_approver_role: 'owner' }];
+    await render(<AgentActivity />);
+    expect(container.querySelector('[data-item-id="3"]')).not.toBeNull();
+    expect([...container.querySelectorAll('button')].some((button) => button.textContent.includes('agents.system.reject'))).toBe(false);
   });
 
   test('editing a project without dates sends them as null', async () => {
@@ -75,7 +84,7 @@ describe('form payloads', () => {
   });
 
   test('a quality test with a cleared date omits the date', async () => {
-    await render(<QHSE />);
+    await render(<QHSE />, '/?tab=tests');
     await click([...container.querySelectorAll('button')].find((button) => button.textContent.includes('qhse.system.logTest')));
     await type(container.querySelector('.modal input.form-input'), 'Slump');
     await type(container.querySelector('.modal input[type="date"]'), '');

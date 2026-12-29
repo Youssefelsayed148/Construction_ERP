@@ -28,6 +28,7 @@
     "backToDraft": "Back to draft",
     "markPaid": "Mark as paid",
     "postToFinance": "Post to finance",
-    "updated": "Payroll period updated."
+    "updated": "Payroll period updated.",
+    "showEmployees": "Show employees"
   }
 }

@@ -4,6 +4,8 @@ import { useLocale } from '../hooks/useLocale';
 import { errorMessage } from '../utils/errorMessage';
 import LoadMore from '../components/common/LoadMore';
 import { formatNumber } from '../utils/formatters';
+import { authService } from '../services/api';
+import { mayAct } from './company/shared';
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/$/, '');
 const COLUMNS = [
@@ -11,6 +13,9 @@ const COLUMNS = [
   'delivery_terms', 'tax_amount', 'warranty_months', 'deviations', 'technical_score', 'commercial_score',
 ];
 const DOCUMENTS = ['rfq', 'technical-evaluation', 'commercial-comparison', 'award-recommendation'];
+
+// The roles GET /procurement/documents/:kind/:id names, besides the procurement view grant.
+const DOCUMENT_ROLES = ['owner', 'admin', 'purchasing_mgr', 'project_manager'];
 
 const NUMBER_COLUMNS = new Set(['lead_time_days', 'unit_price', 'total_price', 'tax_amount', 'warranty_months', 'technical_score', 'commercial_score']);
 function cell(value, t, locale, key) {
@@ -23,6 +28,7 @@ function cell(value, t, locale, key) {
 
 export default function ProcurementReview() {
   const { t, locale, dir } = useLocale();
+  const mayDownload = mayAct(authService.getCurrentUser(), 'procurement', 'view', DOCUMENT_ROLES);
   const [rfqId, setRfqId] = useState('');
   const [comparison, setComparison] = useState(null);
   const [error, setError] = useState('');
@@ -83,18 +89,18 @@ export default function ProcurementReview() {
     <p>{t('procurement.comparison.description')}</p>
     <form onSubmit={load} className="portal-toolbar" style={{ marginBottom: 16 }}>
       <label htmlFor="rfq-id">{t('procurement.comparison.rfqId')}</label>
-      <input id="rfq-id" className="form-control" type="number" min="1" required value={rfqId} onChange={(e) => setRfqId(e.target.value)} />
+      <input id="rfq-id" className="form-control" type="number" inputMode="numeric" min="1" required value={rfqId} onChange={(e) => setRfqId(e.target.value)} />
       <button className="btn btn-primary" disabled={loading}>{loading ? t('common.loading') : t('procurement.comparison.compare')}</button>
     </form>
     {error && <div className="alert alert-danger">{errorMessage(error, t)}</div>}
     {comparison && <>
       <h2>{comparison.rfq_number}</h2>
-      <div className="portal-actions">
+      {mayDownload && <div className="portal-actions">
         {DOCUMENTS.map((kind) =>
           <button key={kind} className="btn btn-secondary btn-sm" onClick={() => download(kind)}>{t(`procurement.comparison.documents.${kind.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())}`)}</button>)}
-      </div>
-      {comparison.rows.length ? <div className="table-container"><table className="table"><thead><tr>{COLUMNS.map((key) => <th key={key}>{t(`procurement.fields.${key}`)}</th>)}</tr></thead>
-        <tbody>{comparison.rows.map((row) => <tr key={row.quotation_id}>{COLUMNS.map((key) => <td key={key}><bdi>{cell(row[key], t, locale, key)}</bdi></td>)}</tr>)}</tbody></table></div>
+      </div>}
+      {comparison.rows.length ? <div className="table-container"><table className="table table-cards" role="table"><thead><tr role="row">{COLUMNS.map((key) => <th role="columnheader" key={key}>{t(`procurement.fields.${key}`)}</th>)}</tr></thead>
+        <tbody>{comparison.rows.map((row) => <tr role="row" key={row.quotation_id} data-item-id={row.quotation_id}>{COLUMNS.map((key) => <td role="cell" key={key} className={key === 'supplier_name' ? 'cell-title' : undefined} data-label={key === 'supplier_name' ? undefined : t(`procurement.fields.${key}`)}><bdi>{cell(row[key], t, locale, key)}</bdi></td>)}</tr>)}</tbody></table></div>
         : <p>{t('procurement.comparison.noQuotations')}</p>}
       <LoadMore loadedCount={comparison.rows.length} totalCount={totalCount} loading={loadingMore} t={t} onLoadMore={loadMore} />
       {comparison.recommendation && <div className="alert alert-info">{t('procurement.comparison.recommendation', {

@@ -146,8 +146,8 @@ async function listWbs(q, projectId) {
   return r.rows;
 }
 
-async function getNode(q, projectId, nodeId) {
-  const node = (await q('SELECT * FROM wbs_nodes WHERE id = $1 AND project_id = $2', [toInt(nodeId), projectId])).rows[0];
+async function getNode(q, projectId, nodeId, lock = '') {
+  const node = (await q(`SELECT * FROM wbs_nodes WHERE id = $1 AND project_id = $2 ${lock}`, [toInt(nodeId), projectId])).rows[0];
   if (!node) throw missing('wbs_node_not_found', `WBS node #${nodeId} not found on project #${projectId}`, { node_id: nodeId, project_id: projectId });
   return node;
 }
@@ -177,23 +177,27 @@ async function updateWbsNode(q, projectId, nodeId, body) {
       [id, node.parent_id, body.code, node.id])).rows[0];
     if (dup) throw conflict('wbs_code_exists', `WBS code "${body.code}" already exists under this parent`, { code: body.code, node_id: dup.id });
   }
+  // An empty translated name clears it; one that was not sent stays.
+  const translated = (key) => (body[key] === undefined ? node[key] : body[key] || null);
   const r = await q(
-    `UPDATE wbs_nodes SET code = COALESCE($3, code), name = COALESCE($4, name), name_en = COALESCE($5, name_en),
-            name_ar = COALESCE($6, name_ar), sort_order = COALESCE($7, sort_order)
+    `UPDATE wbs_nodes SET code = COALESCE($3, code), name = COALESCE($4, name), name_en = $5,
+            name_ar = $6, sort_order = COALESCE($7, sort_order)
       WHERE id = $1 AND project_id = $2 RETURNING *`,
-    [node.id, id, body.code || null, body.name || null, body.name_en || null, body.name_ar || null, body.sort_order ?? null]
+    [node.id, id, body.code || null, body.name || null, translated('name_en'), translated('name_ar'), body.sort_order ?? null]
   );
   return r.rows[0];
 }
 
 async function deleteWbsNode(q, projectId, nodeId) {
   const id = await requireProject(q, projectId);
-  const node = await getNode(q, id, nodeId);
+  // Locked, so that no child or package is added between the check and the delete.
+  const node = await getNode(q, id, nodeId, 'FOR UPDATE');
   const children = (await q('SELECT count(*)::int AS n FROM wbs_nodes WHERE parent_id = $1', [node.id])).rows[0].n;
   const packages = (await q('SELECT count(*)::int AS n FROM work_packages WHERE wbs_node_id = $1', [node.id])).rows[0].n;
-  if (children > 0 || packages > 0) {
-    throw conflict('wbs_node_in_use', `WBS node "${node.code}" still has ${children} child node(s) and ${packages} work package(s)`,
-      { node_id: node.id, children, work_packages: packages });
+  const costCodes = (await q('SELECT count(*)::int AS n FROM cost_codes WHERE wbs_node_id = $1', [node.id])).rows[0].n;
+  if (children > 0 || packages > 0 || costCodes > 0) {
+    throw conflict('wbs_node_in_use', `WBS node "${node.code}" still has ${children} child node(s), ${packages} work package(s) and ${costCodes} cost code(s)`,
+      { node_id: node.id, children, work_packages: packages, cost_codes: costCodes });
   }
   await q('DELETE FROM wbs_nodes WHERE id = $1', [node.id]);
   return node;

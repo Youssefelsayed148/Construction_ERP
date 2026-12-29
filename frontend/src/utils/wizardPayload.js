@@ -21,7 +21,6 @@ export function buildWizardPayload(form) {
     dlp_period_months: numOrNull(form.dlp_period_months),
     warranty_period_months: numOrNull(form.warranty_period_months),
     retention_percentage: numOrNull(form.retention_percentage),
-    sla_hours: Number(form.sla_hours) || 48,
     template_key: form.template_key || null,
   };
 }

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { PackageCheck, RefreshCw } from 'lucide-react';
 import { apiJson, apiUrl } from '../services/apiClient';
 import { useLocale } from '../hooks/useLocale';
@@ -12,13 +13,14 @@ import { EmptyState, ErrorState, LoadingState } from '../components/common/State
 // delivery is quarantined stock; the inspection (MIR) and the GRN stay in the procurement workspace.
 const PAGE_SIZE = 20;
 const START = { textAlign: 'start' };
+const LAST_PROJECT = 'deliveriesProject';
 const quantity = (value) => formatNumber(value, { decimals: Number.isInteger(Number(value)) ? 0 : 3 });
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 function OrderCard({ order, warehouses, busy, onRecord }) {
   const { t, locale } = useLocale();
   const [amounts, setAmounts] = useState({});
-  const [warehouseId, setWarehouseId] = useState('');
+  const [warehouseId, setWarehouseId] = useState(() => (warehouses.length === 1 ? String(warehouses[0].id) : ''));
   const [date, setDate] = useState(today);
   const lines = order.lines.filter((line) => Number(amounts[line.id]) > 0)
     .map((line) => ({ purchase_order_line_id: line.id, quantity: Number(amounts[line.id]) }));
@@ -31,26 +33,26 @@ function OrderCard({ order, warehouses, busy, onRecord }) {
   };
 
   return (
-    <form className="card" onSubmit={submit} style={{ marginBottom: 16 }}>
+    <form className="card" data-item-id={`order-${order.id}`} onSubmit={submit} style={{ marginBottom: 16 }}>
       <h3>{order.order_number} — {localizedName(order, locale, ['supplier_name'])}</h3>
       <p style={{ color: 'var(--color-text-secondary)' }}>
         {translateStatus(t, order.status)}{order.needed_by ? ` · ${t('inventory.deliveries.neededBy', { date: formatDate(order.needed_by) })}` : ''}
       </p>
       <div className="table-container">
-        <table className="table">
-          <thead><tr>
-            {['item', 'unit', 'ordered', 'delivered', 'remaining', 'received'].map((key) => <th key={key} style={START}>{t(`inventory.deliveries.${key}`)}</th>)}
+        <table className="table table-cards" role="table">
+          <thead><tr role="row">
+            {['item', 'unit', 'ordered', 'delivered', 'remaining', 'received'].map((key) => <th role="columnheader" key={key} style={START}>{t(`inventory.deliveries.${key}`)}</th>)}
           </tr></thead>
           <tbody>
             {order.lines.map((line) => (
-              <tr key={line.id}>
-                <td>{itemName(line)}{line.description && line.description !== itemName(line) ? <div style={{ color: 'var(--color-text-secondary)' }}>{line.description}</div> : null}</td>
-                <td>{line.unit}</td>
-                <td>{quantity(line.ordered_quantity)}</td>
-                <td>{quantity(line.delivered_quantity)}</td>
-                <td>{quantity(line.remaining_quantity)}</td>
-                <td>
-                  <input className="form-input" type="number" min="0" step="0.001" style={{ minWidth: 100 }} value={amounts[line.id] ?? ''}
+              <tr role="row" key={line.id}>
+                <td role="cell" className="cell-title">{itemName(line)}{line.description && line.description !== itemName(line) ? <div style={{ color: 'var(--color-text-secondary)' }}>{line.description}</div> : null}</td>
+                <td role="cell" data-label={t('inventory.deliveries.unit')}>{t(`inventory.units.${line.unit}`, { defaultValue: line.unit || '' })}</td>
+                <td role="cell" data-label={t('inventory.deliveries.ordered')}>{quantity(line.ordered_quantity)}</td>
+                <td role="cell" data-label={t('inventory.deliveries.delivered')}>{quantity(line.delivered_quantity)}</td>
+                <td role="cell" data-label={t('inventory.deliveries.remaining')}>{quantity(line.remaining_quantity)}</td>
+                <td role="cell" className="cell-wide" data-label={t('inventory.deliveries.received')}>
+                  <input className="form-input" type="number" inputMode="decimal" min="0" step="0.001" style={{ minWidth: 100 }} value={amounts[line.id] ?? ''}
                     aria-label={t('inventory.deliveries.receivedFor', { item: itemName(line) })}
                     onChange={(e) => setAmounts({ ...amounts, [line.id]: e.target.value })} />
                 </td>
@@ -73,6 +75,7 @@ function OrderCard({ order, warehouses, busy, onRecord }) {
           <PackageCheck size={16} aria-hidden="true" /> {t(busy ? 'inventory.deliveries.recording' : 'inventory.deliveries.record')}
         </button>
       </div>
+      {!busy && (!lines.length || !warehouseId) && <p className="form-hint">{t('inventory.deliveries.toRecord')}</p>}
     </form>
   );
 }
@@ -117,8 +120,23 @@ export default function Deliveries() {
 
   const chooseProject = (id) => {
     setProjectId(id); setData(null); setTotalCount(null); setError(null); setActionError(null); setNotice('');
+    if (id) localStorage.setItem(LAST_PROJECT, id);
     load(id);
   };
+
+  // Nothing to choose: the project of the link (?project=), the only project, or the one used last on this device.
+  const linkedProject = useSearchParams()[0].get('project');
+  useEffect(() => {
+    if (!projects) return;
+    const known = (id) => projects.some((project) => String(project.id) === id);
+    const id = [linkedProject, projects.length === 1 ? String(projects[0].id) : null, localStorage.getItem(LAST_PROJECT)].find((value) => value && known(value));
+    if (id) chooseProject(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects, linkedProject]);
+
+  // The answer appears above the orders; bring it to whoever pressed the button further down.
+  const answer = useRef(null);
+  useEffect(() => { if (notice || actionError) answer.current?.scrollIntoView?.({ block: 'center' }); }, [notice, actionError]);
 
   const record = async (body) => {
     setBusy(true); setActionError(null); setNotice('');
@@ -160,8 +178,8 @@ export default function Deliveries() {
             </div>
           )}
 
-      {notice && <div className="alert alert-success" role="status">{notice}</div>}
-      {actionError && <div className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
+      {notice && <div ref={answer} className="alert alert-success" role="status">{notice}</div>}
+      {actionError && <div ref={answer} className="alert alert-danger" role="alert">{errorMessage(actionError, t)}</div>}
       {projects?.length > 0 && !projectId && <EmptyState message={t('inventory.deliveries.chooseProject')} />}
       {error && <ErrorState message={errorMessage(error, t)} onRetry={() => load(projectId)} />}
       {loading && !data && <LoadingState />}
@@ -177,20 +195,20 @@ export default function Deliveries() {
           <h2>{t('inventory.deliveries.recent')}</h2>
           {data.deliveries.length === 0 ? <EmptyState message={t('inventory.deliveries.noRecent')} /> : (
             <div className="table-container">
-              <table className="table">
-                <thead><tr>
-                  {['number', 'order', 'supplier', 'warehouseName', 'deliveryDate'].map((key) => <th key={key} style={START}>{t(`inventory.deliveries.${key}`)}</th>)}
-                  <th style={START}>{t('common.status')}</th>
+              <table className="table table-cards" role="table">
+                <thead><tr role="row">
+                  {['number', 'order', 'supplier', 'warehouseName', 'deliveryDate'].map((key) => <th role="columnheader" key={key} style={START}>{t(`inventory.deliveries.${key}`)}</th>)}
+                  <th role="columnheader" style={START}>{t('common.status')}</th>
                 </tr></thead>
                 <tbody>
                   {data.deliveries.map((row) => (
-                    <tr key={row.id}>
-                      <td>{row.delivery_number}</td>
-                      <td>{row.order_number}</td>
-                      <td>{localizedName(row, locale, ['supplier_name'])}</td>
-                      <td>{localizedName(row, locale, ['warehouse_name'])}</td>
-                      <td>{formatDate(row.delivery_date)}</td>
-                      <td>{translateStatus(t, row.status)}</td>
+                    <tr role="row" key={row.id} data-item-id={row.id}>
+                      <td role="cell" className="cell-title">{row.delivery_number}</td>
+                      <td role="cell" data-label={t('inventory.deliveries.order')}>{row.order_number}</td>
+                      <td role="cell" data-label={t('inventory.deliveries.supplier')}>{localizedName(row, locale, ['supplier_name'])}</td>
+                      <td role="cell" data-label={t('inventory.deliveries.warehouseName')}>{localizedName(row, locale, ['warehouse_name'])}</td>
+                      <td role="cell" data-label={t('inventory.deliveries.deliveryDate')}>{formatDate(row.delivery_date)}</td>
+                      <td role="cell" data-label={t('common.status')}>{translateStatus(t, row.status)}</td>
                     </tr>
                   ))}
                 </tbody>

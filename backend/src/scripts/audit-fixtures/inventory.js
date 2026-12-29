@@ -72,6 +72,9 @@ module.exports = {
   }),
   ...group(['POST /api/warehouses/transfers', 'POST /api/v1/inventory/transfers'], async ctx => ({ body: await transferBody(ctx, await world(ctx)), status: 201 })),
   ...group(['PUT /api/warehouses/transfers/:id/complete', 'PUT /api/v1/inventory/transfers/:id/complete'], async ctx => ({ params: { id: (await ctx.api('POST', '/api/warehouses/transfers', await transferBody(ctx, await world(ctx)))).id } })),
+  ...group(['PUT /api/warehouses/transfers/:id/cancel'], async ctx => ({
+    params: { id: (await ctx.api('POST', '/api/warehouses/transfers', await transferBody(ctx, await world(ctx)))).id }, body: { reason: 'r02 not needed' },
+  })),
   ...group(['POST /api/warehouses/reservations', 'POST /api/v1/inventory/reservations'], async ctx => ({ body: reservationBody(ctx, await world(ctx)), status: 201 })),
   ...group(['POST /api/warehouses/reservations/:id/release', 'POST /api/v1/inventory/reservations/:id/release'], async ctx => ({ params: { id: (await ctx.api('POST', '/api/warehouses/reservations', reservationBody(ctx, await world(ctx)))).id } })),
   ...group(['POST /api/warehouses'], async ctx => ({ body: { name: `r02-wh-${ctx.n()}`, warehouse_type: 'project', project_id: ctx.pid }, status: 201 })),

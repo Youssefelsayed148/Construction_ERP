@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import QHSE from './QHSE';
+import { signInAs } from '../testUtils/session';
 
 jest.mock('../hooks/useLocale', () => ({ useLocale: () => ({ locale: 'en', t: (key) => key }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -12,6 +13,7 @@ describe('NCR closure rules on the quality screen', () => {
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const button = (text) => [...container.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
   beforeEach(async () => {
+    signInAs();
     decisions = [];
     refuse = (body) => (body.override_reason ? null : json(400, { success: false, error: 'server English', error_code: 'override_reason_required' }));
     previousFetch = global.fetch;
@@ -22,14 +24,12 @@ describe('NCR closure rules on the quality screen', () => {
       }
       return json(200, { success: true, data: String(url).includes('/qhse/ncrs') ? [{ id: 5, ncr_number: 'NCR-1', description: 'Low cover', severity: 'minor', status: 'resolved' }] : [] });
     });
-    jest.spyOn(window, 'alert').mockImplementation(() => {});
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/qhse']}><Routes><Route path="/projects/:id/qhse" element={<QHSE />} /></Routes></MemoryRouter>); });
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/qhse?tab=ncrs']}><Routes><Route path="/projects/:id/qhse" element={<QHSE />} /></Routes></MemoryRouter>); });
     await flush();
-    await act(async () => { button('qhse.system.ncrs').click(); });
     await flush();
   });
-  afterEach(() => { act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.restoreAllMocks(); });
+  afterEach(() => { window.localStorage.clear(); act(() => root.unmount()); container.remove(); global.fetch = previousFetch; jest.restoreAllMocks(); });
 
   test('an override asks for a reason and closes the NCR with it', async () => {
     await act(async () => { button('Close').click(); });

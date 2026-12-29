@@ -1,3 +1,53 @@
+# 2026-12-29 - Daily-work UI and the essential screens (Claude Code, cloud) - PULL REQUEST 62, OWNER APPROVED THE MERGE, NOT DEPLOYED
+
+Branch `feature/daily-work-ui`, from `main` after pull request 61.
+
+## START HERE
+1. Nothing is half done. The owner approved merging pull request 62 to `main` on 2026-12-29, once CI passes (check its state on GitHub). Deployment is NOT approved. Next: the owner's list of users and job titles for the new roles, an off-server backup place, a trial with 3 to 5 people on a test copy. Start without approval limits.
+2. Before deploying: `docs/LAUNCH_CHECKLIST.md`. New migrations: 0098, 0099, 0100 (permissions), 0101 and 0104 (new columns and one wider status check), 0105 (permissions, cancelling a certificate), 0106 (one permission).
+3. Live form runner: `frontend/e2e/forms-live.config.js`, needs `E2E_FORMS_PG` and `E2E_FORMS_BUILD` (see the head of `forms-live.spec.js`).
+
+## Done
+- [x] 1. Grouped menu, My Work, search, project switcher, bell, simpler project pages, phone layout, stock documents page; every form and all 25 internal roles checked in a browser.
+- [x] 2. Approved access: `actions:respond` (0098), photo upload (0099), names-only staff list, project code-and-name list for the accountants.
+- [x] 3. **Project access per user**: card on the project page, "Project access" in Administration > Users, project choice when creating an account, portal people linked to their organization. New project and site staff start with no project; existing users keep what they have until someone limits them.
+- [x] 4. **Warehouses and stock transfers** (`/warehouses`).
+- [x] 5. **Project locations**: add, edit, deactivate, delete (`Site > Locations`).
+- [x] 6. **Quantity review**: approve, reject, certify; waiting count in My Work.
+- [x] 7. **Guarantees and insurances**, with in-app reminders 30 days before, 7 days before and on expiry (`services/commercialExpiry.js`).
+- [x] 8. **Payment application reject/withdraw, credit note void, payment batch cancel.**
+- [x] 9. Lists instead of typed numbers (documents, certificates, payment batch, cost codes); the amount of a posted invoice is locked; the server checks that an invoice's client belongs to the project.
+- [x] 10. Server faults found and fixed on the way: a project seat could create a company warehouse or record a guarantee on another project's contract; a voided credit note left a part-paid invoice marked paid; a location could be placed under itself or deleted while in use; a refused work completion left its quantity pending.
+- [x] 11. Owner approvals of 2026-12-29 (migration 0100): CEO and COO create accounts; CEO, COO and project managers add warehouses and transfer stock (new permission `warehouses:manage`, no other stock postings); site managers and site engineers add locations; project and contracts managers withdraw claims and close guarantees and insurances; the accountants void credit notes and cancel payment batches; names-only lists of supplier invoices and cost codes. A new payment claim picks its contract from a list.
+- [x] 12. **All remaining screens** (owner approved 2026-12-29): subcontractor payment certificates and contract parties (`Operations > Contracts`); document submit and replace; leave requests (HR); company details, departments, bank accounts (`/company`); sign out everywhere (`/account/password`); activity and milestone links, working calendars, CSV import, work breakdown (`Schedule`); task comments and delegation (My Work); stock lots and unit conversions (`/warehouses`).
+- [x] 13. **Small fixes**: cancel a draft transfer; nobody verifies their own completed work (top roles may, with a written reason); Arabic project PDF; server search on Expenses, Legal, Payroll; readable replenishment list; form gaps. Migrations 0101 (certificate maker) and 0104 (transfer cancel); 0102 and 0103 were not needed and stay unused.
+- [x] 14. Server faults fixed on the way: overpaying a subcontract through two open certificates; certifying one's own certificate; full bank account numbers sent to every reader of organizations; circular or cross-project schedule links; an import that skipped bad rows silently; task comments open to people outside the task; English PDFs without their table; a replenishment edit that erased its limits.
+- [x] 15. Second set of owner approvals of 2026-12-29 (migration 0105, all new narrow actions): `finance_manager` marks subcontractor certificates paid; an unpaid certificate can be cancelled with a reason; `owner_ceo` and `coo` decide leave; `finance_manager` edits bank accounts and `accountant_ap` reads them; `planning_engineer` adds and edits the work breakdown and `project_manager` also deletes parts; whoever holds a task and may raise tasks chooses a colleague from a names-only list.
+- [x] 16. Owner decisions of 2026-12-29 (migration 0106): `accountant_ap` reads full bank account numbers but changes none; whoever certified a subcontractor certificate cannot also mark it paid; subcontractors are paid with **certificates** (project cost; the accountant records the payment in the books separately). Payment applications for subcontractors stay in the system, unused, and are not blocked.
+
+## Checks run
+See the end of `docs/CLOSEOUT_LOG.md`. The full suites and the Docker image test run in CI on pull request 62: check its latest result. Not run here: full suites, Docker, PostgreSQL 17, a live or staging server, a real phone, a native Arabic reader.
+
+## Decisions needed from the owner
+- Own quantity in Quantity review: a top role has no override there, unlike completed work. Same rule?
+- May owner_ceo and coo decide agent requests? They can open them only (`backend/src/routes/agents.js:152`).
+- project_manager and site roles lack `assets:view`; owner_ceo and coo lack `docs:create`; project_manager, projects_director and site_manager lack `reports:export`. Intended?
+- `accountant_ap` cannot change the project of an existing expense. Keep?
+- Arabic-name fields are labelled in Arabic on the English screens. Keep?
+- From hardening, still open: approval limits per role, new role for each current user, finance owner for stock costing and labour posting, service supplier invoices without a purchase order, goods receipt without a separate inspection, off-server backup location, `TRUST_PROXY=2` on the VPS, removing seeded test accounts.
+
+## Known smaller gaps
+- Not checked on the server: the project named when a task is created by hand; the project of employees in HR edits and attendance; phase, location and BOQ item of a schedule activity. A storekeeper limited to one project can edit company-wide unit conversions.
+- Working calendars cannot be edited or deleted and do not change calculated dates. No screen edits or deletes one activity. New task comments send no notification. Overlapping leave is accepted.
+- Forms: see "Real, not fixed" in `docs/FORM_CHECK_FINDINGS.md`.
+- technical_office_engineer cannot open the project's Operations pages, so does not see guarantees.
+- A project_manager can add a portal person only when an administrator linked that person to the organization before.
+- API errors without an `error_code` appear in English in the Arabic UI; HR tables have no phone card layout.
+- The demo script's change for the first-password rule was not run against a demo database.
+
+## Last session
+2026-12-29, Claude Code in a cloud container. Test databases were throwaway and removed. Left on the owner's laptop from the earlier session: worktrees in `.claude/worktrees`, a private test database, `qdb_*` databases.
+
 # 2026-12-28 - Hardening: roles, approvals, notifications, tabs, finance, stock, launch (Claude Code) - CODE COMPLETE, NOT DEPLOYED
 
 Branch `closeout/batch-a-to-6`, merged with the 9 commits made on the server (69dccde, live today). Local backups: `backup/pre-hardening-2026-12-28`, `backup/pre-server-merge-2026-12-28`.
@@ -23,7 +73,7 @@ Owner approved phases 0-8 on 2026-12-28. Role table and approval chains: `docs/R
 2. The new role of each current user.
 3. Finance owner: stock costing and labour posting.
 4. Supplier invoices for services have no goods receipt, so finance must write a reason at the last step. Exempt them?
-5. `accountant_ap` cannot list projects, so an expense entered by that role has no project to choose. Give a names-only list?
+5. (Decided 2026-12-28: yes, for `accountant_ar` too; build later, see item 8 above.) `accountant_ap` cannot list projects, so an expense entered by that role has no project to choose.
 6. May a storekeeper post a goods receipt without the separate inspection (`mir_accepted: true`)?
 7. Off-server backup location; `TRUST_PROXY=2` on the VPS; remove the test accounts seeded there.
 

@@ -1,8 +1,9 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import UnitsSales from './UnitsSales';
+import { signInAs } from '../testUtils/session';
 
-jest.mock('react-router-dom', () => ({ useParams: () => ({ id: '5' }), useNavigate: () => jest.fn() }));
+jest.mock('react-router-dom', () => ({ useParams: () => ({ id: '5' }) }));
 jest.mock('../hooks/useLocale', () => ({
   useLocale: () => ({ locale: 'en', setLocale: jest.fn(), t: require('../testUtils/systemText').systemText }),
 }));
@@ -13,6 +14,7 @@ const ok = (body) => ({ ok: true, json: async () => body });
 describe('Units screen reservation', () => {
   let container; let root;
   beforeEach(() => {
+    signInAs();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -24,7 +26,7 @@ describe('Units screen reservation', () => {
       return Promise.resolve(ok({ success: true, data: {} }));
     });
   });
-  afterEach(() => {
+  afterEach(() => { window.localStorage.clear();
     act(() => root.unmount());
     container.remove();
     delete global.fetch;

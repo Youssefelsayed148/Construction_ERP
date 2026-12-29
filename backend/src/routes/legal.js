@@ -3,7 +3,7 @@ const express = require('express');
 const router = express.Router();
 const Joi = require('joi');
 const { query } = require('../config/database');
-const { queryPaginated } = require('../utils/pagination');
+const { queryPaginated, searchPattern } = require('../utils/pagination');
 const { authenticate, authorize } = require('../middleware/auth');
 const { auditedTransaction } = require('../utils/auditedTransaction');
 const { routeFail } = require('../utils/typedRoute');
@@ -15,6 +15,12 @@ router.get('/', authenticate, authorize(), async (req, res) => {
     if (status) { conditions.push(`status = $${idx++}`); params.push(status); }
     if (document_type) { conditions.push(`document_type = $${idx++}`); params.push(document_type); }
     if (project_id) { conditions.push(`project_id = $${idx++}`); params.push(parseInt(project_id, 10)); }
+    const search = searchPattern(req.query.search);
+    if (search) {
+      // The type names are translated in the browser, which sends the codes whose name matches.
+      conditions.push(`(${['title', 'description', 'submitted_by'].map((c) => `${c} ILIKE $${idx}`).join(' OR ')} OR document_type = ANY($${idx + 1}))`);
+      params.push(search, String(req.query.search_types || '').split(',').filter(Boolean)); idx += 2;
+    }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const dataResult = await queryPaginated(req, res, query, { sql: `SELECT * FROM legal_documents ${where}`, params, orderBy: [{ column: 'created_at', direction: 'DESC' }] });
     res.json({ success: true, data: dataResult.rows });

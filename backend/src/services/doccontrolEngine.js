@@ -182,12 +182,25 @@ async function publishCurrentRevision(q, documentId) {
   );
 }
 
+const inForce = (doc) => doc.approved_version_id != null || ['approved', 'awaiting_acknowledgement', 'acknowledged'].includes(doc.status);
+
 // Explicit supersede — points the old document at the new revision.
 async function supersedeDocument(q, oldDocumentId, newDocumentId, user) {
-  const oldDoc = (await q('SELECT * FROM project_documents WHERE id = $1', [oldDocumentId])).rows[0];
+  if (num(oldDocumentId) === num(newDocumentId)) throw svcError(400, 'document_replacement_same', 'A document cannot replace itself');
+  // Both rows are locked, always in the same order, so two documents cannot replace each other at the same time.
+  const byId = {};
+  for (const id of [num(oldDocumentId), num(newDocumentId)].sort((a, b) => a - b)) {
+    byId[id] = (await q('SELECT * FROM project_documents WHERE id = $1 FOR UPDATE', [id])).rows[0];
+  }
+  const oldDoc = byId[num(oldDocumentId)];
   if (!oldDoc) throw svcError(404, 'record_not_found', 'Document not found');
-  const newDoc = (await q('SELECT * FROM project_documents WHERE id = $1', [newDocumentId])).rows[0];
-  if (!newDoc) throw svcError(404, 'record_not_found', 'Replacement document not found');
+  const newDoc = byId[num(newDocumentId)];
+  // One answer for "does not exist" and "is in another project": the caller may not know the other project.
+  if (!newDoc || num(newDoc.project_id) !== num(oldDoc.project_id)) throw svcError(400, 'document_replacement_not_found', 'The replacement is not a document of this project');
+  if (oldDoc.doc_status === 'superseded') throw svcError(409, 'document_superseded', 'This document is already replaced');
+  if (newDoc.doc_status === 'superseded' || newDoc.status === 'archived') throw svcError(409, 'document_replacement_withdrawn', 'The replacement is itself replaced or archived');
+  // An approved document stays in force until something approved takes its place, as with a new revision.
+  if (inForce(oldDoc) && !inForce(newDoc)) throw svcError(409, 'document_replacement_not_approved', 'An approved document can only be replaced by an approved one');
   await q(
     `UPDATE project_documents SET is_current = $4, doc_status = 'superseded', superseded_by_doc_id = $1, updated_at = $2 WHERE id = $3`,
     [newDoc.id, new Date(), oldDocumentId, false]

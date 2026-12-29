@@ -1,7 +1,8 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import Handover from './Handover';
+import { signInAs } from '../testUtils/session';
 
 jest.mock('../hooks/useLocale', () => {
   const t = require('../testUtils/systemText').systemText;
@@ -16,6 +17,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 describe('Handover documents and warranty register', () => {
   let container; let root; let previousFetch;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch;
     global.fetch = jest.fn(async (url, options = {}) => {
       const path = String(url);
@@ -39,14 +41,12 @@ describe('Handover documents and warranty register', () => {
     node.dispatchEvent(new Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   });
   const renderPage = async () => {
-    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/handover']}><Routes><Route path="/projects/:id/handover" element={<Handover />} /></Routes></MemoryRouter>); });
+    await act(async () => { root.render(<MemoryRouter initialEntries={['/projects/7/handover?tab=package']}><Link to="/projects/7/handover?tab=warranties">warranties</Link><Routes><Route path="/projects/:id/handover" element={<Handover />} /></Routes></MemoryRouter>); });
     await flush();
   };
 
   test('uploads controlled package evidence and creates a dated warranty linked to its asset and document', async () => {
     await renderPage();
-    const packageTab = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Handover package'));
-    await act(async () => { packageTab.click(); });
     const uploadEvidence = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('handover.uploadEvidence'));
     await act(async () => { uploadEvidence.click(); });
     await act(async () => { container.querySelector('[data-testid="mock-upload"]').click(); });
@@ -56,8 +56,7 @@ describe('Handover documents and warranty register', () => {
     const documentCreate = global.fetch.mock.calls.find(([url, request]) => String(url).endsWith('/docs/documents'));
     expect(JSON.parse(documentCreate[1].body)).toMatchObject({ project_id: 7, title: 'Commissioning evidence', confidentiality: 'internal', portal_visibility: 'internal' });
 
-    const warrantiesTab = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('handover.warranties'));
-    await act(async () => { warrantiesTab.click(); });
+    await act(async () => { container.querySelector('a').click(); });
     const newWarranty = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('handover.newWarranty'));
     await act(async () => { newWarranty.click(); });
     const fields = container.querySelectorAll('form input');

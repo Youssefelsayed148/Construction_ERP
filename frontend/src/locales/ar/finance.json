@@ -19,6 +19,7 @@
     "client": "العميل",
     "supplier": "المورد",
     "subcontractor": "مقاول الباطن",
+    "contract": "العقد",
     "contractId": "معرّف العقد",
     "claimed_work": "الأعمال المطالب بها",
     "claimed_variations": "التغييرات المطالب بها",
@@ -94,7 +95,19 @@
       "certificate_lines_do_not_balance": "مبالغ الشهادة غير متوازنة."
     },
     "reject": "رفض",
-    "rejected": "تم الرفض."
+    "rejected": "تم الرفض.",
+    "costCode": "بند التكلفة (اختياري)",
+    "noCostCode": "بدون بند تكلفة",
+    "supplierInvoice": "فاتورة المورد",
+    "noPayableInvoices": "لا توجد فواتير موردين معتمدة",
+    "batchPickHelp": "اختر فاتورة مورد معتمدة لهذا المشروع والمبلغ المطلوب دفعه.",
+    "withdraw": "سحب الطلب",
+    "withdrawn": "تم سحب طلب المستخلص.",
+    "withdrawConfirm": "هل تريد سحب الطلب {reference}؟ لا يمكن التراجع عن ذلك.",
+    "voidCreditNote": "إلغاء الإشعار الدائن",
+    "creditNoteVoided": "تم إلغاء الإشعار الدائن.",
+    "cancelBatch": "إلغاء الدفعة",
+    "batchCancelled": "تم إلغاء دفعة الموردين."
   },
   "accountMappings": {
     "title": "ربط الحسابات بدليل الحسابات",
@@ -165,6 +178,7 @@
     "addNewInvoice": "إضافة فاتورة جديدة",
     "selectProject": "اختر المشروع",
     "selectClient": "اختر العميل",
+    "amountPosted": "هذه الفاتورة مسجلة في الدفاتر، لذلك مبلغها ثابت. لتغييره ألغِ الفاتورة وأصدر فاتورة جديدة.",
     "amountEgp": "المبلغ (ج.م)",
     "issueDate": "تاريخ الإصدار",
     "dueDate": "تاريخ الاستحقاق",
@@ -184,7 +198,8 @@
     "paymentDate": "تاريخ الدفع",
     "paymentMethod": "طريقة الدفع",
     "referenceNumber": "رقم مرجعي",
-    "recordPayment2": "تسجيل الدفعة"
+    "recordPayment2": "تسجيل الدفعة",
+    "invoiceNeedsLists": "لا يمكنك إضافة فاتورة: تحتاج الفاتورة إلى عميل، ودورك لا يفتح قائمة العملاء. تواصل مع مسؤول النظام."
   },
   "cashFlow": {
     "title": "التدفق النقدي",

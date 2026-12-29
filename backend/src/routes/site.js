@@ -336,9 +336,9 @@ router.post('/:projectId/instructions/:id/:action(acknowledge|implement|close)',
       const instruction = existing.rows[0];
       if (instruction.action_item_id != null) {
         if (newStatus === 'acknowledged') {
-          await actionService.acknowledge(instruction.action_item_id, req.user.id).catch(() => {});
+          await actionService.acknowledge(instruction.action_item_id, req.user.id, { bySource: true }).catch(() => {});
         } else {
-          await actionService.complete(instruction.action_item_id, req.user.id).catch(() => {});
+          await actionService.complete(instruction.action_item_id, req.user.id, { bySource: true }).catch(() => {});
         }
       }
     } catch (e) {

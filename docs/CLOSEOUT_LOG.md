@@ -3281,3 +3281,95 @@ Checks on the merged code (private throwaway PostgreSQL 17, no Docker):
 | Upgrade rehearsal from 69dccde (live version) with staging data | preflight 0 problems; 7 applied, 152 already there, second run 0; row counts unchanged; `smoke:staging` passes |
 
 GitHub database job (PostgreSQL 16) failed on 88568ad and 6a2fb35 with 3 of 131 files; earlier local runs gave each file its own database and hid it. Fixed: the outbox delivered a claimed batch in no fixed order (application bug, `outboxDispatcher.claim`); the shared public API rate limit and leftover outbox events between suites (test setup); the retention formula in `finance-flows` counted requested releases (test). Whole suite run as GitHub does, one shared database: 131/131 files.
+
+## 2026-12-29 - Daily-work UI finished and checked (cloud session)
+
+- Branch `feature/daily-work-ui`, pushed, not deployed, no pull request. Summary, gaps and decisions: top of `STATE.md`. Form results: top of `docs/FORM_CHECK_FINDINGS.md`.
+
+Final checks, PostgreSQL 16 in a throwaway cluster (not Docker), Node 22:
+
+```
+lint:connections  491 different calls, 0 without a route, 0 not worked out, 30 checked by hand; 1074 backend routes
+i18n:check        ok
+i18n:parity       ok: 37 namespaces, 3603 English keys
+lint:guards       ok
+build             Compiled successfully (CI=true)
+jest.pg (form-round-trip|maintenance|report|scheduled|invoice|expense)   9 suites, 73 tests passed
+jest.pg (approval)                                                       5 suites, 41 tests passed
+jest.pg (policy|subcontract)                                             4 suites, 17 tests passed
+Playwright (normal, desktop+mobile)   74 passed, 2 failed, 538 skipped (need a live backend); the 2 (void-delete.spec) passed after the spec named its dialog: 6/6
+Role walk         25 roles, EN+AR, desktop+phone: 2,980 page views; with in-page tabs (desktop EN, phone AR): 2,070
+```
+
+Not run: the full backend and frontend unit suites (only the related files), Docker, PostgreSQL 17, a live or staging server, a real phone.
+
+## 2026-12-29 - Essential screens (cloud session)
+
+Related tests on the merged code, PostgreSQL 16 in a throwaway cluster (not Docker), Node 22:
+
+```
+jest.pg access, roles, invoice client, project create      137 passed
+jest.pg warehouses, stock, inventory, lists, my actions     29 passed
+jest.pg commercial, expiry, finance flows, invoice ledger   46 passed
+jest.pg locations, quantity review, notifications, policy   19 passed
+jest backend mock (related files)                          160 passed
+jest frontend (pages, project, access, layout, utils)     1138 passed
+lint:connections  519 different calls, 0 without a route; 1075 backend routes
+i18n:check ok; i18n:parity ok; lint:guards ok; build compiled
+Role walk  15 roles, project staff limited to one project, desktop EN + phone AR with in-page tabs: 1,448 page views, no failed request or crash (1 known item: raw replenishment key)
+Browser actions  limit a person to one project (other project refused 403), portal access and sign-in, guarantee and insurance add/edit, guarantee release, posted invoice amount locked, document lists; earlier on the helpers' branches: stock transfer, locations, quantity approval
+```
+
+Not run: full unit suites, Docker, PostgreSQL 17, live or staging server, real phone. Not clicked in a browser: claim reject/withdraw, credit note void, batch cancel, certify/reopen (server and component tests only).
+
+## 2026-12-29 - Pull request 62: owner approvals 1-5 and CI failures
+
+First CI run of the pull request (fac4678): frontend and e2e passed; backend-mock 1 failed, backend-image-test 2 suites failed, backend-pg 9 failed. Causes, all in test data: two route files missing from the override check, the button check reading frontend files that the backend image does not have, invoice fixtures using a client from outside the project, and people lists not in the shared-list register. Fixed; no test skipped or removed.
+
+```
+jest.pg owner-grants-0100, aggregate-scope, frontend-role-grants   12 passed
+jest.pg mutation-audit                                           1214 passed
+jest.pg warehouses, stock, project access, roles, navigation      273 passed
+jest.pg commercial, finance, policy, team, locations, password     93 passed
+jest backend mock (related files)                                 151 passed
+jest frontend (pages, components, utils, App)   1119 of 1122 passed; the 3 failures expected the old permissions, corrected, then 22 passed in those 2 files
+lint:guards, lint:connections, i18n:check, i18n:parity ok; build compiled
+```
+
+Not clicked in a browser: the changes of migration 0100.
+
+## 2026-12-29 - All remaining screens and small fixes, on the combined code
+
+```
+jest.pg mutation-audit, aggregate-scope, frontend-role-grants                 1220 passed
+jest.pg actions, stock, warehouses, lists, certificates, company and leave     173 passed
+jest.pg certificates, company, schedule, completions, search, PDF, grants, commercial   80 passed (before the last merge)
+jest.pg organizations, project setup, schedule, documents, roles, navigation   260 passed (before the last merge)
+jest backend mock (related files)                                              617 passed
+jest frontend: src/pages 886 passed; src/components, utils, App, services      393 passed
+lint:guards, lint:connections (568 calls, 0 without a route), i18n:check, i18n:parity (4306 keys) ok; build compiled
+Role walk  9 roles, desktop EN + phone AR with in-page tabs: 994 page views, 1 with a finding (see below)
+```
+
+The one finding: the Arabic Reports screen seen for a moment before its Arabic text had loaded (one page view, one role); the lines are translated.
+Clicked in a browser by the builders, as owner only: the main flow of each new screen. Not clicked: rejecting leave, editing a contract party, releasing a lot, rejecting completed work, searching Legal and Payroll.
+
+## 2026-12-29 - Second owner approvals (migration 0105)
+
+```
+jest.pg mutation-audit (fresh database)                                        1218 passed
+jest.pg certificates, tasks, company and leave, schedule                       35 passed; get routes, scope, role lists, organizations, grants, project setup 90 passed
+jest backend mock (related files)                                              331 passed
+jest frontend, related pages 323 passed; utils, App, layout, services 306 passed
+lint:guards, lint:connections (570 calls, 0 without a route), i18n:check, i18n:parity (4312 keys) ok; build compiled
+Browser, real backend: 11 click-throughs of the new steps as 8 roles, 2 of them in Arabic on a phone size, no errors
+```
+
+## 2026-12-29 - Owner decisions (migration 0106)
+
+```
+jest.pg mutation-audit 1218 passed; certificates, company, events, role matrix, record scope, grants, organizations 123 passed; aggregate scope and get routes 45 passed; frontend-role-grants 1 passed
+jest backend mock (related) 231 passed; jest frontend (related) 266 passed
+lint:guards, lint:connections, i18n:check, i18n:parity (4316 keys) ok; build compiled
+Browser: certifier refused to pay, finance manager paid, payables accountant showed a full number (Arabic, phone size)
+```

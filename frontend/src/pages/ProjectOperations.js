@@ -1,14 +1,18 @@
 import { apiFetch } from '../services/apiClient';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Boxes, ClipboardList, DollarSign, Percent, RefreshCw, ShoppingCart } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { formatCurrency, formatDate, formatNumber, localizedName } from '../utils/formatters';
 import { translateStatus } from '../i18n/enums';
 import ProcurementWorkspace from '../components/project/ProcurementWorkspace';
 import ProjectFinanceWorkbench from '../components/project/ProjectFinanceWorkbench';
+import GuaranteesInsurances from '../components/project/GuaranteesInsurances';
+import ProjectContracts from '../components/project/ProjectContracts';
 import { useLocale } from '../hooks/useLocale';
 import LoadMore from '../components/common/LoadMore';
-import { mayLoad } from '../utils/access';
+import { ErrorState } from '../components/common/States';
+import { pageSections } from '../utils/projectNav';
+import useProjectSection from '../components/project/useProjectSection';
 import { authService } from '../services/api';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
@@ -25,13 +29,7 @@ async function get(path) {
   return data;
 }
 
-// key, icon, and the module whose view grant opens it (the same one the API checks).
-const TABS = [
-  ['materials', Boxes, 'materials'], ['inventory', Boxes, 'warehouses'], ['procurement', ShoppingCart, 'procurement'],
-  ['commercial', ClipboardList, 'commercial'], ['valuations', ClipboardList, 'invoices'],
-  ['retention', Percent, 'finance-ledger'], ['finance', DollarSign, 'finance'],
-];
-const tabsFor = (projectId) => TABS.filter(([, , module]) => mayLoad(authService.getCurrentUser(), module, 'view', projectId));
+const sectionKeys = (projectId) => pageSections(authService.getCurrentUser(), projectId, 'operations').map(({ key }) => key);
 
 const EMPTY = { materials: [], inventory: [], procurement: {}, commercial: null, valuations: [], retention: null, finance: null };
 
@@ -48,7 +46,7 @@ function Empty() {
 function ProjectOperations() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [active, setActive] = useState(() => tabsFor(id)[0]?.[0] || 'materials');
+  const active = useProjectSection(id, 'operations');
   const [data, setData] = useState(EMPTY);
   const listLengths = useRef({ materials: 0, inventory: 0, valuations: 0 });
   const [totalCounts, setTotalCounts] = useState({ materials: null, inventory: null, valuations: null });
@@ -68,7 +66,8 @@ function ProjectOperations() {
       retention: `/finance-ledger/retention?project_id=${id}`,
       finance: `/finance/project/${id}`,
     };
-    const entries = await Promise.all(tabsFor(id).map(async ([key]) => {
+    // A section without an address here loads its own records.
+    const entries = await Promise.all(sectionKeys(id).filter((key) => paths[key]).map(async (key) => {
       try { return [key, await get(paths[key]), false]; } catch { return [key, null, true]; }
     }));
     const next = { ...EMPTY }; const nextErrors = {};
@@ -103,31 +102,24 @@ function ProjectOperations() {
 
   return (
     <div className="page-container project-operations">
-      <div className="page-header operations-header">
-        <div>
-          <button className="btn" onClick={() => navigate(`/projects/${id}`)}><ArrowLeft size={16} /> {t('projects.operations.project')}</button>
-          <h1 style={{ marginTop: 12 }}>{t('projects.operations.title')}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>{t('projects.operations.description')}</p>
-        </div>
+      {/* These load their own records and have their own refresh. */}
+      {!['procurement', 'contracts', 'guarantees'].includes(active) && <div className="project-page-actions">
         <button className="btn" onClick={load} disabled={loading}><RefreshCw size={16} /> {t('projects.operations.refresh')}</button>
-      </div>
+      </div>}
 
-      <div className="operations-tabs" role="tablist" aria-label={t('projects.operations.modules')}>
-        {tabsFor(id).map(([key, Icon]) => (
-          <button key={key} role="tab" aria-selected={active === key}
-            className={`btn ${active === key ? 'btn-primary' : ''}`} onClick={() => setActive(key)}>
-            <Icon size={16} /> {t(`projects.operations.tabs.${key}`)}
-          </button>
-        ))}
-      </div>
-
-      {errors[active] && <div className="alert alert-danger" role="alert">{t('projects.operations.loadError')}</div>}
-      {loading ? <div className="card" style={{ padding: 40, textAlign: 'center' }}><span className="spinner" /><span className="sr-only">{t('common.loading')}</span></div> : (
+      {errors[active] && !loading && <ErrorState message={t('projects.operations.loadError')} onRetry={load} />}
+      {loading ? <div className="card" style={{ padding: 40, textAlign: 'center' }}><span className="spinner" /><span className="sr-only">{t('common.loading')}</span></div> : (!errors[active] || data[active]?.length > 0) && (
         <>
           {active === 'materials' && <Materials rows={data.materials || []} />}
           {active === 'inventory' && <Inventory rows={data.inventory || []} navigate={navigate} />}
           {active === 'procurement' && <ProcurementWorkspace projectId={id} />}
-          {active === 'commercial' && <Commercial data={data.commercial} />}
+          {active === 'commercial' && <>
+            <Commercial data={data.commercial} />
+            {/* The records are normally under Finance; who works on claims and budgets without that section finds them here. */}
+            {!sectionKeys(id).includes('finance') && <ProjectFinanceWorkbench projectId={id} invoices={data.valuations || []} />}
+          </>}
+          {active === 'contracts' && <ProjectContracts projectId={id} />}
+          {active === 'guarantees' && <GuaranteesInsurances projectId={id} />}
           {active === 'valuations' && <Valuations rows={data.valuations || []} />}
           {active === 'retention' && <Retention data={data.retention} />}
           {active === 'finance' && <Finance data={data.finance} projectId={id} invoices={data.valuations || []} />}
@@ -142,14 +134,14 @@ function Materials({ rows }) {
   const { t } = useLocale();
   if (!rows.length) return <Empty />;
   return <div className="table-container"><table className="table"><thead><tr>{['material', 'location', 'boqItem', 'required', 'issued', 'remaining', 'needDate'].map((key) => <th key={key}>{t(`projects.operations.fields.${key}`)}</th>)}</tr></thead><tbody>
-    {rows.map((row) => <tr key={row.id}><td>{row.material_code} — {localizedName(row, undefined, 'material_name')}</td><td>{row.location_name || '\u2014'}</td><td>{row.boq_item_code || row.boq_item_description || '\u2014'}</td><td>{formatNumber(row.required_quantity ?? row.planned_quantity ?? 0)}</td><td>{formatNumber(row.issued_quantity ?? 0)}</td><td>{formatNumber(row.remaining_quantity ?? row.net_requirement ?? 0)}</td><td>{formatDate(row.required_date ?? row.source_activity_date)}</td></tr>)}
+    {rows.map((row) => <tr key={row.id} data-item-id={row.id}><td>{row.material_code} — {localizedName(row, undefined, 'material_name')}</td><td>{row.location_name || '\u2014'}</td><td>{row.boq_item_code || row.boq_item_description || '\u2014'}</td><td>{formatNumber(row.gross_requirement ?? 0)}</td><td>{formatNumber(row.already_consumed ?? 0)}</td><td>{formatNumber(row.net_requirement ?? 0)}</td><td>{formatDate(row.required_date ?? row.source_activity_date)}</td></tr>)}
   </tbody></table></div>;
 }
 
 function Inventory({ rows, navigate }) {
   const { t } = useLocale();
   if (!rows.length) return <Empty />;
-  return <div className="operations-grid">{rows.map((row) => <div className="card" key={row.id}><h3>{localizedName(row, undefined, 'name')}</h3><p>{row.type || row.warehouse_type || t('projects.operations.warehouse')}</p><p style={{ color: 'var(--color-text-secondary)' }}>{localizedName(row, undefined, 'project_name') || t('projects.operations.projectWarehouse')}</p><button className="btn" onClick={() => navigate('/inventory')}>{t('projects.operations.openInventory')}</button></div>)}</div>;
+  return <div className="operations-grid">{rows.map((row) => <div className="card" key={row.id} data-item-id={row.id}><h3>{localizedName(row, undefined, 'name')}</h3><p>{row.type || row.warehouse_type || t('projects.operations.warehouse')}</p><p style={{ color: 'var(--color-text-secondary)' }}>{localizedName(row, undefined, 'project_name') || t('projects.operations.projectWarehouse')}</p><button className="btn" onClick={() => navigate('/inventory')}>{t('projects.operations.openInventory')}</button></div>)}</div>;
 }
 
 function Commercial({ data }) {
@@ -169,7 +161,7 @@ function Valuations({ rows }) {
   const { t } = useLocale();
   if (!rows.length) return <Empty />;
   return <div className="table-container"><table className="table"><thead><tr>{['certificate', 'periodWork', 'certified', 'retention', 'netAmount', 'status', 'issueDate'].map((key) => <th key={key}>{t(`projects.operations.fields.${key}`)}</th>)}</tr></thead><tbody>
-    {rows.map((row) => <tr key={row.id}><td>{row.invoice_number || `#${row.id}`}</td><td>{formatCurrency(row.gross_current_work || 0)}</td><td>{formatCurrency(row.certified_gross ?? row.amount ?? 0)}</td><td>{formatCurrency(row.retention_amount || 0)}</td><td>{formatCurrency(row.net_amount ?? row.amount ?? 0)}</td><td><Status value={row.status} /></td><td>{formatDate(row.issue_date)}</td></tr>)}
+    {rows.map((row) => <tr key={row.id} data-item-id={row.id}><td>{row.invoice_number || `#${row.id}`}</td><td>{formatCurrency(row.gross_current_work || 0)}</td><td>{formatCurrency(row.certified_gross ?? row.amount ?? 0)}</td><td>{formatCurrency(row.retention_amount || 0)}</td><td>{formatCurrency(row.net_amount ?? row.amount ?? 0)}</td><td><Status value={row.status} /></td><td>{formatDate(row.issue_date)}</td></tr>)}
   </tbody></table></div>;
 }
 

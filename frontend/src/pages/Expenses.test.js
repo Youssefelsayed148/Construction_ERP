@@ -82,7 +82,7 @@ describe('Expenses screen', () => {
     await fill(modal, 1, '1500');
     await act(async () => { container.querySelector('.modal-footer .btn-primary').click(); });
     await flush();
-    const alert = container.querySelector('.alert-danger');
+    const alert = container.querySelector('.modal .alert-danger'); // the list behind it failed too and says so on its own
     expect(alert).not.toBe(null);
     expect(alert.textContent).toBe('Cannot reach the server. Check your connection.');
     expect(container.querySelector('.modal')).not.toBe(null); // modal stays open on failure
@@ -98,5 +98,25 @@ describe('Expenses screen', () => {
     expect(rows[0].textContent).toContain('Site fuel');
     expect(rows[0].textContent).toContain('fuel');
     expect(rows[0].textContent).toContain('1,500');
+  });
+
+  test('the search asks the API once the typing stops, and says when nothing matches', async () => {
+    jest.useFakeTimers();
+    try {
+      global.fetch = jest.fn((url) => Promise.resolve(ok({ success: true, data: url.includes('search=') ? [] : [{ id: 9, category: 'fuel', description: 'Diesel', amount: '1', status: 'pending' }] })));
+      await act(async () => root.render(<Expenses />));
+      const type = (value) => act(async () => {
+        const input = container.querySelector('input[type="search"], input[placeholder*="earch"]');
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await type('fu'); await type('fuel');
+      const searches = () => global.fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost').searchParams).filter((params) => params.has('search'));
+      expect(searches()).toEqual([]);
+      await act(async () => { jest.advanceTimersByTime(300); });
+      expect(searches().map((params) => [params.get('search'), params.get('search_categories'), params.get('offset')])).toEqual([['fuel', 'fuel', '0']]);
+      expect(container.querySelector('tbody')).toBe(null);
+      expect(container.textContent).toContain('common.states.noResults');
+    } finally { jest.useRealTimers(); }
   });
 });

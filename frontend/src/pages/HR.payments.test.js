@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import HR from './HR';
 
 jest.mock('../hooks/useLocale', () => ({
@@ -39,7 +40,7 @@ describe('HR labour payments', () => {
   });
 
   test('lists the stored columns and posts only the fields the API accepts', async () => {
-    await act(async () => root.render(<HR />));
+    await act(async () => root.render(<MemoryRouter><HR /></MemoryRouter>));
     await click('Labor Payments');
     const row = container.querySelector('tbody tr').textContent;
     expect(row).toContain('Ali');

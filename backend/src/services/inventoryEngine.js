@@ -320,7 +320,7 @@ async function createMovementLocked(q, {
       // (utils/typedRoute.js) only answer 400 for an error that already carries .status itself.
       const err = new Error(`Insufficient stock: ${usable} usable (${fromQuarantine ? 'quarantined' : 'available'}), ${qty} requested`);
       err.status = 400;
-      err.error_code = 'insufficient_stock'; err.error_params = { usable, requested: qty };
+      err.error_code = 'insufficient_stock'; err.error_params = { usable, requested: qty, material_id };
       throw err;
     }
   }
@@ -332,7 +332,7 @@ async function createMovementLocked(q, {
     const { available } = await getBalances(q, warehouse_id, material_id);
     if (available < drawdown) {
       throw svcError(400, 'insufficient_stock', `Insufficient stock: ${available} usable (available), ${drawdown} requested`,
-        { usable: available, requested: drawdown });
+        { usable: available, requested: drawdown, material_id });
     }
   }
 
@@ -474,7 +474,8 @@ async function createReservationLocked(q, {
     await lockPairs(q, [[warehouse_id, material_id]]);
     const balances = await getBalances(q, warehouse_id, material_id);
     if (balances.available < qty) {
-      throw svcError(400, 'insufficient_stock', `Insufficient available stock: ${balances.available} available, ${qty} requested`);
+      throw svcError(400, 'insufficient_stock', `Insufficient available stock: ${balances.available} available, ${qty} requested`,
+        { usable: balances.available, requested: qty, material_id });
     }
   }
   const r = await q(

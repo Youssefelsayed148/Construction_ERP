@@ -2,7 +2,7 @@ const express = require('express');
 const { nextNumber } = require('../services/numbering');
 const router = express.Router();
 const Joi = require('joi');
-const { query, transaction } = require('../config/database');
+const { query, rawQuery, transaction } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth');
 const { logActivity, fireEvent } = require('../utils/activity');
 const { auditedMutation } = require('../utils/auditedMutation');
@@ -63,6 +63,25 @@ router.get('/', authenticate, authorize(), hideProjectMoney, async (req, res) =>
       sql: `SELECT p.*, c.name_ar as client_name, c.name_en as client_name_en, e.name_ar as project_manager_name, e.name_en as project_manager_name_en FROM projects p LEFT JOIN clients c ON p.client_id = c.id LEFT JOIN employees e ON p.project_manager_id = e.id ${w}`,
       params: p,
       orderBy: [{ column: 'created_at', direction: 'DESC' }],
+    });
+    res.json({ success: true, data: data.rows });
+  } catch (e) { return routeFail(res, e, 'PROJECTS', req); }
+});
+
+// Who can be named project manager or team member: name and job title only (owner approval of 2026-12-28). Judged as
+// projects 'edit' (ACTION_OVERRIDES in services/policy.js), so it does not open the HR records. Registered before /:id.
+// rawQuery on purpose: the project read scope shows only staff already on the caller's projects, and choosing someone
+// new needs the others. Keep the columns to these five; anything more must go through the scoped query.
+router.get('/assignable-people', authenticate, authorize(), async (req, res) => {
+  try {
+    const { search, is_manager } = req.query;
+    const params = [];
+    const where = ["COALESCE(status, 'active') = 'active'"];
+    if (is_manager === 'true') where.push('is_manager = true');
+    if (search) { params.push(`%${search}%`); where.push(`(name ILIKE $${params.length} OR name_en ILIKE $${params.length} OR name_ar ILIKE $${params.length})`); }
+    const data = await queryPaginated(req, res, rawQuery, {
+      sql: `SELECT id, name, name_en, name_ar, designation FROM employees WHERE ${where.join(' AND ')}`,
+      params, orderBy: [{ column: 'name' }, { column: 'id' }],
     });
     res.json({ success: true, data: data.rows });
   } catch (e) { return routeFail(res, e, 'PROJECTS', req); }
@@ -238,6 +257,7 @@ const legacyCreate = async (req, res) => {
         [value.code, value.name_ar, value.name_ar, value.name_en || value.name_ar, value.address, value.city, value.project_type, value.client_id, value.project_manager_id, value.contract_value, value.budget, value.start_date, value.expected_completion, value.status]
       );
       const createdProject = project.rows[0];
+      await provisioning.seatCreator(client.query.bind(client), createdProject, req.user.id);
       await fireEvent({ eventType: 'project.created', entityType: 'project', entityId: createdProject.id, userId: req.user.id, userName: req.user.name, userRole: req.user.role, payload: { project_id: createdProject.id, code: createdProject.code, name: createdProject.name } }, { query: client.query.bind(client) });
       await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'create', module: 'projects', description: `Created project ${value.code}`, entityId: createdProject.id, entityType: 'project' }, { query: client.query.bind(client) });
       return createdProject;

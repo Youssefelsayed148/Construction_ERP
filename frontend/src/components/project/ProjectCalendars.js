@@ -1,27 +1,16 @@
-import { apiFetch, apiResponseJson } from '../../services/apiClient';
+import { errorMessage } from '../../utils/errorMessage';
+import { projectCan } from '../../utils/projectActions';
+import { ErrorState } from '../common/States';
+import { projectApi as fetchApi } from './projectApi';
 import { localizedName } from '../../utils/formatters';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Edit, Trash2, X, Check, CalendarRange } from 'lucide-react';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => {
-    const error = new Error(e.error || e.error_code || 'Request failed');
-    error.error_code = e.error_code || e.error;
-    throw error;
-  });
-  return apiResponseJson(r);
-});
-
 // Display order for a Saturday-start week; values are the backend day codes
 // (0 = Sunday … 6 = Saturday, matching project_calendars.weekly_off_days).
-const DAY_ORDER = [6, 0, 1, 2, 3, 4, 5];
+export const DAY_ORDER = [6, 0, 1, 2, 3, 4, 5];
 const DEFAULT_OFF_DAYS = [5, 6];
 
 const ERROR_KEYS = {
@@ -30,12 +19,17 @@ const ERROR_KEYS = {
   calendar_not_found: 'projects.calendar.errNotFound',
 };
 
-const weekdayName = (t, d) => ({ 0: t('projects.calendar.weekdaySun'), 1: t('projects.calendar.weekdayMon'),
+export const weekdayName = (t, d) => ({ 0: t('projects.calendar.weekdaySun'), 1: t('projects.calendar.weekdayMon'),
   2: t('projects.calendar.weekdayTue'), 3: t('projects.calendar.weekdayWed'),
   4: t('projects.calendar.weekdayThu'), 5: t('projects.calendar.weekdayFri'),
   6: t('projects.calendar.weekdaySat') })[d];
 
-function ProjectCalendars({ projectId, locale, t, canManage }) {
+function ProjectCalendars({ projectId, locale, t }) {
+  const can = projectCan(projectId);
+  const canEdit = can('PUT /projects/:id/calendars/:calendarId');
+  const canDelete = can('DELETE /projects/:id/calendars/:calendarId');
+  const canManage = canEdit || canDelete;
+  const [loadError, setLoadError] = useState(null);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -44,18 +38,17 @@ function ProjectCalendars({ projectId, locale, t, canManage }) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError('');
+    setError(''); setLoadError(null);
     try {
       const res = await fetchApi(`${API_URL}/projects/${projectId}/calendars`);
       if (res.success) setRows(res.data || []);
-      else setError(res.error || 'Failed to load calendars');
-    } catch (e) { setError(e.message); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); }
   }, [projectId]);
 
   useEffect(() => { load(); }, [load]);
 
-  const messageFor = (e) => (e && ERROR_KEYS[e.error_code] ? t(ERROR_KEYS[e.error_code]) : e.message);
+  const messageFor = (e) => (e && ERROR_KEYS[e.error_code || e.code] ? t(ERROR_KEYS[e.error_code || e.code]) : errorMessage(e, t));
 
   const offDaysText = (days) => {
     const off = Array.isArray(days) ? days.map(Number) : [];
@@ -82,19 +75,20 @@ function ProjectCalendars({ projectId, locale, t, canManage }) {
     <div className="card" style={{ marginBottom: '24px' }}>
       <div className="card-header">
         <h3 className="card-title">{t('projects.calendar.section')}</h3>
-        {canManage && (
+        {can('POST /projects/:id/calendars') && (
           <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => setModal({})}>
             <Plus size={14} />
             {t('projects.calendar.add')}
           </button>
         )}
       </div>
+      {error && <div className="alert alert-danger" role="alert">{error}</div>}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '30px' }}>
           <span className="spinner" />
         </div>
-      ) : error ? (
-        <div className="alert alert-danger">{error}</div>
+      ) : loadError ? (
+        <ErrorState message={errorMessage(loadError, t)} onRetry={load} />
       ) : rows.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '30px', color: 'var(--color-text-secondary)' }}>
           <CalendarRange size={32} style={{ marginBottom: '8px' }} />
@@ -142,13 +136,13 @@ function ProjectCalendars({ projectId, locale, t, canManage }) {
                           </>
                         ) : (
                           <>
-                            <button className="btn" style={{ padding: '4px 8px' }} onClick={() => setModal(cal)}>
+                            {canEdit && <button className="btn" style={{ padding: '4px 8px' }} onClick={() => setModal(cal)}>
                               <Edit size={12} />
-                            </button>
-                            <button className="btn btn-danger" style={{ padding: '4px 8px' }}
+                            </button>}
+                            {canDelete && <button className="btn btn-danger" style={{ padding: '4px 8px' }}
                               onClick={() => setConfirmingId(cal.id)}>
                               <Trash2 size={12} />
-                            </button>
+                            </button>}
                           </>
                         )}
                       </div>

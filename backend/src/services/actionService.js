@@ -20,6 +20,7 @@
 
 const { query: defaultQuery } = require('../config/database');
 const notificationService = require('./notificationService');
+const entityLinks = require('./entityLinks');
 const { svcError } = require('../utils/serviceErrors');
 const { isTopRole, roleMatches, rolesServedBy } = require('./roles');
 
@@ -237,16 +238,66 @@ async function closeBySource(sourceType, sourceId, opts = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// Whose task is it
+// ---------------------------------------------------------------------------
+
+// The roles a user acts with and the projects they have a seat on: the one rule for which role-wide items are theirs,
+// used by the list and by acknowledge/complete.
+async function responderOf(client, userId) {
+  const userRes = await client.query('SELECT id, role FROM users WHERE id = $1', [userId]);
+  const legacyRole = userRes.rows[0] ? userRes.rows[0].role : null;
+  const upr = await client.query(
+    'SELECT upr.project_id, r.key AS role_key FROM user_project_roles upr LEFT JOIN roles r ON r.id = upr.role_id WHERE upr.user_id = $1',
+    [userId]
+  );
+  // The owner step belongs to every company authority ("CEO or COO"), as approvalActors decides it.
+  const userRoles = [legacyRole, ...(isTopRole(legacyRole) ? ['owner', 'owner_ceo'] : []), ...upr.rows.map((r) => r.role_key)].filter(Boolean);
+  const servedRoles = userRoles.length ? rolesServedBy(userRoles) : [];
+  // A role-wide item of a project the user has no seat on is not theirs. Users without any seat row keep the old view.
+  const companyWide = upr.rows.length === 0 || upr.rows.some((r) => r.project_id == null);
+  const projects = new Set(upr.rows.map((r) => Number(r.project_id)));
+  const hasSeat = (projectId) => companyWide || projectId == null || projects.has(Number(projectId));
+  return {
+    userRoles, servedRoles, hasSeat,
+    holdsRoleItem: (item) => item.assigned_role != null && servedRoles.includes(String(item.assigned_role)) && hasSeat(item.project_id),
+  };
+}
+
+const sameUser = (a, b) => a != null && Number(a) === Number(b);
+const NOT_YOURS = { ok: false, statusCode: 403, error: 'This task is not assigned to you', error_code: 'not_authorized_for_action', error_params: {} };
+
+// The named assignee, the person it was delegated to, or, when nobody is named, a holder of its role on its project.
+async function mayAnswer(client, item, userId, { completing = false } = {}) {
+  if (sameUser(item.assigned_user_id, userId) || sameUser(item.delegated_to_user_id, userId)) return true;
+  if (completing && item.source_type === 'manual' && sameUser(item.created_by, userId)) return true;
+  const who = await responderOf(client, userId);
+  if (completing && who.userRoles.some(isTopRole)) return true;
+  return item.assigned_user_id == null && who.holdsRoleItem(item);
+}
+
+// Who may read and write the comments: everyone named on the task, who sees it through their role, the author of a
+// manual task and the company authorities. The requester of an approval is not one of them.
+async function requireInvolved(q, itemId, userId, { lock = false } = {}) {
+  const item = (await q(`SELECT * FROM action_items WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [itemId])).rows[0];
+  if (!item) throw svcError(404, 'record_not_found', 'Action item not found');
+  if ([item.assigned_user_id, item.delegated_to_user_id, item.delegated_by_user_id].some((id) => sameUser(id, userId))) return item;
+  if (item.source_type === 'manual' && sameUser(item.created_by, userId)) return item;
+  const who = await responderOf({ query: q }, userId);
+  if (who.userRoles.some(isTopRole) || who.holdsRoleItem(item)) return item;
+  throw svcError(403, 'action_not_involved', 'Only the people involved in this task may read or write its comments');
+}
+
+// ---------------------------------------------------------------------------
 // Lifecycle transitions
 // ---------------------------------------------------------------------------
+// `bySource`: the record behind the item was moved on its own screen, which authorized the user; the item follows it.
 
 async function acknowledge(itemId, userId, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
   const item = (await client.query('SELECT * FROM action_items WHERE id = $1', [itemId])).rows[0];
   if (!item) return { ok: false, statusCode: 404, error: 'Action item not found' };
-  if (item.assigned_user_id != null && Number(item.assigned_user_id) !== Number(userId)) {
-    return { ok: false, statusCode: 403, error: 'Only the assignee can acknowledge this action' };
-  }
+  const allowed = opts.bySource ? item.assigned_user_id == null || sameUser(item.assigned_user_id, userId) : await mayAnswer(client, item, userId);
+  if (!allowed) return NOT_YOURS;
   await client.query(
     'UPDATE action_items SET acknowledged_at = $1, updated_at = $1 WHERE id = $2',
     [new Date(), itemId]
@@ -258,8 +309,9 @@ async function complete(itemId, userId, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
   const item = (await client.query('SELECT * FROM action_items WHERE id = $1', [itemId])).rows[0];
   if (!item) return { ok: false, statusCode: 404, error: 'Action item not found' };
+  if (!opts.bySource && !(await mayAnswer(client, item, userId, { completing: true }))) return NOT_YOURS;
   if (item.status !== 'open' && item.status !== 'in_progress') {
-    return { ok: false, statusCode: 400, error: 'Action item already closed' };
+    return { ok: false, statusCode: 400, error: 'Action item already closed', error_code: 'action_already_closed', error_params: {} };
   }
   // An approval is closed by deciding it; ticking it off would hide it while the record still waits.
   if (item.workflow_step_instance_id != null) {
@@ -273,15 +325,34 @@ async function complete(itemId, userId, opts = {}) {
   return { ok: true, item };
 }
 
+// Why this user may not hand over this task, or null.
+async function delegateRefusal(client, item, userId) {
+  const holder = item.assigned_user_id != null ? sameUser(item.assigned_user_id, userId) : (await responderOf(client, userId)).holdsRoleItem(item);
+  if (!holder) return [403, 'not_authorized_for_action', 'Only the assignee can delegate this action'];
+  if (!OPEN_STATUSES.includes(item.status)) return [409, 'action_already_closed', 'Action item already closed'];
+  // The workflow decides who may decide a step; handing over its task would leave the other person unable to act.
+  if (item.workflow_step_instance_id != null) return [409, 'action_step_not_delegable', 'An approval cannot be handed over as a task'];
+  return null;
+}
+
+async function requireDelegable(q, itemId, userId) {
+  const item = (await q('SELECT * FROM action_items WHERE id = $1', [itemId])).rows[0];
+  if (!item) throw svcError(404, 'record_not_found', 'Action item not found');
+  const refusal = await delegateRefusal({ query: q }, item, userId);
+  if (refusal) throw svcError(...refusal);
+  return item;
+}
+
 async function delegate(itemId, userId, toUserId, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
-  const item = (await client.query('SELECT * FROM action_items WHERE id = $1', [itemId])).rows[0];
-  if (!item) return { ok: false, statusCode: 404, error: 'Action item not found' };
-  if (item.assigned_user_id != null && Number(item.assigned_user_id) !== Number(userId)) {
-    return { ok: false, statusCode: 403, error: 'Only the assignee can delegate this action' };
-  }
+  const refuse = (statusCode, error_code, error) => ({ ok: false, statusCode, error, error_code, error_params: {} });
+  const item = (await client.query('SELECT * FROM action_items WHERE id = $1 FOR UPDATE', [itemId])).rows[0];
+  if (!item) return refuse(404, 'record_not_found', 'Action item not found');
+  const refusal = await delegateRefusal(client, item, userId);
+  if (refusal) return refuse(...refusal);
+  if (sameUser(toUserId, userId)) return refuse(400, 'action_delegate_self', 'A task cannot be delegated to yourself');
   const target = (await client.query('SELECT id, name, email, role FROM users WHERE id = $1', [toUserId])).rows[0];
-  if (!target) return { ok: false, statusCode: 400, error: 'Delegate target user not found' };
+  if (!target) return refuse(404, 'user_not_found', 'Delegate target user not found');
   await client.query(
     `UPDATE action_items SET delegated_to_user_id = $1, delegated_at = $2, delegated_by_user_id = $3, acknowledged_at = NULL, updated_at = $2 WHERE id = $4`,
     [toUserId, new Date(), userId, itemId]
@@ -365,14 +436,8 @@ const DECISION_ROUTES = {
   payment_certificate: [null, (id) => `/commercial/payment-certificates/${id}/decide`],
 };
 
-async function attachDecisions(client, items) {
+function attachDecisions(items, byId) {
   const open = items.filter((it) => OPEN_STATUSES.includes(it.status) && it.workflow_instance_id != null);
-  if (!open.length) return;
-  const rows = (await client.query(
-    'SELECT id, entity_type, entity_id, legacy_approval_id, current_step_key, status FROM workflow_instances WHERE id = ANY($1)',
-    [[...new Set(open.map((it) => Number(it.workflow_instance_id)))]]
-  )).rows;
-  const byId = new Map(rows.map((row) => [Number(row.id), row]));
   for (const item of open) {
     const instance = byId.get(Number(item.workflow_instance_id));
     if (!instance || instance.status !== 'active') continue;
@@ -387,26 +452,16 @@ async function listForUser(userId, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
   const now = opts.now || new Date();
 
-  const userRes = await client.query('SELECT id, role FROM users WHERE id = $1', [userId]);
-  const legacyRole = userRes.rows[0] ? userRes.rows[0].role : null;
-  const upr = await client.query(
-    'SELECT upr.project_id, r.key AS role_key FROM user_project_roles upr LEFT JOIN roles r ON r.id = upr.role_id WHERE upr.user_id = $1',
-    [userId]
-  );
-  // The owner step belongs to every company authority ("CEO or COO"), as approvalActors decides it.
-  const userRoles = [legacyRole, ...(isTopRole(legacyRole) ? ['owner', 'owner_ceo'] : []), ...upr.rows.map((r) => r.role_key)].filter(Boolean);
+  const { userRoles, servedRoles, hasSeat, holdsRoleItem } = await responderOf(client, userId);
 
   const mine = await client.query(
     'SELECT * FROM action_items WHERE assigned_user_id = $1 OR delegated_to_user_id = $1 OR delegated_by_user_id = $1 ORDER BY due_date ASC NULLS LAST, id DESC',
     [userId]
   );
-  const roleItems = userRoles.length
-    ? (await client.query('SELECT * FROM action_items WHERE assigned_role = ANY($1)', [rolesServedBy(userRoles)])).rows
+  const roleItems = servedRoles.length
+    ? (await client.query('SELECT * FROM action_items WHERE assigned_role = ANY($1)', [servedRoles])).rows
     : [];
-  // A role-wide item of a project the user has no seat on is not theirs. Users without any seat row keep the old view.
-  const companyWide = upr.rows.length === 0 || upr.rows.some((r) => r.project_id == null);
-  const projects = new Set(upr.rows.map((r) => Number(r.project_id)));
-  const visibleRoleItems = roleItems.filter((it) => companyWide || it.project_id == null || projects.has(Number(it.project_id)));
+  const visibleRoleItems = roleItems.filter(holdsRoleItem);
 
   const seen = new Set();
   const items = [];
@@ -416,7 +471,13 @@ async function listForUser(userId, opts = {}) {
     items.push(it);
   }
 
-  await attachDecisions(client, items);
+  const delegates = [...new Set(items.map((it) => it.delegated_to_user_id).filter((id) => id != null).map(Number))];
+  const people = delegates.length ? (await client.query('SELECT id, name FROM users WHERE id = ANY($1)', [delegates])).rows : [];
+  for (const it of items) it.delegated_to_name = people.find((person) => sameUser(person.id, it.delegated_to_user_id))?.name || null;
+
+  const instances = await entityLinks.instancesOf(client, items);
+  attachDecisions(items, instances);
+  await entityLinks.linkActions(client, items, instances, userId, hasSeat);
   const buckets = buildBuckets(items, userId, userRoles, now);
   return { buckets, total: items.length };
 }
@@ -432,6 +493,8 @@ module.exports = {
   acknowledge,
   complete,
   delegate,
+  requireInvolved,
+  requireDelegable,
   buildBuckets,
   listForUser,
   parseJson,

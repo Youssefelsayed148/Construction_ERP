@@ -42,6 +42,9 @@ export function errorCodeToTranslationKey(code, status) {
 // unknown or misspelled code falls back to the generic localized message
 // instead of a missing key.
 export const SNAKE_CASE_ERROR_CODES = new Set([
+  'lot_exists', 'lot_dates_inverted', 'lot_not_found', 'lot_status_invalid', 'material_not_found', 'unit_conversion_exists', 'unit_conversion_same_unit',
+  'unit_conversion_missing', 'unit_conversion_not_found', 'unit_conversion_factor_invalid', 'unit_conversion_units_required',
+  'action_already_closed', 'action_not_involved', 'action_delegate_no_access', 'action_delegate_self', 'action_step_not_delegable', 'invalid_action_comment', 'action_comments_internal_only',
   'invoice_not_found', 'invoice_posted', 'void_reason_required', 'invoice_already_terminal',
   'invoice_has_live_payments', 'invoice_not_issued', 'invoice_status_from_payments', 'payment_not_found', 'payment_already_void',
   'approval_in_progress', 'approval_chain_required', 'approval_record_not_open', 'action_needs_decision', 'payroll_finance_only',
@@ -72,10 +75,26 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'user_own_role_change', 'user_owner_level_required', 'user_last_owner', 'user_self_password_reset', 'user_not_found',
   'password_too_short', 'password_current_incorrect', 'password_unchanged', 'password_change_required',
   'stock_correction_not_authorized', 'adjustment_reason_required', 'movement_belongs_to_document',
+  'self_approval_forbidden', 'location_not_found', 'location_parent_invalid', 'location_parent_inactive', 'location_cycle', 'location_code_exists', 'location_has_children',
+  'location_in_use', 'location_system', 'location_type_unknown', 'measurement_state_conflict', 'measurement_reviewed_in_work_order', 'measurement_already_claimed',
   'return_exceeds_issue', 'issue_not_posted',
-  'warehouse_out_of_scope',
+  'warehouse_out_of_scope', 'warehouse_project_in_use', 'transfer_same_warehouse',
   'approval_own_request', 'approval_step_not_yours', 'approval_override_reason_required', 'approval_amount_exceeded',
   'approval_already_processed', 'approval_step_changed', 'approval_step_not_pending', 'workflow_not_found',
+  'payment_application_not_submitted', 'payment_application_cannot_withdraw', 'credit_note_already_void',
+  'credit_note_exceeds_outstanding', 'payment_batch_cannot_cancel', 'payment_exceeds_payable',
+  'guarantee_not_active', 'insurance_not_active', 'contract_project_mismatch',
+  'sub_certificate_not_found', 'sub_certificate_invalid_step', 'sub_certificate_not_cancellable', 'sub_certificate_same_person', 'sub_certificate_period_invalid', 'sub_certificate_previous_paid_too_low',
+  'certificate_net_non_positive', 'sub_contract_uses_applications', 'sub_contract_uses_certificates',
+  'contract_party_name_required', 'contract_party_duplicate', 'contract_party_not_found', 'contract_not_found', 'organization_not_found', 'nothing_to_update',
+  'document_cannot_be_submitted', 'document_superseded', 'document_replacement_same', 'document_replacement_not_found',
+  'document_replacement_withdrawn', 'document_replacement_not_approved',
+  'project_scope_denied',
+  'schedule_activity_not_found', 'schedule_link_self', 'schedule_link_activity_invalid', 'schedule_link_exists', 'schedule_link_circle', 'schedule_link_not_found',
+  'schedule_calendar_exists', 'schedule_calendar_invalid', 'schedule_import_invalid', 'schedule_import_empty', 'schedule_import_header',
+  'schedule_import_unclosed_quote', 'schedule_import_too_many', 'work_package_unmatched', 'wbs_code_exists', 'wbs_node_in_use', 'wbs_node_not_found',
+  'leave_dates_inverted', 'leave_already_decided', 'leave_own_request', 'department_not_found', 'department_code_taken', 'department_ref_missing', 'department_parent_self',
+  'department_parent_cycle', 'bilingual_pair_required', 'bank_account_not_found', 'bank_account_ident_required', 'bank_account_duplicate', 'bank_account_primary_taken', 'bank_account_wrong_organization',
 ]);
 
 function withAuthHeaders(options) {
@@ -93,7 +112,35 @@ async function readError(response) {
   try { return await response.clone().json(); } catch { return {}; }
 }
 
-export async function apiFetch(input, options = {}) {
+// A double click must not save twice: while a write is on its way, the same write (method, address, text body) waits
+// for that answer instead of being sent again. Uploads and abortable calls are always sent.
+const writesInFlight = new Map();
+export function apiFetch(input, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || options.signal || (options.body != null && typeof options.body !== 'string')) {
+    return send(input, options);
+  }
+  const key = `${method} ${input} ${options.body || ''}`;
+  const waiting = writesInFlight.get(key);
+  if (waiting) return new Promise((resolve, reject) => { waiting.push({ resolve, reject }); });
+  const joined = [];
+  writesInFlight.set(key, joined);
+  return send(input, options).then(
+    (response) => {
+      writesInFlight.delete(key);
+      // Copied now, before the first caller reads the body.
+      joined.forEach(({ resolve }) => resolve(response.clone ? response.clone() : response));
+      return response;
+    },
+    (error) => {
+      writesInFlight.delete(key);
+      joined.forEach(({ reject }) => reject(error));
+      throw error;
+    },
+  );
+}
+
+async function send(input, options) {
   const { auth = true, redirectOn401 = true, ...fetchOptions } = options;
   if (!auth) fetchOptions.headers = new Headers(fetchOptions.headers || {});
   else fetchOptions.headers = withAuthHeaders(fetchOptions);

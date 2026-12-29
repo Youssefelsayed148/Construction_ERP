@@ -22,9 +22,13 @@ describe('route guard', () => {
     if (session) { localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(session)); }
     window.history.pushState({}, '', path);
     await act(async () => root.render(<LocaleProvider initialLocale={locale}><ToastProvider><AuthProvider><App /></AuthProvider></ToastProvider></LocaleProvider>));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    // Pages load on demand: wait for the page's code, then for its first requests.
+    for (let i = 0; i < 100 && (i < 2 || container.querySelector('.state-message[aria-busy]')); i += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    }
   };
-  const calls = () => window.fetch.mock.calls.map(([url]) => String(url)).filter((url) => !url.includes('/auth/me'));
+  // The bell in the top bar reads the user's own notifications on every page.
+  const calls = () => window.fetch.mock.calls.map(([url]) => String(url)).filter((url) => !url.includes('/auth/me') && !url.includes('/notifications?'));
 
   beforeEach(() => {
     localStorage.clear(); me = null;
@@ -36,7 +40,7 @@ describe('route guard', () => {
   test.each([
     ['site_engineer', '/invoices'], ['site_engineer', '/hr/payroll'], ['storekeeper', '/projects/5/operations'], ['hr_manager', '/projects/5/boq'],
     ['accountant_ap', '/hr/payroll'], ['procurement_officer', '/projects/new'], ['site_manager', '/admin'], ['hr_manager', '/admin/users'],
-    ['finance_manager', '/settings'], ['site_engineer', '/client-portal'], ['client_executive', '/projects'], ['client_executive', '/supplier-portal'],
+    ['finance_manager', '/settings'], ['site_engineer', '/client-portal'], ['project_manager', '/client-portal'], ['client_executive', '/projects'], ['client_executive', '/supplier-portal'],
   ])('%s typing %s gets the no-access page and the page calls no API', async (role, path) => {
     await open(path, user(role));
     expect(container.textContent).toContain(EN.noAccess);
@@ -56,22 +60,63 @@ describe('route guard', () => {
     expect(container.textContent).toContain(EN.notFound);
   });
 
-  test('roles without a dashboard grant start on their first tab; portals keep theirs', async () => {
+  test('internal roles start on My Work, a role without it on its first tab; portals keep theirs', async () => {
     await open('/', user('storekeeper'));
+    expect(window.location.pathname).toBe('/my-actions');
+    await act(async () => root.unmount()); root = createRoot(container);
+    await open('/', user('viewer'));
     expect(window.location.pathname).toBe('/projects');
     await act(async () => root.unmount()); root = createRoot(container);
     await open('/', user('project_manager'));
-    expect(window.location.pathname).toBe('/dashboard');
+    expect(window.location.pathname).toBe('/my-actions');
     await act(async () => root.unmount()); root = createRoot(container);
     await open('/', user('testing_lab'));
     expect(window.location.pathname).toBe('/supplier-portal');
   });
 
+  test('an old approvals link opens the approvals tab of My Work and keeps the linked request', async () => {
+    await open('/approvals?item=7', user('project_manager'));
+    expect(window.location.pathname).toBe('/my-actions');
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ tab: 'approvals', item: '7' });
+  });
+
+  test('old project links arrive: site workspace on the Site page, incidents on the HSE page with the linked record', async () => {
+    await open('/projects/5/site-workspace', user('site_engineer'));
+    expect(window.location.pathname + window.location.search).toBe('/projects/5/site?tab=today');
+    await act(async () => root.unmount()); root = createRoot(container);
+    await open('/projects/5/qhse?tab=incidents&item=9', user('site_engineer'));
+    expect(window.location.pathname + window.location.search).toBe('/projects/5/hse?tab=incidents&item=9');
+    expect(calls().some((url) => url.includes('/hse/incidents'))).toBe(true);
+  });
+
+  test('without a connection the Site page opens on the daily reports', async () => {
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await open('/projects/5/site', user('site_engineer'));
+    online.mockRestore();
+    expect(window.location.search).toBe('?tab=reports');
+  });
+
   test('/admin opens the first permitted area', async () => {
     await open('/admin', user('storekeeper'));
-    expect(window.location.pathname).toBe('/admin/inventory-documents');
+    expect(window.location.pathname).toBe('/admin/replenishment');
     expect(container.querySelector('main .admin-workspace')).not.toBeNull();
     expect(container.querySelector('.sidebar a[href="/admin"]').className).toContain('active');
+  });
+
+  test('the stock documents have their own page, and the old administration address leads there with its filters', async () => {
+    await open('/admin/inventory-documents?type=returns&project_id=5', user('storekeeper'));
+    expect(window.location.pathname).toBe('/inventory/documents');
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ tab: 'returns', project_id: '5' });
+    expect(container.querySelector('main .stock-page')).not.toBeNull();
+    expect(calls().some((url) => /\/inventory\/returns\?.*project_id=5/.test(url))).toBe(true);
+  });
+
+  test.each(['accountant_ap', 'client_executive'])('%s cannot open the stock documents by either address', async (role) => {
+    await open('/inventory/documents', user(role));
+    expect(container.textContent).toContain(EN.noAccess);
+    await open('/admin/inventory-documents', user(role));
+    expect(container.textContent).toContain(EN.noAccess);
+    expect(calls().filter((url) => url.includes('/inventory/'))).toEqual([]);
   });
 
   test('an old session without a grant list keeps its pages', async () => {

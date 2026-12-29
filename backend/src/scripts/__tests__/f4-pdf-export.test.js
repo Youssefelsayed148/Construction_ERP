@@ -120,6 +120,12 @@ describe('real PDF generation', () => {
     expect(buffer.length).toBeGreaterThan(1000);
   });
 
+  test('plain-string columns (reports, QA/QC documents) keep their headings and cells on the PDFKit path', async () => {
+    const out = await extract(await renderDocument({ docType: 'PUNCH LIST', columns: ['Item', 'Status'], rows: [['PL-7 door frame', 'open']] }));
+    for (const text of ['Item', 'Status', 'PL-7 door frame', 'open']) expect(out.text).toContain(text);
+    expect(out.pages).toBe(1); // the footer does not start a page of its own
+  });
+
   test('an English-locale Chromium render also works (explicit locale)', async () => {
     if (!canLaunch) return console.warn('SKIPPED: Chromium unavailable');
     const buffer = await htmlPdf.renderHtmlPdf(ENGLISH_SPEC, { locale: 'en' });

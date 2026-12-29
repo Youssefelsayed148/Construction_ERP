@@ -33,6 +33,14 @@ export const LEGACY_FOR = Object.freeze({
 export const TOP_ROLES = Object.freeze(['owner', 'admin', 'owner_ceo', 'coo']);
 export const isTopRole = (role) => TOP_ROLES.includes(role);
 
+// New accounts in these roles start with the projects chosen for them, not all projects (backend: roles.js).
+export const PROJECT_STAFF_ROLES = Object.freeze(['project_manager', 'construction_manager', 'site_manager', 'site_engineer', 'planning_engineer',
+  'technical_office_engineer', 'quantity_surveyor', 'qa_qc_manager', 'hse_manager', 'document_controller']);
+export const isProjectStaff = (role) => PROJECT_STAFF_ROLES.includes(role);
+
+// Roles that only the company authorities hand out by name (backend: teamService.js; the API also refuses wildcard roles).
+export const PRIVILEGED_ROLES = Object.freeze([...TOP_ROLES, 'projects_director', 'finance_manager']);
+
 // One hop only, like the backend: "engineer" adds site_engineer, never hse_manager.
 export function expandRoles(roles) {
   const out = new Set();

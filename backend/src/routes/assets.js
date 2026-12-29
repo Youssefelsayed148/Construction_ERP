@@ -56,8 +56,8 @@ router.post('/', authenticate, authorize(), async (req, res) => {
       equipment_type: Joi.string().valid(...EQUIPMENT_TYPES).required(),
       manufacturer: Joi.string().allow(''), model: Joi.string().allow(''),
       serial_number: Joi.string().allow(''), purchase_date: Joi.date().iso().allow(null),
-      purchase_cost: Joi.number().min(0).default(0), hourly_rate: Joi.number().min(0).default(0),
-      daily_rate: Joi.number().min(0).default(0), operator_required: Joi.boolean().default(false),
+      purchase_cost: Joi.number().min(0).empty(null).default(0), hourly_rate: Joi.number().min(0).empty(null).default(0),
+      daily_rate: Joi.number().min(0).empty(null).default(0), operator_required: Joi.boolean().default(false),
       current_project_id: Joi.number().integer().optional().allow(null), status: Joi.string().default('active'),
     });
     const { error, value } = schema.validate(req.body);
@@ -85,8 +85,8 @@ router.put('/:id', authenticate, authorize(), async (req, res) => {
       name_ar: Joi.string(), name_en: Joi.string().allow(''), category: Joi.string().valid(...EQUIPMENT_CATEGORIES),
       equipment_type: Joi.string().valid(...EQUIPMENT_TYPES), manufacturer: Joi.string().allow(''),
       model: Joi.string().allow(''), serial_number: Joi.string().allow(''),
-      purchase_date: Joi.date().iso().allow(null), purchase_cost: Joi.number().min(0),
-      hourly_rate: Joi.number().min(0), daily_rate: Joi.number().min(0),
+      purchase_date: Joi.date().iso().allow(null), purchase_cost: Joi.number().min(0).allow(null),
+      hourly_rate: Joi.number().min(0).allow(null), daily_rate: Joi.number().min(0).allow(null),
       operator_required: Joi.boolean(), current_project_id: Joi.number().integer().allow(null),
       status: Joi.string().valid('active', 'maintenance', 'repair', 'out_of_service'),
     }).min(1);

@@ -91,7 +91,9 @@ describePg('stock controls (real PostgreSQL, real app)', () => {
       const doc = await call('POST', '/api/inventory/adjustments', 'keeper', { warehouse_id: whA, reason: 'found', lines: [{ material_id: n, quantity: 3 }] });
       expect((await call('POST', `/api/inventory/adjustments/${doc.body.data.id}/post`, 'manager')).status).toBe(200);
       expect((await move('keeper', whA, { material_id: n, movement_type: 'issue', quantity: 2 })).status).toBe(201);
-      expect(result(await call('POST', `/api/inventory/adjustments/${doc.body.data.id}/void`, 'manager', { reason: 'recount' }))).toEqual([409, 'insufficient_stock']);
+      const refused = await call('POST', `/api/inventory/adjustments/${doc.body.data.id}/void`, 'manager', { reason: 'recount' });
+      expect(result(refused)).toEqual([409, 'insufficient_stock']);
+      expect(refused.body.error_params).toEqual({ usable: 1, requested: 3, material_id: n }); // the screen names the item and what is left
       expect((await balances(whA, n)).physical).toBe(1);
     });
 
@@ -175,8 +177,17 @@ describePg('stock controls (real PostgreSQL, real app)', () => {
       const listed = (await call('GET', '/api/warehouses/transfers?limit=200', 'keeperA')).body.data;
       expect(listed.map((t) => t.id)).toEqual([own.body.data.id]);
       expect((await call('GET', '/api/warehouses/transfers?limit=200', 'owner')).body.data.length).toBeGreaterThanOrEqual(5);
+      expect(listed[0].items).toEqual([expect.objectContaining({ item_id: m, quantity: 1 })]);
       expect((await complete('keeperA', own.body.data.id)).status).toBe(200);
       expect((await balances(whA2, m)).physical).toBe(1);
+    });
+
+    test('a transfer needs two different warehouses, and a shortage names the material', async () => {
+      const m = await makeItem(); await stock(whA, m, 2);
+      expect(result(await create('owner', whA, whA, m, 1))).toEqual([400, 'transfer_same_warehouse']);
+      const short = await complete('owner', (await create('owner', whA, whA2, m, 5)).body.data.id);
+      expect(result(short)).toEqual([400, 'insufficient_stock']);
+      expect(short.body.error_params).toEqual({ usable: 2, requested: 5, material_id: m });
     });
 
     test('completing at the same time moves the stock once', async () => {
@@ -185,6 +196,47 @@ describePg('stock controls (real PostgreSQL, real app)', () => {
       const out = await Promise.all(Array.from({ length: 5 }, () => complete('owner', id)));
       expect(out.filter((r) => r.status === 200)).toHaveLength(1);
       expect([(await balances(whA, m)).physical, (await balances(whA2, m)).physical]).toEqual([6, 4]);
+    });
+
+    describe('cancelling a draft', () => {
+      const cancel = (who, id, reason = 'truck not available') => call('PUT', `/api/warehouses/transfers/${id}/cancel`, who, { reason });
+      const draft = async (from, to, m) => (await create('owner', from, to, m, 2)).body.data.id;
+
+      test('closes the record with its reason and audit row, moves no stock, and cannot be completed or cancelled again', async () => {
+        const m = await makeItem(); await stock(whA, m, 5);
+        const id = await draft(whA, whA2, m);
+        expect((await cancel('keeperA', id)).status).toBe(200);
+        expect(await one('SELECT status, cancel_reason, cancelled_by, cancelled_at IS NOT NULL AS dated FROM inventory_transfers WHERE id = $1', [id]))
+          .toEqual({ status: 'cancelled', cancel_reason: 'truck not available', cancelled_by: users.keeperA.id, dated: true });
+        expect(await one("SELECT description, user_id FROM activity_log WHERE entity_type = 'inventory_transfer' AND entity_id = $1 AND action = 'cancel'", [id]))
+          .toEqual({ description: `Cancelled inventory transfer #${id}: truck not available`, user_id: users.keeperA.id });
+        expect([(await balances(whA, m)).available, (await balances(whA2, m)).physical]).toEqual([5, 0]);
+        expect(result(await cancel('keeperA', id))).toEqual([409, 'transfer_already_processed']);
+        expect(result(await complete('keeperA', id))).toEqual([400, 'transfer_already_processed']);
+        const listed = (await call('GET', '/api/warehouses/transfers?status=cancelled&limit=200', 'keeperA')).body.data;
+        expect(listed).toEqual([expect.objectContaining({ id, cancel_reason: 'truck not available' })]);
+      });
+
+      test('needs a reason, the manage grant, both warehouses in scope and a draft', async () => {
+        const m = await makeItem(); for (const w of [whA, whB, whC]) await stock(w, m, 20);
+        const id = await draft(whA, whA2, m);
+        expect(result(await cancel('keeperA', id, '  '))).toEqual([400, 'validation_error']);
+        expect((await cancel('buyer', id)).status).toBe(403);
+        for (const [from, to] of [[whA, whB], [whB, whA], [whC, whA], [whA, whC]]) expect((await cancel('keeperA', await draft(from, to, m))).status).toBe(403);
+        expect((await one('SELECT status FROM inventory_transfers WHERE id = $1', [id])).status).toBe('draft');
+        expect((await complete('keeperA', id)).status).toBe(200);
+        expect(result(await cancel('keeperA', id))).toEqual([409, 'transfer_already_processed']);
+        expect((await balances(whA2, m)).physical).toBe(2);
+      });
+
+      test('cancelling and completing at the same time: only one happens', async () => {
+        const m = await makeItem(); await stock(whA, m, 5);
+        const id = await draft(whA, whA2, m);
+        const out = await Promise.all([cancel('owner', id), complete('owner', id), cancel('owner', id), complete('owner', id)]);
+        expect(out.filter((r) => r.status === 200)).toHaveLength(1);
+        const { status } = await one('SELECT status FROM inventory_transfers WHERE id = $1', [id]);
+        expect((await balances(whA2, m)).physical).toBe(status === 'completed' ? 2 : 0);
+      });
     });
 
     test('reserved stock cannot be transferred away, also when one item is listed twice', async () => {

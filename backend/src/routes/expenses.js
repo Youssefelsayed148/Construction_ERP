@@ -1,10 +1,11 @@
 const { authorizedProjectId, authorizeProjectPayload } = require('../services/authorizedProject');
 const express = require('express');
+const { projectPicker } = require('../services/projectPicker');
 const router = express.Router();
 const { assertDirectDecision } = require('../services/directDecision');
 const Joi = require('joi');
 const { query, transaction } = require('../config/database');
-const { queryPaginated } = require('../utils/pagination');
+const { queryPaginated, searchPattern } = require('../utils/pagination');
 const { authenticate, authorize } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
 const { journalExpenseCreated } = require('../utils/journal');
@@ -38,6 +39,14 @@ router.get('/', authenticate, authorize(), async (req, res) => {
     if (category && EXPENSE_CATEGORIES.includes(category)) { conditions.push(`e.category = $${idx++}`); params.push(category); }
     if (status) { conditions.push(`e.status = $${idx++}`); params.push(status); }
     if (project_id) { conditions.push(`e.project_id = $${idx++}`); params.push(parseInt(project_id)); }
+    const search = searchPattern(req.query.search);
+    if (search) {
+      // The category names are translated in the browser, which sends the codes whose name matches.
+      const categories = String(req.query.search_categories || '').split(',').filter((c) => EXPENSE_CATEGORIES.includes(c));
+      const text = ['e.description', 'e.notes', 'e.paid_by', 'e.amount::text', 'p.code', 'p.name_en', 'p.name_ar'].map((c) => `${c} ILIKE $${idx}`);
+      conditions.push(`(${text.join(' OR ')} OR e.category = ANY($${idx + 1}))`);
+      params.push(search, categories); idx += 2;
+    }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const dataResult = await queryPaginated(req, res, query, {
       sql: `SELECT e.*, u.name as created_by_name, p.name_ar as project_name_ar, p.name_en as project_name_en, p.code as project_code FROM expenses e LEFT JOIN users u ON e.created_by = u.id LEFT JOIN projects p ON e.project_id = p.id ${where}`,
@@ -46,6 +55,8 @@ router.get('/', authenticate, authorize(), async (req, res) => {
     res.json({ success: true, data: dataResult.rows });
   } catch (error) { return typedFail(res, error, 'EXPENSES', req); }
 });
+
+router.get('/projects', authenticate, authorize(), projectPicker('expenses.GET /projects'));
 
 router.get('/:id', authenticate, authorize(), async (req, res) => {
   try {

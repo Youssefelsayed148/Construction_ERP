@@ -20,6 +20,7 @@
     "projectOptional": "Project (optional)",
     "noProject": "No Project",
     "paidBy": "Paid By",
-    "notes": "Notes"
+    "notes": "Notes",
+    "projectStays": "Your role can't open the projects list. The project of this expense stays as it is."
   }
 }

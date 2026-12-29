@@ -42,4 +42,24 @@ describe('Legal documents form', () => {
     const post = global.fetch.mock.calls.find(([, options]) => options?.method === 'POST');
     expect(JSON.parse(post[1].body)).toEqual({ title: 'Permit 1', document_type: 'contract', description: '', submitted_by: '', project_id: 5 });
   });
+
+  test('the search asks the API once the typing stops, and says when nothing matches', async () => {
+    jest.useFakeTimers();
+    try {
+      global.fetch = jest.fn((url) => Promise.resolve(ok({ success: true, data: url.includes('search=') ? [] : [{ id: 9, document_type: 'permit', title: 'Road', status: 'active' }] })));
+      await act(async () => root.render(<Legal />));
+      const type = (value) => act(async () => {
+        const input = container.querySelector('input[type="search"], input[placeholder*="earch"]');
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await type('pe'); await type('permit');
+      const searches = () => global.fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost').searchParams).filter((params) => params.has('search'));
+      expect(searches()).toEqual([]);
+      await act(async () => { jest.advanceTimersByTime(300); });
+      expect(searches().map((params) => [params.get('search'), params.get('search_types')])).toEqual([['permit', 'permit']]);
+      expect(container.querySelector('tbody')).toBe(null);
+      expect(container.textContent).toContain('common.states.noResults');
+    } finally { jest.useRealTimers(); }
+  });
 });

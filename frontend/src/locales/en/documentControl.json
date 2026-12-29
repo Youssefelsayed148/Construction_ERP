@@ -30,10 +30,10 @@
     "reviewDue": "Review due date",
     "confidentiality": "Confidentiality",
     "visibility": "Portal visibility",
-    "locationId": "Project location ID",
+    "locationId": "Place in the project",
     "package": "Package",
-    "originatorId": "Originator organization ID",
-    "recipientId": "Recipient organization ID",
+    "originatorId": "Issued by",
+    "recipientId": "Sent to",
     "confidentialityLevels": {
       "public": "Public",
       "internal": "Internal",
@@ -121,6 +121,7 @@
     "documentsVersionsRfisSubmittals": "Documents, versions, RFIs & submittals",
     "search2": "Search...",
     "allCategories": "All Categories",
+    "categoriesFailed": "The document categories could not be loaded.",
     "uploadDocument": "Upload Document",
     "noDocuments": "No documents.",
     "category": "Category",
@@ -156,6 +157,16 @@
     "noSubmittals": "No submittals.",
     "submittedTo": "Submitted To",
     "review": "Review",
-    "save": "Save"
+    "save": "Save",
+    "submitForReview": "Send for approval",
+    "submitted": "Sent for approval.",
+    "replace": "Replace with another document",
+    "replaceTitle": "Replace \"{title}\"",
+    "replaceHelp": "The old document is marked as superseded and must not be used any more. This cannot be undone.",
+    "replaceApprovedHelp": "This document is approved, so only approved documents can replace it.",
+    "replacement": "New document",
+    "replaceConfirm": "Replace",
+    "replaced": "Document replaced.",
+    "replacedBy": "Replaced by: {title}"
   }
 }

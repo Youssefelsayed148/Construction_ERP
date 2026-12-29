@@ -13,12 +13,13 @@
     "invoices": "Invoices & Payments",
     "legal": "Legal",
     "approvals": "Approvals",
-    "myActions": "My Actions",
+    "myActions": "My Work",
     "agentActivity": "Agent Activity",
     "settings": "Settings",
     "adminWorkspaces": "Administration",
     "cashFlow": "Cash flow",
     "deliveries": "Deliveries",
+    "warehouses": "Warehouses & transfers",
     "reservations": "Stock reservations",
     "notificationPreferences": "Notification preferences"
   },
@@ -58,5 +59,63 @@
   "notFound": {
     "title": "Page not found",
     "message": "The address may be wrong, or the page may have moved."
+  },
+  "groups": {
+    "supply": "Supply",
+    "finance": "Finance",
+    "people": "People",
+    "clients": "Clients & Legal",
+    "admin": "Administration"
+  },
+  "mobile": {
+    "label": "Quick navigation",
+    "menu": "Menu",
+    "clearSearch": "Clear search",
+    "invoices": "Invoices"
+  },
+  "topbar": {
+    "retry": "Try again",
+    "search": {
+      "open": "Open search",
+      "close": "Close search",
+      "label": "Search the system",
+      "placeholder": "Search (Ctrl+K)",
+      "results": "Search results",
+      "loading": "Searching...",
+      "empty": "Nothing found. Try another name or number.",
+      "error": "The search did not work. Check your connection and try again.",
+      "types": {
+        "project": "Projects",
+        "client": "Clients",
+        "supplier": "Suppliers",
+        "item": "Materials",
+        "invoice": "Invoices",
+        "purchase_order": "Purchase orders",
+        "work_order": "Work orders",
+        "document": "Documents",
+        "employee": "Employees"
+      }
+    },
+    "projects": {
+      "open": "Switch project",
+      "filter": "Find a project by name or code",
+      "loading": "Loading projects...",
+      "empty": "You have no projects yet.",
+      "noMatch": "No project matches.",
+      "error": "The projects did not load.",
+      "more": "Type a name to see more projects."
+    },
+    "notifications": {
+      "open": "Notifications",
+      "openUnread": "Notifications, {count} unread",
+      "title": "Notifications",
+      "unread": "Unread",
+      "readAll": "Mark all read",
+      "all": "See all notifications",
+      "loading": "Loading notifications...",
+      "empty": "No notifications yet.",
+      "error": "The notifications did not load. Try again in a moment.",
+      "markError": "The notification was not marked read. Try again."
+    }
   }
 }

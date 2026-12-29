@@ -50,6 +50,11 @@ function requireBilingualPair(nameAr, nameEn, field = 'name') {
   return { [`${field}_ar`]: a, [`${field}_en`]: e };
 }
 
+// Companies, organizations, departments and positions must have the Arabic column; it repeats the English name when only that is given.
+function arabicFilled(names, field = 'name') {
+  return { ...names, [`${field}_ar`]: names[`${field}_ar`] || names[`${field}_en`] };
+}
+
 // ---------------------------------------------------------------------------
 // Company profile (single-company settings)
 // ---------------------------------------------------------------------------
@@ -60,14 +65,14 @@ async function listCompanies(q = query) {
 
 async function upsertCompany(q, fields) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
-  const bilingual = requireBilingualPair(fields.legal_name_ar, fields.legal_name_en, 'legal_name');
-  const existing = (await q('SELECT id FROM company_profiles ORDER BY id LIMIT 1')).rows[0];
+  const bilingual = arabicFilled(requireBilingualPair(fields.legal_name_ar, fields.legal_name_en, 'legal_name'), 'legal_name');
+  const existing = (await q('SELECT * FROM company_profiles ORDER BY id LIMIT 1 FOR UPDATE')).rows[0];
+  // A field the caller did not send keeps its value.
+  const value = (key) => (fields[key] !== undefined ? fields[key] : existing?.[key]) ?? null;
   const values = {
-    cr_no: fields.cr_no ?? null, tax_id: fields.tax_id ?? null,
-    address_ar: fields.address_ar ?? null, address_en: fields.address_en ?? null,
-    fee_schedule: fields.fee_schedule ?? null, icon_url: fields.icon_url ?? null,
-    phone: fields.phone ?? null, email: fields.email ?? null,
-    currency: fields.currency || 'EGP',
+    cr_no: value('cr_no'), tax_id: value('tax_id'), address_ar: value('address_ar'), address_en: value('address_en'),
+    fee_schedule: value('fee_schedule'), icon_url: value('icon_url'), phone: value('phone'), email: value('email'),
+    currency: value('currency') || 'EGP',
   };
   if (existing) {
     await q(
@@ -115,7 +120,7 @@ async function createDepartment(q, { code, name_ar, name_en, parent_department_i
   if (!code || String(code).trim() === '') {
     throw new OrgValidationError('department code is required', 'department_code_required');
   }
-  const names = requireBilingualPair(name_ar, name_en, 'name');
+  const names = arabicFilled(requireBilingualPair(name_ar, name_en, 'name'));
   if (parent_department_id != null) {
     const parent = (await q('SELECT id FROM departments WHERE id = $1', [toNum(parent_department_id)])).rows[0];
     if (!parent) throw new OrgNotFoundError(`Department #${parent_department_id} not found`, 'department_not_found', { department_id: toNum(parent_department_id) });
@@ -132,27 +137,40 @@ async function createDepartment(q, { code, name_ar, name_en, parent_department_i
   return r.rows[0];
 }
 
+// A department sits under an existing one that is neither itself nor one of its own sub-departments.
+async function assertParentAllowed(q, id, parentId) {
+  if (parentId === id) throw new OrgValidationError('a department cannot be its own parent', 'department_parent_self', { department_id: id });
+  const above = (await q(
+    `WITH RECURSIVE up AS (
+       SELECT id, parent_department_id FROM departments WHERE id = $1
+       UNION SELECT d.id, d.parent_department_id FROM departments d JOIN up ON d.id = up.parent_department_id
+     ) SELECT id FROM up`, [parentId])).rows.map((row) => Number(row.id));
+  if (!above.length) throw new OrgNotFoundError(`Department #${parentId} not found`, 'department_not_found', { department_id: parentId });
+  if (above.includes(id)) throw new OrgValidationError('a department cannot sit under its own sub-department', 'department_parent_cycle', { department_id: id });
+}
+
 async function updateDepartment(q, id, fields = {}) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
   const existing = (await q('SELECT * FROM departments WHERE id = $1', [toNum(id)])).rows[0];
   if (!existing) throw new OrgNotFoundError(`Department #${id} not found`, 'department_not_found', { department_id: toNum(id) });
+  if (fields.parent_department_id != null) await assertParentAllowed(q, toNum(id), toNum(fields.parent_department_id));
   const sets = [];
   const params = [];
   if (fields.name_ar !== undefined || fields.name_en !== undefined) {
-    const names = requireBilingualPair(fields.name_ar ?? existing.name_ar, fields.name_en ?? existing.name_en, 'name');
+    const names = arabicFilled(requireBilingualPair(fields.name_ar ?? existing.name_ar, fields.name_en ?? existing.name_en, 'name'));
     sets.push('name_ar = $' + (params.push(names.name_ar)), 'name_en = $' + (params.push(names.name_en)));
   }
   for (const key of ['parent_department_id', 'head_user_id', 'is_active']) {
     if (fields[key] !== undefined) {
-      if (key === 'parent_department_id' && toNum(fields[key]) === toNum(id)) {
-        throw new OrgValidationError('a department cannot be its own parent', 'department_parent_self', { department_id: toNum(id) });
-      }
       sets.push(`${key} = $${params.push(key === 'is_active' ? Boolean(fields[key]) : toNum(fields[key]) ?? null)}`);
     }
   }
   if (!sets.length) return existing;
   params.push(toNum(id));
-  const r = await q(`UPDATE departments SET updated_at = now(), ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
+  const r = await q(`UPDATE departments SET updated_at = now(), ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params).catch((e) => {
+    if (e.code === '23503') throw new OrgValidationError('head_user_id or parent_department_id does not exist', 'department_ref_missing');
+    throw e;
+  });
   return r.rows[0];
 }
 
@@ -176,7 +194,7 @@ async function listJobPositions(q = query, { department_id = null } = {}) {
 async function createJobPosition(q, { code, name_ar, name_en, department_id, grade = null }) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
   if (!code || String(code).trim() === '') throw new OrgValidationError('job position code is required', 'job_position_code_required');
-  const names = requireBilingualPair(name_ar, name_en, 'name');
+  const names = arabicFilled(requireBilingualPair(name_ar, name_en, 'name'));
   if (department_id == null) throw new OrgValidationError('department_id is required', 'job_position_department_required');
   const dept = (await q('SELECT id FROM departments WHERE id = $1', [toNum(department_id)])).rows[0];
   if (!dept) throw new OrgNotFoundError(`Department #${department_id} not found`, 'department_not_found', { department_id: toNum(department_id) });
@@ -198,7 +216,7 @@ async function updateJobPosition(q, id, fields = {}) {
   const sets = [];
   const params = [];
   if (fields.name_ar !== undefined || fields.name_en !== undefined) {
-    const names = requireBilingualPair(fields.name_ar ?? existing.name_ar, fields.name_en ?? existing.name_en, 'name');
+    const names = arabicFilled(requireBilingualPair(fields.name_ar ?? existing.name_ar, fields.name_en ?? existing.name_en, 'name'));
     sets.push('name_ar = $' + (params.push(names.name_ar)), 'name_en = $' + (params.push(names.name_en)));
   }
   if (fields.department_id !== undefined) {
@@ -241,7 +259,7 @@ async function createOrganization(q, fields) {
     throw new OrgValidationError('organization code is required', 'organization_code_required');
   }
   if (!fields.org_type) throw new OrgValidationError('organization org_type is required', 'organization_type_required');
-  const names = requireBilingualPair(fields.name_ar, fields.name_en, 'name');
+  const names = arabicFilled(requireBilingualPair(fields.name_ar, fields.name_en, 'name'));
   const cols = ['code', 'name_ar', 'name_en', 'org_type'];
   const vals = [String(fields.code).trim(), names.name_ar, names.name_en, fields.org_type];
   for (const key of ['contact_person', 'phone', 'email', 'address', 'city', 'tax_id', 'payment_terms', 'classification', 'specialties', 'license_no']) {
@@ -268,7 +286,7 @@ async function updateOrganization(q, id, fields = {}) {
   const sets = [`updated_at = now()`];
   const params = [];
   if (fields.name_ar !== undefined || fields.name_en !== undefined) {
-    const names = requireBilingualPair(fields.name_ar ?? existing.name_ar, fields.name_en ?? existing.name_en, 'name');
+    const names = arabicFilled(requireBilingualPair(fields.name_ar ?? existing.name_ar, fields.name_en ?? existing.name_en, 'name'));
     sets.push(`name_ar = $${params.push(names.name_ar)}`, `name_en = $${params.push(names.name_en)}`);
   }
   for (const key of ['contact_person', 'phone', 'email', 'address', 'city', 'tax_id', 'payment_terms', 'classification', 'specialties', 'license_no', 'status']) {
@@ -453,6 +471,18 @@ async function listBankAccounts(q = query, { organization_id = null } = {}) {
        ${where} ORDER BY b.is_primary DESC, b.id`, params)).rows;
 }
 
+const blankToNull = (value) => (value == null || String(value).trim() === '' ? null : String(value).trim());
+
+function bankAccountConflict(e) {
+  if (e.code !== '23505') throw e;
+  if (e.constraint === 'uq_org_bank_accounts_primary') throw new OrgValidationError('another bank account of this organization is already the primary', 'bank_account_primary_taken');
+  throw new OrgValidationError('this account is already recorded for the organization', 'bank_account_duplicate');
+}
+
+// What anyone who may not edit the account sees, and what the audit trail keeps: the last four characters.
+const maskNumber = (value) => (value ? `•••• ${String(value).length > 4 ? String(value).slice(-4) : ''}`.trim() : value);
+const maskBankAccount = (row) => row && ({ ...row, iban: maskNumber(row.iban), account_no: maskNumber(row.account_no) });
+
 async function createBankAccount(q, { organization_id, bank_name, iban, account_no, currency = 'EGP', is_primary = false }, opts = {}) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
   if (toNum(organization_id) == null) throw new OrgValidationError('organization_id is required', 'bank_account_org_required');
@@ -460,7 +490,7 @@ async function createBankAccount(q, { organization_id, bank_name, iban, account_
   if ((iban == null || String(iban).trim() === '') && (account_no == null || String(account_no).trim() === '')) {
     throw new OrgValidationError('iban or account_no is required', 'bank_account_ident_required');
   }
-  const org = (await q('SELECT id FROM organizations WHERE id = $1', [toNum(organization_id)])).rows[0];
+  const org = (await q('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [toNum(organization_id)])).rows[0];
   if (!org) throw new OrgNotFoundError(`Organization #${organization_id} not found`, 'organization_not_found', { organization_id: toNum(organization_id) });
   const wantPrimary = Boolean(is_primary);
   return (opts.transaction || database.transaction)(async (client) => {
@@ -476,30 +506,26 @@ async function createBankAccount(q, { organization_id, bank_name, iban, account_
     const r = await cq(
       `INSERT INTO org_bank_accounts (organization_id, bank_name, iban, account_no, currency, is_primary)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [toNum(organization_id), String(bank_name).trim(), iban || null, account_no || null, currency, makePrimary]);
+      [toNum(organization_id), String(bank_name).trim(), blankToNull(iban), blankToNull(account_no), currency, makePrimary]);
     return r.rows[0];
-  }).catch((e) => {
-    if (e.code === '23505' && String(e.detail || '').includes('primary')) {
-      throw new OrgValidationError('another bank account of this organization is already the primary', 'bank_account_primary_taken', { organization_id: toNum(organization_id) });
-    }
-    throw e;
-  });
+  }).catch(bankAccountConflict);
 }
 
 async function updateBankAccount(q, id, fields = {}) {
   if (typeof q === 'object' && typeof q.query === 'function') q = q.query;
   const existing = (await q('SELECT * FROM org_bank_accounts WHERE id = $1', [toNum(id)])).rows[0];
   if (!existing) throw new OrgNotFoundError(`Bank account #${id} not found`, 'bank_account_not_found', { bank_account_id: toNum(id) });
+  const numbers = { iban: fields.iban, account_no: fields.account_no };
+  for (const key of Object.keys(numbers)) numbers[key] = numbers[key] === undefined ? existing[key] : blankToNull(numbers[key]);
+  if (!numbers.iban && !numbers.account_no) throw new OrgValidationError('iban or account_no is required', 'bank_account_ident_required');
   const sets = [];
   const params = [];
   for (const key of ['bank_name', 'iban', 'account_no', 'currency']) {
-    if (fields[key] !== undefined) {
-      sets.push(`${key} = $${params.push(fields[key])}`);
-    }
+    if (fields[key] !== undefined) sets.push(`${key} = $${params.push(key in numbers ? numbers[key] : fields[key])}`);
   }
   if (!sets.length) return existing;
   params.push(toNum(id));
-  const r = await q(`UPDATE org_bank_accounts SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
+  const r = await q(`UPDATE org_bank_accounts SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params).catch(bankAccountConflict);
   return r.rows[0];
 }
 
@@ -511,6 +537,7 @@ async function setPrimaryBankAccount(q, organization_id, id, opts = {}) {
     throw new OrgValidationError(`Bank account #${id} does not belong to organization #${organization_id}`,
       'bank_account_wrong_organization', { bank_account_id: toNum(id), organization_id: toNum(organization_id) });
   }
+  await q('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [toNum(organization_id)]);
   return (opts.transaction || database.transaction)(async (client) => {
     const cq = (t, p) => client.query(t, p);
     await cq('UPDATE org_bank_accounts SET is_primary = false WHERE organization_id = $1', [toNum(organization_id)]);
@@ -586,7 +613,7 @@ module.exports = {
   listBankAccounts,
   createBankAccount,
   updateBankAccount,
-  setPrimaryBankAccount,
+  setPrimaryBankAccount, maskBankAccount,
   listPerformanceScores,
   createPerformanceScore,
 };

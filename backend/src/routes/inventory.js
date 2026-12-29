@@ -22,7 +22,7 @@ const router = express.Router();
 
 function fail(res, e) {
   if (e && /^Insufficient stock/.test(e.message || '')) {
-    return res.status(409).json({ success: false, error: e.message, error_code: 'insufficient_stock', error_params: {} });
+    return res.status(409).json({ success: false, error: e.message, error_code: 'insufficient_stock', error_params: e.error_params || {} });
   }
   return routeFail(res, e, 'INVENTORY');
 }
@@ -68,6 +68,18 @@ const auditEvent = (req, description, entityType, entityId, action) => ({
   module: 'inventory', description, entityId, entityType,
 });
 
+// Lots with the project and the names a screen shows; the balance view holds ids only.
+async function describeLots(rows) {
+  const warehouses = new Map((await query('SELECT id, project_id, name, name_en, name_ar FROM warehouses')).rows.map((w) => [w.id, w]));
+  const ids = [...new Set(rows.map((r) => r.material_id))];
+  const items = new Map((ids.length ? (await query('SELECT id, code, name_en, name_ar, unit FROM item_master WHERE id = ANY($1::int[])', [ids])).rows : []).map((i) => [i.id, i]));
+  return rows.map((r) => {
+    const wh = warehouses.get(r.warehouse_id); const item = items.get(r.material_id);
+    return { ...r, project_id: wh?.project_id ?? null, warehouse_name: wh?.name ?? null, warehouse_name_en: wh?.name_en ?? null, warehouse_name_ar: wh?.name_ar ?? null,
+      material_code: item?.code ?? null, material_name_en: item?.name_en ?? null, material_name_ar: item?.name_ar ?? null, unit: item?.unit ?? null };
+  });
+}
+
 // --- lots ----------------------------------------------------------------------------------------
 router.get('/lots/expiring', authenticate, authorize(), async (req, res) => {
   try {
@@ -75,9 +87,7 @@ router.get('/lots/expiring', authenticate, authorize(), async (req, res) => {
     const rows = await lots.expiringLots((t, p) => query(t, p), {
       withinDays, warehouse_id: req.query.warehouse_id, material_id: req.query.material_id,
     });
-    const wh = (await query('SELECT id, project_id FROM warehouses')).rows;
-    const projectOf = new Map(wh.map((w) => [w.id, w.project_id]));
-    const scoped = scopeRows(req, rows.map((r) => ({ ...r, project_id: projectOf.get(r.warehouse_id) ?? null })));
+    const scoped = scopeRows(req, await describeLots(rows));
     res.json({ success: true, data: paginateRows(req, res, scoped, { orderBy: [{ column: 'expiry_date' }, { column: 'lot_id' }], tieBreaker: 'lot_id' }).rows, within_days: withinDays });
   } catch (e) { return fail(res, e); }
 });
@@ -88,9 +98,7 @@ router.get('/lots', authenticate, authorize(), async (req, res) => {
       warehouse_id: req.query.warehouse_id, material_id: req.query.material_id, status: req.query.status || null,
       include_empty: req.query.include_empty === 'true',
     });
-    const wh = (await query('SELECT id, project_id FROM warehouses')).rows;
-    const projectOf = new Map(wh.map((w) => [w.id, w.project_id]));
-    const scoped = scopeRows(req, rows.map((r) => ({ ...r, project_id: projectOf.get(r.warehouse_id) ?? null })));
+    const scoped = scopeRows(req, await describeLots(rows));
     res.json({ success: true, data: paginateRows(req, res, scoped, { orderBy: [{ column: 'lot_id' }], tieBreaker: 'lot_id' }).rows });
   } catch (e) { return fail(res, e); }
 });
@@ -109,8 +117,8 @@ router.post('/lots', authenticate, authorize(), async (req, res) => {
     const value = validated(Joi.object({
       warehouse_id: Joi.number().integer().required(), material_id: Joi.number().integer().required(),
       lot_number: Joi.string().max(100).required(), batch_number: Joi.string().max(100).allow('', null),
-      supplier_id: Joi.number().integer().allow(null), manufactured_date: Joi.date().iso().allow(null),
-      received_date: Joi.date().iso().allow(null), expiry_date: Joi.date().iso().allow(null), notes: Joi.string().allow('', null),
+      supplier_id: Joi.number().integer().allow(null), manufactured_date: Joi.date().iso().raw().allow(null),
+      received_date: Joi.date().iso().raw().allow(null), expiry_date: Joi.date().iso().raw().allow(null), notes: Joi.string().allow('', null),
     }), req.body, res);
     if (!value) return;
     if (!(await warehouseInScope(req, res, value.warehouse_id))) return;

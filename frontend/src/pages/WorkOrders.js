@@ -1,23 +1,20 @@
-import { apiFetch, apiResponseJson } from '../services/apiClient';
+import { projectApi as fetchApi } from '../components/project/projectApi';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
+import ConfirmDialog from '../components/common/ConfirmDialog';
+import useReasonPrompt from '../components/common/useReasonPrompt';
 import ReasonDialog from '../components/common/ReasonDialog';
 import LoadMore from '../components/common/LoadMore';
-import { ArrowLeft, Plus, Edit, Trash2, ClipboardList, CheckCircle, XCircle, Package, Wrench, Users, Calendar } from 'lucide-react';
+import { ErrorState } from '../components/common/States';
+import useLookups from '../components/project/useLookups';
+import { errorMessage } from '../utils/errorMessage';
+import { projectCan } from '../utils/projectActions';
+import { Plus, Edit, Trash2, ClipboardList, CheckCircle, XCircle, Package, Wrench, Users, Calendar } from 'lucide-react';
 import { formatCurrency, formatDate, formatPercent, localizedName } from '../utils/formatters';
+import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
-
-const headers = () => {
-  const token = localStorage.getItem('token');
-  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-};
-
-const fetchApi = (url, options) => apiFetch(url, { headers: headers(), ...options }).then(r => {
-  if (!r.ok) return r.json().then(e => { throw new Error(e.error || 'Request failed'); });
-  return apiResponseJson(r);
-});
 
 const STATUS_LABELS = {
   en: { planned: 'Planned', in_progress: 'In Progress', completed: 'Completed', cancelled: 'Cancelled' },
@@ -46,8 +43,11 @@ const DETAIL_TABS = [
 
 function WorkOrders() {
   const { id: projectId } = useParams();
-  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const linkedId = Number(params.get('item')) || null;
   const { t, locale } = useLocale();
+  const can = projectCan(projectId);
+  const [loadError, setLoadError] = useState(null);
   const [workOrders, setWorkOrders] = useState([]);
   const workOrdersLength = useRef(0);
   workOrdersLength.current = workOrders.length;
@@ -57,18 +57,21 @@ function WorkOrders() {
   const [statusFilter, setStatusFilter] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingWO, setEditingWO] = useState(null);
-  const [expandedWO, setExpandedWO] = useState(null);
+  const [expandedWO, setExpandedWO] = useState(linkedId);
   const [activeDetailTab, setActiveDetailTab] = useState('materials');
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelError, setCancelError] = useState('');
   const [cancelBusy, setCancelBusy] = useState(false);
 
-  const [phases, setPhases] = useState([]);
-  const [boqSections, setBoqSections] = useState([]);
-  const [users, setUsers] = useState([]);
+  const lookups = useLookups(projectId, {
+    phases: ['GET /projects/:id', () => fetchApi(`${API_URL}/projects/${projectId}`).then((res) => ({ data: res.data?.phases }))],
+    boqSections: ['GET /boq/sections/:projectId', () => fetchApi(`${API_URL}/boq/sections/${projectId}`)],
+    users: ['GET /work-orders/project/:projectId/assignable-people', () => fetchApi(`${API_URL}/work-orders/project/${projectId}/assignable-people?limit=200`)],
+  });
 
   const loadWorkOrders = useCallback(async ({ append = false } = {}) => {
     if (append) setLoadingMore(true); else setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       if (statusFilter) params.append('status', statusFilter);
@@ -79,26 +82,13 @@ function WorkOrders() {
         setWorkOrders(current => append ? [...current, ...(res.data || [])] : (res.data || []));
         setTotalCount(res.totalCount ?? null);
       }
-    } catch (e) { console.error(e); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); setLoadingMore(false); }
   }, [projectId, statusFilter]);
 
-  const loadRefData = useCallback(async () => {
-    try {
-      // The people lookup needs work-order edit permission; a refusal must not empty the other dropdowns.
-      fetchApi(`${API_URL}/work-orders/project/${projectId}/assignable-people?limit=200`)
-        .then(res => { if (res.success) setUsers(res.data || []); })
-        .catch((e) => console.error(e));
-      const [phRes, boqRes] = await Promise.all([
-        fetchApi(`${API_URL}/projects/${projectId}`),
-        fetchApi(`${API_URL}/boq/sections/${projectId}`)
-      ]);
-      if (phRes.success) setPhases(phRes.data?.phases || phRes.phases || []);
-      if (boqRes.success) setBoqSections(boqRes.data || []);
-    } catch (e) { console.error(e); }
-  }, [projectId]);
-
   useEffect(() => { loadWorkOrders(); }, [loadWorkOrders]);
+  // A link to one work order opens its details.
+  useEffect(() => { if (linkedId) setExpandedWO(linkedId); }, [linkedId]);
 
   const statusLabel = (s) => STATUS_LABELS[locale]?.[s] || s;
   const woTitle = (wo) => localizedName(wo, locale, 'title');
@@ -119,7 +109,7 @@ function WorkOrders() {
       if (expandedWO === cancelTarget.id) setExpandedWO(null);
       setCancelTarget(null);
       loadWorkOrders();
-    } catch (e) { setCancelError(e.message); }
+    } catch (e) { setCancelError(errorMessage(e, t)); }
     finally { setCancelBusy(false); }
   };
 
@@ -137,25 +127,12 @@ function WorkOrders() {
 
   return (
     <div className="page-container">
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <button className="btn" onClick={() => navigate(`/projects/${projectId}`)}>
-            <ArrowLeft size={16} />
-          </button>
-          <div>
-            <h1>{t('common.nav.workOrders')}</h1>
-            <p style={{ color: 'var(--color-text-secondary)' }}>
-              {t('workorders.system.workOrdersForProject')}
-            </p>
-          </div>
-        </div>
-        <button className="btn btn-primary" onClick={() => { setEditingWO(null); setShowCreateModal(true); loadRefData(); }}>
+      <div className="project-page-actions">
+        {can('POST /work-orders') && <button className="btn btn-primary" onClick={() => { setEditingWO(null); setShowCreateModal(true); lookups.load(); }}>
           <Plus size={16} />
           {t('workorders.system.newWorkOrder')}
-        </button>
+        </button>}
       </div>
-
-      <div className="level-line" />
 
       <div className="stats-grid">
         <div className="stat-card">
@@ -189,11 +166,12 @@ function WorkOrders() {
         ))}
       </div>
 
+      {loadError && !loading && <ErrorState message={errorMessage(loadError, t)} onRetry={() => loadWorkOrders()} />}
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>
           <span className="spinner" />
         </div>
-      ) : workOrders.length === 0 ? (
+      ) : workOrders.length === 0 ? !loadError && (
         <div className="card" style={{ textAlign: 'center', padding: '60px' }}>
           <ClipboardList size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '16px' }} />
           <p style={{ color: 'var(--color-text-secondary)' }}>
@@ -203,7 +181,7 @@ function WorkOrders() {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {workOrders.map(wo => (
-            <div key={wo.id}>
+            <div key={wo.id} data-item-id={wo.id}>
               <div className="card" style={{ marginBottom: '0' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
                   <div style={{ flex: 1, minWidth: '200px' }}>
@@ -245,10 +223,10 @@ function WorkOrders() {
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                    <button className="btn" style={{ padding: '6px 12px' }} onClick={() => { setEditingWO(wo); setShowCreateModal(true); loadRefData(); }}>
+                    {can('PUT /work-orders/:id') && <button className="btn" style={{ padding: '6px 12px' }} onClick={() => { setEditingWO(wo); setShowCreateModal(true); lookups.load(); }} aria-label={t('workorders.system.editWorkOrder')} title={t('workorders.system.editWorkOrder')}>
                       <Edit size={14} />
-                    </button>
-                    {wo.status !== 'cancelled' && (
+                    </button>}
+                    {wo.status !== 'cancelled' && can('DELETE /work-orders/:id') && (
                       <button className="btn btn-danger" style={{ padding: '6px 12px' }} title={t('workorders.cancel.action')} aria-label={t('workorders.cancel.action')} onClick={() => { setCancelError(''); setCancelTarget(wo); }}>
                         <Trash2 size={14} />
                       </button>
@@ -271,7 +249,6 @@ function WorkOrders() {
                   activeTab={activeDetailTab}
                   setActiveTab={setActiveDetailTab}
                   loadWorkOrders={loadWorkOrders}
-                  users={users}
                 />
               )}
             </div>
@@ -295,9 +272,7 @@ function WorkOrders() {
         <WorkOrderModal
           wo={editingWO}
           projectId={projectId}
-          phases={phases}
-          boqSections={boqSections}
-          users={users}
+          lookups={lookups}
           locale={locale}
           t={t}
           onClose={() => { setShowCreateModal(false); setEditingWO(null); }}
@@ -308,7 +283,7 @@ function WorkOrders() {
   );
 }
 
-function WODetail({ wo, projectId, locale, t, activeTab, setActiveTab, loadWorkOrders, users }) {
+function WODetail({ wo, projectId, locale, t, activeTab, setActiveTab, loadWorkOrders }) {
   return (
     <div className="card" style={{ borderTop: '2px solid var(--color-accent)', marginTop: '0', borderTopLeftRadius: '0', borderTopRightRadius: '0' }}>
       <div style={{ display: 'flex', gap: '4px', marginBottom: '16px', borderBottom: '1px solid var(--color-surface-raised)', flexWrap: 'wrap' }}>
@@ -346,28 +321,20 @@ function WOMaterialsTab({ wo, projectId, locale, t }) {
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [items, setItems] = useState([]);
-  const [warehouses, setWarehouses] = useState([]);
+  const [loadError, setLoadError] = useState(null);
+  const lookups = useLookups(projectId, {
+    items: ['GET /items', () => fetchApi(`${API_URL}/items?limit=500`)],
+    warehouses: ['GET /warehouses', () => fetchApi(`${API_URL}/warehouses?limit=200`)],
+  });
 
   const loadMaterials = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadError(null);
     try {
       const res = await fetchApi(`${API_URL}/work-orders/${wo.id}/materials`);
       if (res.success) setMaterials(res.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); }
   }, [wo.id]);
-
-  const loadRefData = useCallback(async () => {
-    try {
-      const [itRes, whRes] = await Promise.all([
-        fetchApi(`${API_URL}/items?limit=500`),
-        fetchApi(`${API_URL}/warehouses?limit=200`)
-      ]);
-      if (itRes.success) setItems(itRes.data || []);
-      if (whRes.success) setWarehouses(whRes.data || []);
-    } catch (e) { console.error(e); }
-  }, []);
 
   useEffect(() => { loadMaterials(); }, [loadMaterials]);
 
@@ -376,17 +343,17 @@ function WOMaterialsTab({ wo, projectId, locale, t }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' }}>
-        <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => { setShowForm(true); loadRefData(); }}>
+        {lookups.lists.items && projectCan(projectId)('POST /work-orders/:id/materials') && <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => { setShowForm(true); lookups.load(); }}>
           <Plus size={14} />
           {t('workorders.system.issueMaterial')}
-        </button>
+        </button>}
       </div>
 
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '30px' }}>
           <span className="spinner" />
         </div>
-      ) : materials.length === 0 ? (
+      ) : loadError ? <ErrorState message={errorMessage(loadError, t)} onRetry={loadMaterials} /> : materials.length === 0 ? (
         <p style={{ color: 'var(--color-text-secondary)', textAlign: 'center', padding: '20px' }}>
           {t('workorders.system.noMaterialsIssuedYet')}
         </p>
@@ -422,8 +389,10 @@ function WOMaterialsTab({ wo, projectId, locale, t }) {
       {showForm && (
         <WOMaterialFormModal
           wo={wo}
-          items={items}
-          warehouses={warehouses}
+          items={lookups.lists.items || []}
+          warehouses={lookups.lists.warehouses}
+          lookupsFailed={lookups.failed}
+          onRetryLookups={lookups.load}
           locale={locale}
           t={t}
           onClose={() => setShowForm(false)}
@@ -434,7 +403,7 @@ function WOMaterialsTab({ wo, projectId, locale, t }) {
   );
 }
 
-export function WOMaterialFormModal({ wo, items, warehouses, locale, t, onClose, onSave }) {
+export function WOMaterialFormModal({ wo, items, warehouses, lookupsFailed, onRetryLookups, locale, t, onClose, onSave }) {
   const [form, setForm] = useState({
     item_id: '',
     planned_quantity: '',
@@ -460,7 +429,7 @@ export function WOMaterialFormModal({ wo, items, warehouses, locale, t, onClose,
       const res = await fetchApi(`${API_URL}/work-orders/${wo.id}/materials`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -495,7 +464,7 @@ export function WOMaterialFormModal({ wo, items, warehouses, locale, t, onClose,
                   <input className="form-input" type="number" step="0.01" min="0" value={form.actual_quantity} onChange={e => handleChange('actual_quantity', e.target.value)} />
                 </div>
               </div>
-              <div className="responsive-grid responsive-grid--one" style={{ gap: '16px' }}>
+              {warehouses && <div className="responsive-grid responsive-grid--one" style={{ gap: '16px' }}>
                 <div className="form-group">
                   <label className="form-label">{t('workorders.system.warehouse')}</label>
                   <select className="form-select" value={form.warehouse_id} onChange={e => handleChange('warehouse_id', e.target.value)}>
@@ -505,7 +474,8 @@ export function WOMaterialFormModal({ wo, items, warehouses, locale, t, onClose,
                     ))}
                   </select>
                 </div>
-              </div>
+              </div>}
+              {lookupsFailed && <ErrorState onRetry={onRetryLookups} />}
               {error && <div className="alert alert-danger">{error}</div>}
             </div>
           </form>
@@ -523,15 +493,16 @@ export function WOMaterialFormModal({ wo, items, warehouses, locale, t, onClose,
 
 function WOLaborTab({ wo, projectId, locale, t }) {
   const [entries, setEntries] = useState([]);
+  const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
 
   const loadEntries = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadError(null);
     try {
       const res = await fetchApi(`${API_URL}/work-orders/${wo.id}/labor`);
       if (res.success) setEntries(res.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); }
   }, [wo.id]);
 
@@ -542,17 +513,17 @@ function WOLaborTab({ wo, projectId, locale, t }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' }}>
-        <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => setShowForm(true)}>
+        {projectCan(projectId)('POST /work-orders/:id/labor') && <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => setShowForm(true)}>
           <Plus size={14} />
           {t('workorders.system.recordLabor')}
-        </button>
+        </button>}
       </div>
 
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '30px' }}>
           <span className="spinner" />
         </div>
-      ) : entries.length === 0 ? (
+      ) : loadError ? <ErrorState message={errorMessage(loadError, t)} onRetry={loadEntries} /> : entries.length === 0 ? (
         <p style={{ color: 'var(--color-text-secondary)', textAlign: 'center', padding: '20px' }}>
           {t('workorders.system.noLaborEntriesRecorded')}
         </p>
@@ -620,7 +591,7 @@ function WOLaborFormModal({ wo, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/work-orders/${wo.id}/labor`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -673,25 +644,19 @@ function WOLaborFormModal({ wo, locale, t, onClose, onSave }) {
 
 function WOEquipmentTab({ wo, projectId, locale, t }) {
   const [entries, setEntries] = useState([]);
+  const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [equipment, setEquipment] = useState([]);
+  const lookups = useLookups(projectId, { equipment: ['GET /assets', () => fetchApi(`${API_URL}/assets?limit=200`)] });
 
   const loadEntries = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadError(null);
     try {
       const res = await fetchApi(`${API_URL}/work-orders/${wo.id}/equipment`);
       if (res.success) setEntries(res.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); }
   }, [wo.id]);
-
-  const loadEquipment = useCallback(async () => {
-    try {
-      const res = await fetchApi(`${API_URL}/assets?limit=200`);
-      if (res.success) setEquipment(res.data || []);
-    } catch (e) { console.error(e); }
-  }, []);
 
   useEffect(() => { loadEntries(); }, [loadEntries]);
 
@@ -700,17 +665,17 @@ function WOEquipmentTab({ wo, projectId, locale, t }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' }}>
-        <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => { setShowForm(true); loadEquipment(); }}>
+        {lookups.lists.equipment && projectCan(projectId)('POST /work-orders/:id/equipment') && <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => { setShowForm(true); lookups.load(); }}>
           <Plus size={14} />
           {t('workorders.system.recordEquipment')}
-        </button>
+        </button>}
       </div>
 
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '30px' }}>
           <span className="spinner" />
         </div>
-      ) : entries.length === 0 ? (
+      ) : loadError ? <ErrorState message={errorMessage(loadError, t)} onRetry={loadEntries} /> : entries.length === 0 ? (
         <p style={{ color: 'var(--color-text-secondary)', textAlign: 'center', padding: '20px' }}>
           {t('workorders.system.noEquipmentEntriesRecorded')}
         </p>
@@ -744,7 +709,9 @@ function WOEquipmentTab({ wo, projectId, locale, t }) {
       {showForm && (
         <WOEquipmentFormModal
           wo={wo}
-          equipment={equipment}
+          equipment={lookups.lists.equipment || []}
+          lookupsFailed={lookups.failed}
+          onRetryLookups={lookups.load}
           locale={locale}
           t={t}
           onClose={() => setShowForm(false)}
@@ -755,7 +722,7 @@ function WOEquipmentTab({ wo, projectId, locale, t }) {
   );
 }
 
-function WOEquipmentFormModal({ wo, equipment, locale, t, onClose, onSave }) {
+function WOEquipmentFormModal({ wo, equipment, lookupsFailed, onRetryLookups, locale, t, onClose, onSave }) {
   const [form, setForm] = useState({
     equipment_id: '',
     hours: '',
@@ -781,7 +748,7 @@ function WOEquipmentFormModal({ wo, equipment, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/work-orders/${wo.id}/equipment`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -820,6 +787,7 @@ function WOEquipmentFormModal({ wo, equipment, locale, t, onClose, onSave }) {
                   <input className="form-input" type="date" value={form.work_date} onChange={e => handleChange('work_date', e.target.value)} required />
                 </div>
               </div>
+              {lookupsFailed && <ErrorState onRetry={onRetryLookups} />}
               {error && <div className="alert alert-danger">{error}</div>}
             </div>
           </form>
@@ -835,62 +803,55 @@ function WOEquipmentFormModal({ wo, equipment, locale, t, onClose, onSave }) {
   );
 }
 
-function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
+export function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
   const [completions, setCompletions] = useState([]);
+  const [loadError, setLoadError] = useState(null);
+  const can = projectCan(projectId);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [boqItems, setBoqItems] = useState([]);
+  const [deciding, setDeciding] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const { withReason, reasonDialog } = useReasonPrompt();
+  const lookups = useLookups(projectId, { boqItems: ['GET /boq/items/:projectId', () => fetchApi(`${API_URL}/boq/items/${projectId}?limit=500`)] });
 
   const loadCompletions = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadError(null);
     try {
       const res = await fetchApi(`${API_URL}/work-orders/${wo.id}/completions`);
       if (res.success) setCompletions(res.data || []);
-    } catch (e) { console.error(e); }
+    } catch (e) { setLoadError(e); }
     finally { setLoading(false); }
   }, [wo.id]);
 
-  const loadBoqItems = useCallback(async () => {
-    try {
-      const res = await fetchApi(`${API_URL}/boq/items/${projectId}`);
-      if (res.success) setBoqItems(res.data || []);
-    } catch (e) { console.error(e); }
-  }, [projectId]);
-
   useEffect(() => { loadCompletions(); }, [loadCompletions]);
 
-  const boqItemDesc = (c) => localizedName(c, locale, 'boq_item_description');
+  const boqItemDesc = (c) => [c.boq_item_code, localizedName(c, locale, 'boq_item_description')].filter(Boolean).join(' - ');
 
-  const handleVerify = async (compId) => {
+  const decide = async (status, comment) => {
+    const { comp } = deciding;
+    setBusy(true);
     try {
-      await fetchApi(`${API_URL}/work-orders/${wo.id}/completions/${compId}/verify`, { method: 'PUT', body: JSON.stringify({ status: 'verified' }) });
-      loadCompletions();
+      await withReason((extra) => fetchApi(`${API_URL}/work-orders/${wo.id}/completions/${comp.id}/verify`, { method: 'PUT', body: JSON.stringify({ status, ...(comment ? { comment } : {}), ...extra }) }));
       loadWorkOrders();
-    } catch (e) { alert(e.message); }
+    } catch (e) { notifyError(errorMessage(e, t)); }
+    finally { setBusy(false); setDeciding(null); loadCompletions(); }
   };
-
-  const handleReject = async (compId) => {
-    try {
-      await fetchApi(`${API_URL}/work-orders/${wo.id}/completions/${compId}/verify`, { method: 'PUT', body: JSON.stringify({ status: 'rejected' }) });
-      loadCompletions();
-      loadWorkOrders();
-    } catch (e) { alert(e.message); }
-  };
+  const decidingText = deciding && `${boqItemDesc(deciding.comp)}: ${deciding.comp.quantity_completed}`;
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' }}>
-        <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => { setShowForm(true); loadBoqItems(); }}>
+        {lookups.lists.boqItems && can('POST /work-orders/:id/completions') && <button className="btn btn-primary" style={{ padding: '6px 14px', fontSize: '13px' }} onClick={() => { setShowForm(true); lookups.load(); }}>
           <Plus size={14} />
           {t('workorders.system.recordCompletion')}
-        </button>
+        </button>}
       </div>
 
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '30px' }}>
           <span className="spinner" />
         </div>
-      ) : completions.length === 0 ? (
+      ) : loadError ? <ErrorState message={errorMessage(loadError, t)} onRetry={loadCompletions} /> : completions.length === 0 ? (
         <p style={{ color: 'var(--color-text-secondary)', textAlign: 'center', padding: '20px' }}>
           {t('workorders.system.noCompletionsRecordedYet')}
         </p>
@@ -923,18 +884,19 @@ function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
                   </td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {comp.status === 'pending' && (
+                      {comp.can_decide && can('PUT /work-orders/:woId/completions/:compId/verify') && (
                         <>
-                          <button className="btn btn-success" style={{ padding: '4px 10px', fontSize: '12px' }} onClick={() => handleVerify(comp.id)}>
+                          <button className="btn btn-success" style={{ padding: '4px 10px', fontSize: '12px' }} disabled={busy} onClick={() => setDeciding({ comp, status: 'verified' })}>
                             <CheckCircle size={12} />
                             {t('workorders.system.verify')}
                           </button>
-                          <button className="btn btn-danger" style={{ padding: '4px 10px', fontSize: '12px' }} onClick={() => handleReject(comp.id)}>
+                          <button className="btn btn-danger" style={{ padding: '4px 10px', fontSize: '12px' }} disabled={busy} onClick={() => setDeciding({ comp, status: 'rejected' })}>
                             <XCircle size={12} />
                             {t('workorders.system.reject')}
                           </button>
                         </>
                       )}
+                      {comp.recorded_by_me && !comp.can_decide && !['verified', 'rejected'].includes(comp.status) && <span className="form-hint">{t('workorders.system.recordedByYou')}</span>}
                     </div>
                   </td>
                 </tr>
@@ -947,18 +909,25 @@ function WOCompletionsTab({ wo, projectId, locale, t, loadWorkOrders }) {
       {showForm && (
         <WOCompletionFormModal
           wo={wo}
-          boqItems={boqItems}
+          boqItems={lookups.lists.boqItems || []}
+          lookupsFailed={lookups.failed}
+          onRetryLookups={lookups.load}
           locale={locale}
           t={t}
           onClose={() => setShowForm(false)}
           onSave={() => { loadCompletions(); loadWorkOrders(); }}
         />
       )}
+      <ConfirmDialog open={deciding?.status === 'verified' && !busy} title={t('workorders.system.verifyTitle')} message={`${decidingText}. ${t('workorders.system.decisionFinal')}`}
+        confirmLabel={t('workorders.system.verify')} onConfirm={() => decide('verified')} onCancel={() => setDeciding(null)} />
+      <ReasonDialog open={deciding?.status === 'rejected' && !busy} title={t('workorders.system.rejectTitle')} message={`${decidingText}. ${t('workorders.system.decisionFinal')}`}
+        confirmLabel={t('workorders.system.reject')} onConfirm={(reason) => decide('rejected', reason)} onCancel={() => setDeciding(null)} />
+      {reasonDialog}
     </div>
   );
 }
 
-function WOCompletionFormModal({ wo, boqItems, locale, t, onClose, onSave }) {
+function WOCompletionFormModal({ wo, boqItems, lookupsFailed, onRetryLookups, locale, t, onClose, onSave }) {
   const [form, setForm] = useState({
     boq_item_id: '',
     quantity_completed: '',
@@ -982,7 +951,7 @@ function WOCompletionFormModal({ wo, boqItems, locale, t, onClose, onSave }) {
       const res = await fetchApi(`${API_URL}/work-orders/${wo.id}/completions`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -1022,6 +991,7 @@ function WOCompletionFormModal({ wo, boqItems, locale, t, onClose, onSave }) {
                   <input className="form-input" type="date" value={form.completion_date} onChange={e => handleChange('completion_date', e.target.value)} required />
                 </div>
               </div>
+              {lookupsFailed && <ErrorState onRetry={onRetryLookups} />}
               {error && <div className="alert alert-danger">{error}</div>}
             </div>
           </form>
@@ -1037,8 +1007,10 @@ function WOCompletionFormModal({ wo, boqItems, locale, t, onClose, onSave }) {
   );
 }
 
-function WorkOrderModal({ wo, projectId, phases, boqSections, users, locale, t, onClose, onSave }) {
+function WorkOrderModal({ wo, projectId, lookups, locale, t, onClose, onSave }) {
   const isEdit = !!wo && !!wo.id;
+  // A list the user may not read is null: its field is left out and an edited order keeps the value it has.
+  const { phases, boqSections, users } = lookups.lists;
   const [form, setForm] = useState({
     title_en: wo?.title_en || '',
     title_ar: wo?.title_ar || '',
@@ -1079,7 +1051,7 @@ function WorkOrderModal({ wo, projectId, phases, boqSections, users, locale, t, 
       const res = await fetchApi(url, { method, body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else { setError(res.error || 'Save failed'); }
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(errorMessage(e, t)); }
     finally { setSaving(false); }
   };
 
@@ -1111,7 +1083,7 @@ function WorkOrderModal({ wo, projectId, phases, boqSections, users, locale, t, 
                 </div>
               </div>
               <div className="responsive-grid responsive-grid--two" style={{ gap: '16px' }}>
-                <div className="form-group">
+                {phases && <div className="form-group">
                   <label className="form-label">{t('workorders.system.phase')}</label>
                   <select className="form-select" value={form.phase_id} onChange={e => handleChange('phase_id', e.target.value)}>
                     <option value="">{t('workorders.system.select')}</option>
@@ -1119,8 +1091,8 @@ function WorkOrderModal({ wo, projectId, phases, boqSections, users, locale, t, 
                       <option key={p.id} value={p.id}>{phaseLabel(p)}</option>
                     ))}
                   </select>
-                </div>
-                <div className="form-group">
+                </div>}
+                {boqSections && <div className="form-group">
                   <label className="form-label">{t('workorders.system.boqSection')}</label>
                   <select className="form-select" value={form.boq_section_id} onChange={e => handleChange('boq_section_id', e.target.value)}>
                     <option value="">{t('workorders.system.select')}</option>
@@ -1128,7 +1100,7 @@ function WorkOrderModal({ wo, projectId, phases, boqSections, users, locale, t, 
                       <option key={s.id} value={s.id}>{s.code || ''} - {localizedName(s, locale)}</option>
                     ))}
                   </select>
-                </div>
+                </div>}
               </div>
               <div className="responsive-grid responsive-grid--three" style={{ gap: '16px' }}>
                 <div className="form-group">
@@ -1139,7 +1111,7 @@ function WorkOrderModal({ wo, projectId, phases, boqSections, users, locale, t, 
                   <label className="form-label">{t('workorders.system.plannedEnd')}</label>
                   <input className="form-input" type="date" value={form.planned_end_date} onChange={e => handleChange('planned_end_date', e.target.value)} />
                 </div>
-                <div className="form-group">
+                {users && <div className="form-group">
                   <label className="form-label">{t('workorders.system.assignedTo')}</label>
                   <select className="form-select" value={form.assigned_to} onChange={e => handleChange('assigned_to', e.target.value)}>
                     <option value="">{t('workorders.system.select')}</option>
@@ -1151,7 +1123,7 @@ function WorkOrderModal({ wo, projectId, phases, boqSections, users, locale, t, 
                       <option value={wo.assigned_to}>{wo.assigned_to_name || wo.assigned_to}</option>
                     )}
                   </select>
-                </div>
+                </div>}
               </div>
               <div className="form-group">
                 <label className="form-label">{t('workorders.system.description')}</label>
@@ -1161,6 +1133,7 @@ function WorkOrderModal({ wo, projectId, phases, boqSections, users, locale, t, 
                 <label className="form-label">{t('common.notes')}</label>
                 <textarea className="form-textarea" value={form.notes} onChange={e => handleChange('notes', e.target.value)} />
               </div>
+              {lookups.failed && <ErrorState onRetry={lookups.load} />}
               {error && <div className="alert alert-danger">{error}</div>}
             </div>
           </form>

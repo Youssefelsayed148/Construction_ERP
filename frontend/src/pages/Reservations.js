@@ -5,6 +5,9 @@ import { authService } from '../services/api';
 import { formatNumber, formatDate, localizedName } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
 import { translateStatus } from '../i18n/enums';
+import { can } from '../utils/access';
+import { ErrorState } from '../components/common/States';
+import { useSideList } from './company/shared';
 import { CalendarClock, PackageCheck, RefreshCw } from 'lucide-react';
 
 // Stock reservations (routes/warehouses.js): reserved stock subtracts from
@@ -12,30 +15,27 @@ import { CalendarClock, PackageCheck, RefreshCw } from 'lucide-react';
 // release are warehouse-module writes (policy.js is the enforcement point).
 const RESERVATION_STATUSES = ['active', 'released'];
 
-export function canManageReservations(user) {
-  const permissions = user?.policy_permissions;
-  if (!Array.isArray(permissions)) return false;
-  return permissions.some((grant) => grant.action === '*'
-    || ((grant.module === '*' || grant.module === 'warehouses') && (grant.action === 'create' || grant.action === '*')));
-}
+// Creating and releasing are both POSTs of the warehouses module; the material is chosen from the items.
+export const canManageReservations = (user) => can(user, 'warehouses', 'create') && can(user, 'items');
 
 function Reservations() {
   const { t, locale } = useLocale();
   const [rows, setRows] = useState([]);
-  const [materials, setMaterials] = useState(null);
-  const [warehouses, setWarehouses] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [form, setForm] = useState({ material_id: '', quantity: '', warehouse_id: '', expires_at: '' });
   const canManage = canManageReservations(authService.getCurrentUser());
+  const { rows: materials, error: materialsError, reload: reloadMaterials } = useSideList('/items?limit=1000&offset=0', canManage);
+  const { rows: warehouses, error: warehousesError, reload: reloadWarehouses } = useSideList('/warehouses?limit=1000&offset=0', canManage);
 
   const get = useCallback(async (path) => apiJson(apiUrl(path), { headers: { 'Content-Type': 'application/json' } }), []);
 
   const load = useCallback(async (nextStatus) => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const filter = nextStatus !== undefined ? nextStatus : statusFilter;
       const query = filter ? `?status=${encodeURIComponent(filter)}` : '';
@@ -43,21 +43,13 @@ function Reservations() {
       setRows(body?.data?.data || []);
     } catch (e) {
       setRows([]);
-      setError(e);
+      setLoadError(e);
     } finally {
       setLoading(false);
     }
   }, [get, statusFilter]);
 
   useEffect(() => { load(); }, [load]);
-
-  useEffect(() => {
-    (async () => {
-      if (!canManage) return;
-      try { setMaterials((await get('/items?limit=200&offset=0'))?.data?.data || []); } catch { setMaterials([]); }
-      try { setWarehouses((await get('/warehouses?limit=200&offset=0'))?.data?.data || []); } catch { setWarehouses([]); }
-    })();
-  }, [canManage, get]);
 
   const changeFilter = (next) => {
     setStatusFilter(next);
@@ -128,60 +120,62 @@ function Reservations() {
           <label>{t('inventory.reservations.material')}
             <select required value={form.material_id} onChange={(e) => setForm({ ...form, material_id: e.target.value })}>
               <option value="">{t('common.select')}</option>
-              {(materials || []).map((m) => <option key={m.id} value={m.id}>{m.code} — {localizedName(m, locale)}</option>)}
+              {materials.map((m) => <option key={m.id} value={m.id}>{m.code} — {localizedName(m, locale)}</option>)}
             </select>
           </label>
           <label>{t('inventory.reservations.quantity')}
-            <input required type="number" min="0.001" step="0.001" value={form.quantity}
+            <input required type="number" inputMode="decimal" min="0.001" step="0.001" value={form.quantity}
               onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
           </label>
           <label>{t('inventory.reservations.warehouse')}
             <select value={form.warehouse_id} onChange={(e) => setForm({ ...form, warehouse_id: e.target.value })}>
               <option value="">{t('inventory.reservations.noWarehouse')}</option>
-              {(warehouses || []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{localizedName(w, locale)}</option>)}
             </select>
           </label>
           <label>{t('inventory.reservations.expiresAt')}
             <input type="date" value={form.expires_at} onChange={(e) => setForm({ ...form, expires_at: e.target.value })} />
           </label>
-          <button className="btn btn-primary" disabled={busy === 'create' || !materials}>
+          {(materialsError || warehousesError) && <ErrorState message={errorMessage(materialsError || warehousesError, t)} onRetry={() => { if (materialsError) reloadMaterials(); if (warehousesError) reloadWarehouses(); }} />}
+          <button className="btn btn-primary" disabled={busy === 'create' || !materials.length}>
             <PackageCheck size={16} /> {t('inventory.reservations.reserve')}
           </button>
         </form>
       )}
 
       {error && <div className="alert alert-danger" role="alert" style={{ marginTop: 16 }}>{errorMessage(error, t)}</div>}
+      {loadError && <ErrorState message={errorMessage(loadError, t)} onRetry={() => load()} />}
 
       {loading ? (
         <div className="card" style={{ padding: 40, textAlign: 'center' }} role="status" aria-busy="true"><span className="spinner" /><span className="sr-only">{t('common.loading')}</span></div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 ? !loadError && (
         <div className="card" style={{ textAlign: 'center', padding: 32, color: 'var(--color-text-secondary)' }}>
           <PackageCheck size={32} style={{ marginBottom: 8 }} />
           <p>{t('inventory.reservations.empty')}</p>
         </div>
       ) : (
         <div className="table-container">
-          <table className="table">
-            <thead><tr>
-              <th>{t('inventory.reservations.material')}</th>
-              <th>{t('common.quantity')}</th>
-              <th>{t('inventory.reservations.project')}</th>
-              <th>{t('common.status')}</th>
-              <th>{t('inventory.reservations.expiresAt')}</th>
-              <th>{t('inventory.reservations.createdAt')}</th>
-              {canManage && <th>{t('common.actions')}</th>}
+          <table className="table table-cards" role="table">
+            <thead><tr role="row">
+              <th role="columnheader">{t('inventory.reservations.material')}</th>
+              <th role="columnheader">{t('common.quantity')}</th>
+              <th role="columnheader">{t('inventory.reservations.project')}</th>
+              <th role="columnheader">{t('common.status')}</th>
+              <th role="columnheader">{t('inventory.reservations.expiresAt')}</th>
+              <th role="columnheader">{t('inventory.reservations.createdAt')}</th>
+              {canManage && <th role="columnheader">{t('common.actions')}</th>}
             </tr></thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>{row.material_code ? `${row.material_code} — ` : ''}{localizedName(row, locale, ['material_name'])}</td>
-                  <td>{formatNumber(row.quantity, { decimals: 3 })}</td>
-                  <td>{row.project_name || t('inventory.reservations.noProject')}</td>
-                  <td>{translateStatus(t, row.status)}</td>
-                  <td>{row.expires_at ? formatDate(row.expires_at) : t('inventory.reservations.noExpiry')}</td>
-                  <td>{formatDate(row.created_at)}</td>
+                <tr role="row" key={row.id} data-item-id={row.id}>
+                  <td role="cell" className="cell-title">{row.material_code ? `${row.material_code} — ` : ''}{localizedName(row, locale, ['material_name'])}</td>
+                  <td role="cell" data-label={t('common.quantity')}>{formatNumber(row.quantity, { decimals: 3 })}</td>
+                  <td role="cell" data-label={t('inventory.reservations.project')}>{row.project_name || t('inventory.reservations.noProject')}</td>
+                  <td role="cell" data-label={t('common.status')}>{translateStatus(t, row.status)}</td>
+                  <td role="cell" data-label={t('inventory.reservations.expiresAt')}>{row.expires_at ? formatDate(row.expires_at) : t('inventory.reservations.noExpiry')}</td>
+                  <td role="cell" data-label={t('inventory.reservations.createdAt')}>{formatDate(row.created_at)}</td>
                   {canManage && (
-                    <td>
+                    <td role="cell" className="cell-actions">
                       {row.status === 'active' && (
                         <button className="btn btn-sm" disabled={busy === `release:${row.id}`}
                           onClick={() => release(row)}>

@@ -384,8 +384,15 @@ describe('consultant dashboard (zero-safe widgets)', () => {
     await q(`INSERT INTO project_documents (id, project_id, category_id, title, document_type, status, portal_visibility) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [1, 1, 7, 'Drawing Rev C', 'drawing', 'approved', 'consultant']);
     await q(`INSERT INTO document_categories (id, code) VALUES ($1,$2)`, [7, 'drawings']);
 
+    for (const [id, status, revision] of [[1, 'submitted', 1], [2, 'consultant_coordinator', 2], [3, 'closed', 1]]) {
+      await q('INSERT INTO project_submittals (id, submittal_number, project_id, title, status, revision_number) VALUES ($1,$2,$3,$4,$5,$6)', [id, `SUB-${id}`, 1, 'Mix design', status, revision]);
+    }
+
     const dash = await engine.consultantDashboard(q, CONSULTANT, { project_id: 1 });
     expect(dash.overall_progress.percent).toBe(25); // 50 / 200
+    // The review form needs the current stage and revision; a submittal still with the contractor is not listed.
+    expect(dash.rfis_awaiting_response.items[0]).toMatchObject({ id: 2, status: 'open', revision: 1 });
+    expect(dash.submittals_awaiting_review.items).toEqual([{ id: 2, submittal_number: 'SUB-2', title: 'Mix design', status: 'consultant_coordinator', revision: 2 }]);
     expect(dash.milestones.achieved).toBe(1);
     expect(dash.todays_inspections.count).toBe(1);
     expect(dash.rfis_awaiting_response.count).toBe(1);

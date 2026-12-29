@@ -113,6 +113,7 @@
     "format": "Enter a valid value.",
     "min": "The value is below the allowed minimum.",
     "max": "The value is above the allowed maximum.",
+    "wholeNumber": "Enter a whole number.",
     "invalid": "This field is invalid."
   },
   "upload": {
@@ -179,5 +180,6 @@
   "actionsMenu": {
     "sendForApproval": "Send for approval",
     "sentForApproval": "Sent for approval."
-  }
+  },
+  "more": "More"
 }

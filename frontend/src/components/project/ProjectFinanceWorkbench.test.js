@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProjectFinanceWorkbench from './ProjectFinanceWorkbench';
+import { signInAs } from '../../testUtils/session';
 
 jest.mock('../../hooks/useLocale', () => ({ useLocale: () => ({ t: (key) => key, locale: 'en' }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -16,6 +17,7 @@ const COMMERCIAL_USER = { id: 5, name: 'Demo Commercial', role: 'commercial_mana
 describe('ProjectFinanceWorkbench', () => {
   let container; let root; let previousFetch;
   beforeEach(() => {
+    signInAs();
     previousFetch = global.fetch;
     global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ success: true, data: [] }) }));
     window.localStorage.setItem('token', 'test-token');
@@ -70,7 +72,7 @@ describe('ProjectFinanceWorkbench', () => {
   });
 
   test('requests a retention release against a named certificate and lets an approver approve it', async () => {
-    window.localStorage.setItem('user', JSON.stringify({ id: 6, role: 'finance_manager', policy_permissions: [{ module: 'finance-ledger', action: 'approve' }] }));
+    signInAs('finance_manager');
     global.fetch = jest.fn(async (url, options = {}) => {
       const rows = String(url).includes('/retention/releases?') && (options.method || 'GET') === 'GET'
         ? [{ id: 9, party_type: 'client', amount: 10, direction: 'release_requested' }, { id: 8, party_type: 'client', amount: 5, direction: 'released' }] : [];
@@ -172,6 +174,30 @@ describe('ProjectFinanceWorkbench', () => {
     expect(JSON.parse(adjustCall[1].body)).toEqual({ cancelled_amount: 150.5, reason: 'Scope reduction requested by the owner' });
   });
 
+  test('a forecast is approved from draft only; a submitted one offers no button', async () => {
+    global.fetch = jest.fn(async (url) => ({ ok: true, json: async () => ({ success: true, data: String(url).includes('/forecast-versions')
+      ? [{ id: 1, version_number: 1, name: 'Draft one', status: 'draft' }, { id: 2, version_number: 2, name: 'Sent one', status: 'submitted' }] : [] }) }));
+    await act(async () => { root.render(<ProjectFinanceWorkbench projectId="42" invoices={[]} />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => { [...container.querySelectorAll('[role="tab"]')].find((b) => b.textContent.includes('tabs.versions')).click(); });
+    const rows = [...container.querySelectorAll('tbody tr')];
+    expect(rows.find((row) => row.textContent.includes('Draft one')).querySelectorAll('button')).toHaveLength(1);
+    expect(rows.find((row) => row.textContent.includes('Sent one')).querySelectorAll('button')).toHaveLength(0);
+  });
+
+  test('a list that does not load says so and loads again on request', async () => {
+    let broken = true;
+    global.fetch = jest.fn(async (url) => (broken && String(url).includes('/payment-applications')
+      ? { ok: false, status: 500, json: async () => ({ error: 'raw database detail' }) } : { ok: true, json: async () => ({ success: true, data: [] }) }));
+    await act(async () => { root.render(<ProjectFinanceWorkbench projectId="42" invoices={[]} />); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('[role="alert"]')).toBeTruthy();
+    expect(container.textContent).not.toContain('raw database detail');
+    broken = false;
+    await act(async () => { container.querySelector('[role="alert"] button').click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   test('a create button stays disabled while its request is running', async () => {
     await act(async () => { root.render(<ProjectFinanceWorkbench projectId="42" invoices={[]} />); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -181,5 +207,108 @@ describe('ProjectFinanceWorkbench', () => {
     const form = [...container.querySelectorAll('form')].find((node) => node.textContent.includes('finance.workbench.newBatch'));
     await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     expect([...form.querySelectorAll('button')].find((button) => button.textContent.includes('finance.workbench.create')).disabled).toBe(true);
+  });
+
+  describe('ending a record', () => {
+    const LISTS = {
+      '/commercial/payment-applications': [{ id: 1, application_number: 'PAP-1', party_type: 'client', status: 'submitted' }, { id: 2, application_number: 'PAP-2', party_type: 'client', status: 'draft' }, { id: 3, application_number: 'PAP-3', party_type: 'client', status: 'certified' }],
+      '/finance-ledger/credit-notes': [{ id: 4, credit_note_number: 'CN-4', amount: 5, status: 'issued' }, { id: 5, credit_note_number: 'CN-5', amount: 5, status: 'void' }],
+      '/finance-ledger/payment-batches': [{ id: 6, batch_number: 'PB-6', total: '1234.00', status: 'approved' }, { id: 7, batch_number: 'PB-7', total: 5, status: 'released' }],
+      '/procurement/invoices': [{ id: 31, invoice_number: 'INV-31', supplier_name: 'Steel Co', total_amount: 90, status: 'approved' }, { id: 32, invoice_number: 'INV-32', total_amount: 80, status: 'received' }],
+      '/finance-ledger/supplier-invoice-choices': [{ id: 31, invoice_number: 'INV-31', supplier_name_en: 'Steel Co', status: 'approved' }],
+      '/commercial/contracts/42': [{ id: 8, contract_number: 'CC-8', title: 'Main works' }],
+      '/costing/codes': [{ id: 41, code: '03-100', name_en: 'Concrete' }],
+    };
+    let refuse;
+    const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const show = async (tab, role = 'owner') => {
+      signInAs(role); refuse = null;
+      global.fetch = jest.fn(async (url, options = {}) => {
+        if (refuse && options.method === 'POST') return { ok: false, status: 409, json: async () => ({ success: false, error_code: refuse }) };
+        return { ok: true, json: async () => ({ success: true, data: LISTS[String(url).split('/api')[1].split('?')[0]] || [] }) };
+      });
+      await act(async () => { root.render(<ProjectFinanceWorkbench projectId="42" invoices={[]} />); });
+      await flush();
+      await act(async () => { [...container.querySelectorAll('[role="tab"]')].find((b) => b.textContent.includes(`tabs.${tab}`)).click(); });
+    };
+    const row = (text) => [...container.querySelectorAll('tbody tr')].find((node) => node.textContent.includes(text));
+    const button = (text, scope) => [...scope.querySelectorAll('button')].find((node) => node.textContent === `finance.workbench.${text}`);
+    const click = async (node) => { await act(async () => { node.click(); }); await flush(); };
+    const set = (node, value) => act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'value').set.call(node, value);
+      node.dispatchEvent(new Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    });
+    const posts = () => global.fetch.mock.calls.filter(([, options]) => options?.method === 'POST').map(([url, options]) => [String(url).split('/api')[1], JSON.parse(options.body)]);
+
+    test('a submitted application is rejected with a reason; a refusal keeps the dialog open', async () => {
+      await show('applications');
+      expect(button('reject', row('PAP-2'))).toBeUndefined();
+      expect(row('PAP-3').querySelectorAll('button')).toHaveLength(0);
+      await click(button('reject', row('PAP-1')));
+      await set(container.querySelector('#reason-dialog-input'), 'quantities not agreed');
+      refuse = 'payment_application_not_submitted';
+      await click(container.querySelector('.modal [type="submit"]'));
+      expect(container.querySelector('.modal [role="alert"]')).toBeTruthy();
+      expect(container.querySelector('#reason-dialog-input').value).toBe('quantities not agreed');
+      refuse = null;
+      await click(container.querySelector('.modal [type="submit"]'));
+      expect(posts().pop()).toEqual(['/commercial/payment-applications/1/reject', { reason: 'quantities not agreed' }]);
+      expect(container.querySelector('.modal')).toBeNull();
+    });
+
+    test('withdrawing asks first and sends no reason', async () => {
+      await show('applications');
+      await click(button('withdraw', row('PAP-2')));
+      expect(posts()).toEqual([]);
+      await click(button('withdraw', container.querySelector('.modal')));
+      expect(posts()).toEqual([['/commercial/payment-applications/2/withdraw', {}]]);
+    });
+
+    test.each([['creditNotes', 'CN-4', 'CN-5', 'voidCreditNote', '/finance-ledger/credit-notes/4/void'], ['batches', 'PB-6', 'PB-7', 'cancelBatch', '/finance-ledger/payment-batches/6/cancel']])('%s: ended with a reason while the API accepts it', async (tab, open, closed, label, path) => {
+      await show(tab);
+      expect(button(label, row(closed))).toBeUndefined();
+      await click(button(label, row(open)));
+      await set(container.querySelector('#reason-dialog-input'), 'raised twice');
+      await click(container.querySelector('.modal [type="submit"]'));
+      expect(posts()).toEqual([[path, { reason: 'raised twice' }]]);
+    });
+
+    test('the grants decide: a project manager rejects and withdraws, a quantity surveyor does not withdraw, the payables accountant cancels a batch', async () => {
+      await show('applications', 'project_manager');
+      expect(button('reject', row('PAP-1'))).toBeTruthy();
+      expect(button('withdraw', row('PAP-1'))).toBeTruthy();
+      act(() => root.unmount()); root = createRoot(container);
+      await show('applications', 'quantity_surveyor');
+      expect(button('withdraw', row('PAP-1'))).toBeUndefined();
+      act(() => root.unmount()); root = createRoot(container);
+      await show('batches', 'accountant_ap');
+      expect(button('cancelBatch', row('PB-6'))).toBeTruthy();
+      expect(row('PB-6').textContent).toContain('1,234.00');
+    });
+
+    test('a batch picks an approved supplier invoice and a budget picks its cost code; the receivables accountant picks without seeing amounts', async () => {
+      await show('batches');
+      const batch = () => [...container.querySelectorAll('form')].find((form) => form.textContent.includes('newBatch'));
+      expect([...batch().querySelectorAll('option')].map((option) => option.value)).toEqual(['', '31']);
+      await set(batch().querySelector('select'), '31');
+      await set(batch().querySelector('input[type="number"]'), '90');
+      await act(async () => { batch().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+      await flush();
+      expect(posts()[0][1].items).toEqual([{ supplier_invoice_id: 31, amount: 90, project_id: 42 }]);
+      await act(async () => { [...container.querySelectorAll('[role="tab"]')].find((b) => b.textContent.includes('tabs.versions')).click(); });
+      expect(container.querySelectorAll('option[value="41"]')).toHaveLength(2);
+      act(() => root.unmount()); root = createRoot(container);
+      await show('batches', 'accountant_ar');
+      expect(batch().querySelector('option[value="31"]').textContent).toBe('INV-31 · Steel Co');
+    });
+
+    test('a new payment claim picks its contract from the project', async () => {
+      await show('applications'); await flush();
+      const form = [...container.querySelectorAll('form')].find((node) => node.querySelector('#application-contract'));
+      await set(form.querySelector('#application-contract'), '8');
+      await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+      await flush();
+      expect(posts()[0]).toEqual(['/commercial/payment-applications', expect.objectContaining({ client_contract_id: 8, sub_contract_id: null })]);
+    });
   });
 });

@@ -137,11 +137,16 @@ async function seedAccounts() {
   const rows = await list();
   const demoRows = rows.filter(row => row.email.endsWith('@demo.example.com'));
   if (demoRows.length !== 38) throw new Error('Demo account count invariant failed');
+  // Registered accounts must replace their first password; the demo keeps the generated ones of its own roster.
+  if (created) {
+    await withDemoWriteDatabase((q) => q("UPDATE users SET must_change_password = false WHERE email = ANY($1) AND email LIKE '%@demo.example.com'",
+      [credentials.accounts.map((account) => account.email)]));
+  }
   let logins = 0;
   for (const account of credentials.accounts) { await login(target, account); logins += 1; }
   const result = { stage: 1, accounts: demoRows.length, created, logins, canonical: 33, compatibilityAndSafety: 5,
     assignments: 'Initial internal company seats; project-only/unassigned/expired seats configured in stage 2.',
-    externalSends: 0, rawSqlWrites: 0 };
+    externalSends: 0, rawSqlWrites: created ? 1 : 0 };
   saveReport('stage-1.json', result);
   return result;
 }
