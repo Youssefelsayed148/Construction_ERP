@@ -209,5 +209,20 @@
   "guarantee_not_active": "خطاب الضمان مغلق بالفعل.",
   "insurance_not_active": "وثيقة التأمين مغلقة بالفعل.",
   "contract_project_mismatch": "العقد يخص مشروعًا آخر.",
-  "project_scope_denied": "ليست لديك صلاحية على هذا المشروع."
+  "project_scope_denied": "ليست لديك صلاحية على هذا المشروع.",
+  "leave_dates_inverted": "آخر يوم في الإجازة يسبق أول يوم.",
+  "leave_already_decided": "تم اتخاذ قرار في طلب الإجازة هذا من قبل. تعرض القائمة القرار الحالي.",
+  "leave_own_request": "لا يمكنك اتخاذ قرار في طلب إجازتك. يجب أن يقوم بذلك شخص آخر.",
+  "department_not_found": "لم يتم العثور على القسم.",
+  "department_code_taken": "هذا الرمز مستخدم لقسم آخر.",
+  "department_ref_missing": "رئيس القسم أو القسم الأعلى المختار لم يعد موجودًا.",
+  "department_parent_self": "لا يمكن أن يتبع القسم نفسه.",
+  "department_parent_cycle": "لا يمكن أن يتبع القسم أحد الأقسام التابعة له.",
+  "bilingual_pair_required": "أدخل الاسم بلغة واحدة على الأقل.",
+  "organization_not_found": "لم يتم العثور على المؤسسة.",
+  "bank_account_not_found": "لم يتم العثور على الحساب البنكي.",
+  "bank_account_ident_required": "أدخل رقم الآيبان أو رقم الحساب.",
+  "bank_account_duplicate": "هذا الحساب مسجل من قبل لهذه المؤسسة.",
+  "bank_account_primary_taken": "تم تغيير الحساب الرئيسي في اللحظة نفسها. حاول مرة أخرى.",
+  "bank_account_wrong_organization": "هذا الحساب البنكي يخص مؤسسة أخرى."
 }

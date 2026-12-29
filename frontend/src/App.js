@@ -33,6 +33,7 @@ const Reservations = lazyPage(() => import('./pages/Reservations'));
 const Warehouses = lazyPage(() => import('./pages/Warehouses'));
 const Deliveries = lazyPage(() => import('./pages/Deliveries'));
 const StockDocuments = lazyPage(() => import('./pages/StockDocuments'));
+const CompanyRecords = lazyPage(() => import('./pages/CompanyRecords'));
 const NotificationPreferences = lazyPage(() => import('./pages/NotificationPreferences'));
 const Assets = lazyPage(() => import('./pages/Assets'));
 const HR = lazyPage(() => import('./pages/HR'));
@@ -217,6 +218,7 @@ function App() {
             <Route path="documents" element={projectPage('documents', <ProjectDocuments />)} />
             <Route path="units" element={projectPage('units', <UnitsSales />)} />
           </Route>
+          <Route path="company" element={guarded((user) => canAccessAdminArea(user, 'company'), <CompanyRecords />)} />
           <Route path="settings" element={page('/settings', <Settings />)} />
           <Route path="admin" element={<AdminIndex />} />
           <Route path={`admin/${STOCK_DOCUMENTS}`} element={<StockDocumentsRedirect />} />

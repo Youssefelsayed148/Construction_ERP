@@ -209,5 +209,20 @@
   "guarantee_not_active": "This guarantee is already closed.",
   "insurance_not_active": "This insurance is already closed.",
   "contract_project_mismatch": "The contract belongs to a different project.",
-  "project_scope_denied": "You do not have access to that project."
+  "project_scope_denied": "You do not have access to that project.",
+  "leave_dates_inverted": "The last day of leave is before the first day.",
+  "leave_already_decided": "This leave request was already decided. The list shows the current decision.",
+  "leave_own_request": "You cannot decide your own leave request. Someone else must do it.",
+  "department_not_found": "The department could not be found.",
+  "department_code_taken": "Another department already uses this code.",
+  "department_ref_missing": "The chosen head or parent department no longer exists.",
+  "department_parent_self": "A department cannot be part of itself.",
+  "department_parent_cycle": "A department cannot be part of one of its own sub-departments.",
+  "bilingual_pair_required": "Enter the name in at least one language.",
+  "organization_not_found": "The organization could not be found.",
+  "bank_account_not_found": "The bank account could not be found.",
+  "bank_account_ident_required": "Enter an IBAN or an account number.",
+  "bank_account_duplicate": "This account is already recorded for the organization.",
+  "bank_account_primary_taken": "The main account was changed at the same moment. Try again.",
+  "bank_account_wrong_organization": "This bank account belongs to another organization."
 }

@@ -36,6 +36,11 @@ export const ADMIN_AREAS = {
     fields: clearable(['contact_person', 'email', 'phone', 'city'], [createOnly(field('code', 'text', true)), createOnly(field('org_type', 'select', true, ['client', 'supplier', 'subcontractor', 'consultant', 'other'])), field('name_en', 'text', true), field('name_ar', 'text', true), field('contact_person'), field('email', 'email'), field('phone'), field('city')]),
     columns: ['code', 'name_en', 'org_type', 'status'],
   },
+  company: {
+    title: 'company', module: 'organizations', roles: ['owner', 'admin', 'owner_ceo', 'coo', 'finance_manager'],
+    // Company details, departments and bank accounts have their own screen (pages/CompanyRecords.js).
+    link: '/company', fields: [], columns: [],
+  },
   users: {
     title: 'users', module: 'users', roles: ['owner', 'admin', 'owner_ceo', 'coo'], list: '/users', create: '/auth/register', createModule: 'auth', update: id => `/users/${id}`, deactivate: id => `/users/${id}`, deactivateMethod: 'DELETE', deactivateAction: 'delete',
     resetPassword: id => `/users/${id}/reset-password`,

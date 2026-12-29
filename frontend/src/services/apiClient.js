@@ -82,6 +82,8 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'credit_note_exceeds_outstanding', 'payment_batch_cannot_cancel', 'payment_exceeds_payable',
   'guarantee_not_active', 'insurance_not_active', 'contract_project_mismatch',
   'project_scope_denied',
+  'leave_dates_inverted', 'leave_already_decided', 'leave_own_request', 'department_not_found', 'department_code_taken', 'department_ref_missing', 'department_parent_self',
+  'department_parent_cycle', 'bilingual_pair_required', 'organization_not_found', 'bank_account_not_found', 'bank_account_ident_required', 'bank_account_duplicate', 'bank_account_primary_taken', 'bank_account_wrong_organization',
 ]);
 
 function withAuthHeaders(options) {
