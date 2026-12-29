@@ -212,5 +212,21 @@
   "guarantee_not_active": "This guarantee is already closed.",
   "insurance_not_active": "This insurance is already closed.",
   "contract_project_mismatch": "The contract belongs to a different project.",
-  "project_scope_denied": "You do not have access to that project."
+  "project_scope_denied": "You do not have access to that project.",
+  "schedule_link_self": "An activity cannot be linked to itself.",
+  "schedule_link_activity_invalid": "Choose activities of this project.",
+  "schedule_link_exists": "These activities are already linked this way.",
+  "schedule_link_circle": "This link would make a circle: the second activity already comes before the first one.",
+  "schedule_link_not_found": "This link no longer exists.",
+  "schedule_calendar_exists": "A calendar with this name already exists in this project.",
+  "schedule_calendar_invalid": "Choose a calendar of this project.",
+  "schedule_import_invalid": "The file has errors, so nothing was imported. Choose the file again to see them.",
+  "schedule_import_empty": "The file has no activities.",
+  "schedule_import_header": "The first row must hold the column names and start with activity_code. Download the sample file to see how.",
+  "schedule_import_unclosed_quote": "A quotation mark in the file is opened but never closed.",
+  "schedule_import_too_many": "The file has more than 2,000 rows. Split it into smaller files.",
+  "work_package_unmatched": "The file names a work package that is not in this project.",
+  "wbs_code_exists": "This code is already used at the same level.",
+  "wbs_node_in_use": "This part is in use. Remove the parts below it, its work packages and its cost codes first.",
+  "wbs_node_not_found": "This part no longer exists."
 }

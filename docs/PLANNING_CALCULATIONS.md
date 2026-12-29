@@ -82,6 +82,10 @@ empty curve.
 - `POST /api/schedule/activities/import` → creates/updates activities by
   code and creates relationships; `replace: true` clears the plan first.
   Import is role-gated (PM/planning).
+  A file with any wrong row imports nothing; `dry_run: true` returns the rows, row problems and
+  counts without saving. `replace: true` deletes the project's current activities first.
+- A link between activities is refused when it repeats another, joins an activity to itself,
+  leaves the project or closes a circle. Calendars do not change the calculated dates.
 
 ## Zero-record contract
 

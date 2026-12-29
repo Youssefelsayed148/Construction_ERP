@@ -212,5 +212,21 @@
   "guarantee_not_active": "خطاب الضمان مغلق بالفعل.",
   "insurance_not_active": "وثيقة التأمين مغلقة بالفعل.",
   "contract_project_mismatch": "العقد يخص مشروعًا آخر.",
-  "project_scope_denied": "ليست لديك صلاحية على هذا المشروع."
+  "project_scope_denied": "ليست لديك صلاحية على هذا المشروع.",
+  "schedule_link_self": "لا يمكن ربط النشاط بنفسه.",
+  "schedule_link_activity_invalid": "اختر أنشطة من هذا المشروع.",
+  "schedule_link_exists": "هذان النشاطان مرتبطان بهذه الطريقة بالفعل.",
+  "schedule_link_circle": "هذا الربط يصنع حلقة مغلقة: النشاط الثاني يسبق النشاط الأول بالفعل.",
+  "schedule_link_not_found": "هذا الربط لم يعد موجوداً.",
+  "schedule_calendar_exists": "يوجد تقويم بهذا الاسم في هذا المشروع.",
+  "schedule_calendar_invalid": "اختر تقويماً من هذا المشروع.",
+  "schedule_import_invalid": "الملف به أخطاء، لذلك لم يتم استيراد أي شيء. اختر الملف مرة أخرى لعرضها.",
+  "schedule_import_empty": "الملف لا يحتوي على أنشطة.",
+  "schedule_import_header": "يجب أن يحتوي الصف الأول على أسماء الأعمدة وأن يبدأ بـ activity_code. نزّل الملف النموذجي لترى الطريقة.",
+  "schedule_import_unclosed_quote": "توجد علامة اقتباس في الملف تم فتحها ولم يتم إغلاقها.",
+  "schedule_import_too_many": "يحتوي الملف على أكثر من 2000 صف. قسّمه إلى ملفات أصغر.",
+  "work_package_unmatched": "يذكر الملف حزمة عمل غير موجودة في هذا المشروع.",
+  "wbs_code_exists": "هذا الرمز مستخدم بالفعل في المستوى نفسه.",
+  "wbs_node_in_use": "هذا الجزء مستخدم. أزل أولاً الأجزاء التي تحته وحزم العمل وأكواد التكلفة المرتبطة به.",
+  "wbs_node_not_found": "هذا الجزء لم يعد موجوداً."
 }

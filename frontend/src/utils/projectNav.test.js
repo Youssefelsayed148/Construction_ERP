@@ -60,7 +60,7 @@ describe('project page navigation visibility from effective grants', () => {
   // The backend builds links with these keys (/projects/5/qhse?tab=ncrs&item=12).
   test.each([
     ['qhse', 'tests ncrs itp wirs punch capa mockups calibration certificates inspections'], ['hse', 'dashboard permits incidents nearmisses jsa registers'],
-    ['site', 'today reports instructions visits'], ['schedule', 'activities views baselines'],
+    ['site', 'today reports instructions visits'], ['schedule', 'activities links views wbs calendars baselines'],
     ['operations', 'materials inventory procurement commercial guarantees valuations retention finance'],
     ['documents', 'library rfis submittals register transmittals correspondence search'], ['handover', 'lifecycle package assets warranties claims'],
   ])('%s keeps the section keys that links use', (path, expected) => {

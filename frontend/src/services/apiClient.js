@@ -82,6 +82,9 @@ export const SNAKE_CASE_ERROR_CODES = new Set([
   'credit_note_exceeds_outstanding', 'payment_batch_cannot_cancel', 'payment_exceeds_payable',
   'guarantee_not_active', 'insurance_not_active', 'contract_project_mismatch',
   'project_scope_denied',
+  'schedule_activity_not_found', 'schedule_link_self', 'schedule_link_activity_invalid', 'schedule_link_exists', 'schedule_link_circle', 'schedule_link_not_found',
+  'schedule_calendar_exists', 'schedule_calendar_invalid', 'schedule_import_invalid', 'schedule_import_empty', 'schedule_import_header',
+  'schedule_import_unclosed_quote', 'schedule_import_too_many', 'work_package_unmatched', 'wbs_code_exists', 'wbs_node_in_use', 'wbs_node_not_found',
 ]);
 
 function withAuthHeaders(options) {

@@ -1,8 +1,8 @@
-import { formatDate as sharedDate } from '../utils/formatters';
+import { formatDate as sharedDate, formatNumber } from '../utils/formatters';
 import { errorMessage } from '../utils/errorMessage';
 import { ErrorState, LoadingState } from '../components/common/States';
 import { projectCan } from '../utils/projectActions';
-import { ApiError, apiFetch } from '../services/apiClient';
+import { ApiError, apiFetch, apiUrl } from '../services/apiClient';
 import { projectApi as fetchApi } from '../components/project/projectApi';
 // Phase 22 — planning & scheduling workspace: activities + Gantt-style bars,
 // CPM critical path, lookaheads (2/4/6 weeks), delayed activities, SV%/SPI,
@@ -10,17 +10,23 @@ import { projectApi as fetchApi } from '../components/project/projectApi';
 // Zero-record states render explicitly, never a blank screen.
 
 import WorkPackageSelect from '../components/project/WorkPackageSelect';
+import RecordSelect from '../components/project/RecordSelect';
+import ScheduleCalendars from '../components/project/ScheduleCalendars';
+import ScheduleImport, { mayImportSchedule } from '../components/project/ScheduleImport';
+import ScheduleLinks from '../components/project/ScheduleLinks';
+import WbsTree from '../components/project/WbsTree';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useLocale } from '../hooks/useLocale';
 import { FORMAT_LOCALE } from '../i18n/config';
 import LoadMore from '../components/common/LoadMore';
 import useProjectSection from '../components/project/useProjectSection';
-import { Plus, CalendarRange, AlertTriangle, TrendingDown, Download, Flag, Zap, History, Users, DollarSign } from 'lucide-react';
+import { Plus, CalendarRange, AlertTriangle, TrendingDown, Download, Upload, Flag, Zap, History, Users, DollarSign } from 'lucide-react';
 import { notifyError } from '../components/common/Toast';
 
 const API_URL = `${(process.env.REACT_APP_API_URL || '').replace(/\/$/, '')}/api`;
 
+const NEW_ACTIVITY = { name: '', work_package_id: null, calendar_id: '', planned_start: '', planned_finish: '', original_duration: 0, is_milestone: false };
 const fmtDate = sharedDate;
 const localDateInputValue = () => {
   const now = new Date(); const pad = (value) => String(value).padStart(2, '0');
@@ -90,7 +96,10 @@ export function ActivitiesTab({ projectId, locale, t }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [totalCount, setTotalCount] = useState(null);
   const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState({ name: '', work_package_id: null, planned_start: '', planned_finish: '', original_duration: 0, is_milestone: false });
+  const [form, setForm] = useState(NEW_ACTIVITY);
+  const mayImport = mayImportSchedule(projectId);
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState(null);
   const [progressActivity, setProgressActivity] = useState(null);
   const [progressValue, setProgressValue] = useState('');
   const [progressDate, setProgressDate] = useState('');
@@ -129,11 +138,12 @@ export function ActivitiesTab({ projectId, locale, t }) {
     try {
       await fetchApi(`${API_URL}/schedule/activities`, { method: 'POST', body: JSON.stringify({
         project_id: Number(projectId), name: form.name, work_package_id: form.work_package_id,
+        calendar_id: form.calendar_id ? Number(form.calendar_id) : null,
         planned_start: form.planned_start || null, planned_finish: form.planned_finish || null,
         original_duration: Number(form.original_duration) || 0, is_milestone: form.is_milestone,
       }) });
       setShowModal(false);
-      setForm({ name: '', work_package_id: null, planned_start: '', planned_finish: '', original_duration: 0, is_milestone: false });
+      setForm(NEW_ACTIVITY);
       load();
     } catch (err) { notifyError(errorMessage(err, t)); }
   };
@@ -224,8 +234,11 @@ export function ActivitiesTab({ projectId, locale, t }) {
           const a = document.createElement('a');
           a.href = URL.createObjectURL(blob); a.download = `schedule-${projectId}.csv`; a.click(); URL.revokeObjectURL(a.href);
         }}><Download size={16} /> CSV</button>
+        {mayImport && !importing && <button type="button" className="btn" onClick={() => { setImported(null); setImporting(true); }}><Upload size={16} aria-hidden="true" /> {t('schedule.import.open')}</button>}
         {can('POST /schedule/activities') && <button className="btn btn-primary" onClick={() => setShowModal(true)}><Plus size={16} />{t('schedule.system.newActivity')}</button>}
       </div>
+      {imported && <p className="alert alert-success" role="status">{t('schedule.import.done', { created: formatNumber(imported.created), updated: formatNumber(imported.updated), links: formatNumber(imported.links), removed: formatNumber(imported.removed) })}</p>}
+      {importing && <ScheduleImport projectId={projectId} onClose={() => setImporting(false)} onImported={async (counts) => { setImporting(false); setImported(counts); await load(); }} />}
       {showModal && (
         <form className="card" onSubmit={submit} style={{ marginBottom: 16, display: 'grid', maxWidth: 560 }}>
           <label className="form-group"><span className="form-label">{t('schedule.system.activityName')} *</span><input className="form-input" required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
@@ -237,6 +250,8 @@ export function ActivitiesTab({ projectId, locale, t }) {
             <label className="form-group"><span className="form-label">{t('projects.workPackage.label')}</span><WorkPackageSelect projectId={projectId} value={form.work_package_id} onChange={(v) => setForm({ ...form, work_package_id: v })} /></label>
             <label className="form-group"><span className="form-label">{t('schedule.system.durationDays')}</span><input className="form-input" type="number" min="0" value={form.original_duration} onChange={e => setForm({ ...form, original_duration: e.target.value })} /></label>
           </div>
+          <RecordSelect id="activity-calendar" label={t('schedule.calendars.one')} value={form.calendar_id} onChange={(v) => setForm({ ...form, calendar_id: v })}
+            labelOf={(row) => row.name} load={(offset) => fetchApi(apiUrl(`/schedule/calendars?project_id=${projectId}&limit=1000&offset=${offset}`))} />
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, marginBottom: 16 }}>
             <input type="checkbox" checked={form.is_milestone} onChange={e => setForm({ ...form, is_milestone: e.target.checked })} />
             {t('schedule.system.milestone')}
@@ -511,6 +526,9 @@ export default function Schedule() {
   return (
     <div className="page-container">
       {tab === 'activities' && <ActivitiesTab projectId={id} locale={locale} t={t} />}
+      {tab === 'links' && <ScheduleLinks projectId={id} />}
+      {tab === 'wbs' && <WbsTree projectId={id} />}
+      {tab === 'calendars' && <ScheduleCalendars projectId={id} />}
       {tab === 'views' && <ViewsTab projectId={id} locale={locale} t={t} />}
       {tab === 'baselines' && <BaselinesTab projectId={id} locale={locale} t={t} />}
     </div>
