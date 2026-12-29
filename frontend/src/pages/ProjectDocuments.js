@@ -139,7 +139,7 @@ function LibraryTab({ projectId, locale, t }) {
         </div>
         <select className="form-select" style={{ maxWidth: '200px' }} value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}>
           <option value="">{t('documentControl.system.allCategories')}</option>
-          {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {categories.map(c => <option key={c.id} value={c.id}>{translateEnum(t, 'documentCategory', c.name)}</option>)}
         </select>
         <div style={{ flex: 1 }} />
         {can('POST /docs/documents') && canFile && <button className="btn btn-primary" onClick={() => setShowUpload(true)}>
@@ -203,7 +203,7 @@ function LibraryTab({ projectId, locale, t }) {
                       </div>
                     )}
                   </td>
-                  <td style={{ fontSize: '13px' }}>{doc.category_name || '-'}</td>
+                  <td style={{ fontSize: '13px' }}>{translateEnum(t, 'documentCategory', doc.category_name) || '-'}</td>
                   <td style={{ fontSize: '13px' }}>{DOC_TYPE_LABELS[locale]?.[doc.document_type] || doc.document_type}</td>
                   <td style={{ fontFamily: 'monospace' }}>{t('documentControl.system.v')}{doc.version}</td>
                   <td><span className={`badge ${DOC_STATUS_BADGE[doc.status]}`}>{DOC_STATUS_LABELS[locale]?.[doc.status] || doc.status}</span></td>
@@ -307,7 +307,7 @@ function UploadDocModal({ projectId, categories, locale, t, onClose, onSave }) {
                   <label className="form-label">{t('documentControl.system.category')}</label>
                   <select className="form-select" value={form.category_id} onChange={e => handleChange('category_id', e.target.value)}>
                     <option value="">-</option>
-                    {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {categories.map(c => <option key={c.id} value={c.id}>{translateEnum(t, 'documentCategory', c.name)}</option>)}
                   </select>
                 </div>
                 <div className="form-group">

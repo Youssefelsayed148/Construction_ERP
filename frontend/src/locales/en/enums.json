@@ -90,7 +90,8 @@
     "medium": "Medium",
     "high": "High",
     "urgent": "Urgent",
-    "critical": "Critical"
+    "critical": "Critical",
+    "normal": "Normal"
   },
   "severity": {
     "minor": "Minor",
@@ -280,5 +281,13 @@
     "takingOver": "Taking over",
     "dlpWarranty": "Defects liability / warranty",
     "finalCompletion": "Final completion"
+  },
+  "documentCategory": {
+    "drawings": "Drawings",
+    "contracts": "Contracts",
+    "reports": "Reports",
+    "photos": "Photos",
+    "correspondence": "Correspondence",
+    "permits&Approvals": "Permits & Approvals"
   }
 }

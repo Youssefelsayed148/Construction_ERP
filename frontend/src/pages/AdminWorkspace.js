@@ -464,7 +464,7 @@ export default function AdminWorkspace() {
         <FormField id="admin-temporary-password" label={t('admin.fields.temporary_password')} hint={t('admin.users.resetHint')} type="text" dir="ltr" autoComplete="off" minLength={12} required value={temporaryPassword} onChange={event => setTemporaryPassword(event.target.value)} />
         <div className="form-actions"><button type="button" className="btn" onClick={() => { setResetTarget(null); setTemporaryPassword(''); }}>{t('common.cancel')}</button><button type="submit" className="btn btn-primary" disabled={temporaryPassword.length < 12}>{t('admin.actions.confirmReset')}</button></div>
       </form>}
-      {config.fields.length > 0 && !showingAlerts && (editing ? config.update : config.create && mayWrite(config.createMethod || 'POST')) && <form onSubmit={form.submit} className="card admin-form">
+      {config.fields.length > 0 && !showingAlerts && (editing ? config.update : config.create && mayWrite(config.createMethod || 'POST')) && <form onSubmit={async event => { if (await form.submit(event) && !editing) resetForm(initialFormValues); }} className="card admin-form">
         <h2>{t(formTitleKey)}</h2>
         {config.fields.filter(item => (editing ? item.type !== 'password' : !item.editOnly)).map(item => {
           const choice = choiceField(item);

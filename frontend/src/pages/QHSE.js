@@ -572,7 +572,7 @@ function InspectionsTab({ projectId, locale, t, onChanged }) {
 function InspectionModal({ projectId, locale, t, onClose, onSave }) {
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({ inspection_date: today, findings: '', status: 'pending' });
-  const [checklist, setChecklist] = useState(() => DEFAULT_CHECKLIST.map(key => ({ item: t(`qhse.system.inspectionItems.${key}`), ok: false, note: '' })));
+  const [checklist, setChecklist] = useState(() => DEFAULT_CHECKLIST.map(key => ({ key, ok: false, note: '' })));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -582,7 +582,7 @@ function InspectionModal({ projectId, locale, t, onClose, onSave }) {
     e.preventDefault();
     setSaving(true); setError('');
     try {
-      const body = { ...form, inspection_date: form.inspection_date || undefined, project_id: Number(projectId), checklist_items: checklist };
+      const body = { ...form, inspection_date: form.inspection_date || undefined, project_id: Number(projectId), checklist_items: checklist.map(({ key, ...rest }) => ({ item: t(`qhse.system.inspectionItems.${key}`), ...rest })) };
       const res = await fetchApi(`${API_URL}/qhse/inspections`, { method: 'POST', body: JSON.stringify(body) });
       if (res.success) { onSave(); onClose(); }
       else setError(res.error || 'Save failed');
@@ -617,7 +617,7 @@ function InspectionModal({ projectId, locale, t, onClose, onSave }) {
                 {checklist.map((it, i) => (
                   <label key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', padding: '4px 0', cursor: 'pointer' }}>
                     <input type="checkbox" checked={it.ok} onChange={() => toggleItem(i)} />
-                    <span>{it.item}</span>
+                    <span>{t(`qhse.system.inspectionItems.${it.key}`)}</span>
                   </label>
                 ))}
               </div>

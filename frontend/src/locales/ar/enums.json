@@ -90,7 +90,8 @@
     "medium": "متوسطة",
     "high": "عالية",
     "urgent": "عاجلة",
-    "critical": "حرجة"
+    "critical": "حرجة",
+    "normal": "عادية"
   },
   "severity": {
     "minor": "بسيطة",
@@ -280,5 +281,13 @@
     "takingOver": "الاستلام",
     "dlpWarranty": "فترة ضمان العيوب",
     "finalCompletion": "الإنجاز النهائي"
+  },
+  "documentCategory": {
+    "drawings": "الرسومات",
+    "contracts": "العقود",
+    "reports": "التقارير",
+    "photos": "الصور",
+    "correspondence": "المراسلات",
+    "permits&Approvals": "التصاريح والموافقات"
   }
 }
