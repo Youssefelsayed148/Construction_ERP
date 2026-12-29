@@ -46,21 +46,22 @@ async function getLot(q, lotId) {
 
 async function createLot(q, spec) {
   const {
-    warehouse_id, material_id, lot_number, batch_number = null, supplier_id = null, manufactured_date = null,
-    received_date = null, expiry_date = null, notes = null, created_by = null,
+    warehouse_id, material_id, lot_number, batch_number = null, supplier_id = null, received_date = null, notes = null, created_by = null,
   } = spec;
+  // Compared as YYYY-MM-DD: a Date turned to text starts with the weekday.
+  const manufactured_date = isoDate(spec.manufactured_date); const expiry_date = isoDate(spec.expiry_date);
   if (!String(lot_number || '').trim()) throw new LotError(400, 'lot_number_required', 'lot_number is required');
   const wh = (await q('SELECT id FROM warehouses WHERE id = $1', [warehouse_id])).rows[0];
   if (!wh) throw new LotError(404, 'warehouse_not_found', `Warehouse #${warehouse_id} not found`, { warehouse_id });
   const item = (await q('SELECT id FROM item_master WHERE id = $1', [material_id])).rows[0];
   if (!item) throw new LotError(404, 'material_not_found', `Material #${material_id} not found`, { material_id });
-  if (expiry_date && manufactured_date && String(expiry_date) < String(manufactured_date)) {
+  if (expiry_date && manufactured_date && expiry_date < manufactured_date) {
     throw new LotError(400, 'lot_dates_inverted', 'expiry_date is before manufactured_date', { expiry_date, manufactured_date });
   }
   const dup = (await q('SELECT id FROM stock_lots WHERE warehouse_id = $1 AND material_id = $2 AND lot_number = $3',
     [warehouse_id, material_id, String(lot_number).trim()])).rows[0];
   if (dup) throw new LotError(409, 'lot_exists', `Lot "${lot_number}" already exists for this warehouse and material`, { lot_id: dup.id, lot_number });
-  const status = expiry_date && String(expiry_date) < todayIso() ? 'expired' : 'active';
+  const status = expiry_date && expiry_date < todayIso() ? 'expired' : 'active';
   return (await q(
     `INSERT INTO stock_lots (warehouse_id, material_id, lot_number, batch_number, supplier_id, manufactured_date,
                              received_date, expiry_date, status, notes, created_by)
@@ -75,7 +76,7 @@ async function getOrCreateLot(q, spec) {
     [spec.warehouse_id, spec.material_id, String(spec.lot_number || '').trim()])).rows[0];
   if (!existing) return createLot(q, spec);
   const had = isoDate(existing.expiry_date);
-  const want = spec.expiry_date ? String(spec.expiry_date).slice(0, 10) : null;
+  const want = isoDate(spec.expiry_date);
   if (want && had && want !== had) {
     throw new LotError(409, 'lot_expiry_conflict', `Lot "${spec.lot_number}" already expires on ${had}, not ${want}`, { lot_id: existing.id, had, want });
   }

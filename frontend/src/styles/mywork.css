@@ -60,6 +60,11 @@ html[dir='rtl'] .work-group-arrow { transform: rotate(180deg); }
 .work-row-actions:empty { display: none; }
 .work-row-actions .btn { padding: 8px 14px; }
 .work-row-actions .btn:not([class*='btn-']) { border-color: var(--color-accent-muted); color: var(--color-text-primary); }
+.work-row-open { flex-wrap: wrap; }
+.work-comments { flex: 1 0 100%; min-width: 0; padding: 12px 16px; background: var(--color-surface-raised); border-radius: var(--radius-md); }
+.work-comments ul { display: grid; gap: 12px; margin-block-end: 12px; list-style: none; }
+.work-comments li p { margin-block-start: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-comments-empty { margin-block-end: 12px; color: var(--color-text-secondary); font-size: 0.86rem; }
 .work-row-unread { background: var(--color-surface-raised); }
 .work-row-unread .work-row-title { font-weight: 700; }
 .work-dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: 8px; border-radius: 50%; background: var(--color-accent); }

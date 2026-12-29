@@ -269,7 +269,7 @@ const ACTION_OVERRIDES = Object.freeze([
   ['commercial', 'GET', /^\/cost-code-choices$/, 'create'],
   // Adding or editing a warehouse and moving stock between warehouses, not posting single movements.
   ['warehouses', 'POST', /^\/(?:transfers)?$/, 'manage'],
-  ['warehouses', 'PUT', /^\/(?::id|transfers\/:id\/complete)$/, 'manage'],
+  ['warehouses', 'PUT', /^\/(?::id|transfers\/:id\/(?:complete|cancel))$/, 'manage'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/start$/, 'submit'],
   ['procurement', 'POST', /^\/invoices\/:id\/workflow\/decide$/, 'decide_step'],
   ['docs', 'POST', /^\/documents\/:id\/submit$/, 'submit'],

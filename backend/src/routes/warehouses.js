@@ -9,7 +9,7 @@ const { logActivity } = require('../utils/activity');
 const { auditedTransaction } = require('../utils/auditedTransaction');
 const engine = require('../services/inventoryEngine');
 const lots = require('../services/inventoryLots');
-const { routeFail } = require('../utils/typedRoute');
+const { routeFail, typedBody } = require('../utils/typedRoute');
 const { svcError } = require('../utils/serviceErrors');
 const policy = require('../services/policy');
 const { hideStockCosts } = require('../services/stockCostVisibility');
@@ -46,7 +46,7 @@ const movementBodySchema = {
   lot_id: Joi.number().integer().optional().allow(null),
   lot: Joi.object({
     lot_number: Joi.string().max(100).required(), batch_number: Joi.string().max(100).allow('', null),
-    manufactured_date: Joi.date().iso().allow(null), expiry_date: Joi.date().iso().allow(null),
+    manufactured_date: Joi.date().iso().raw().allow(null), expiry_date: Joi.date().iso().raw().allow(null),
   }).optional(),
 };
 const COST_BEARING_TYPES = ['grn', 'quarantine', 'return', 'adjustment'];
@@ -396,6 +396,25 @@ router.put('/transfers/:id/complete', authenticate, authorize(), async (req, res
       await logActivity({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'complete', module: 'inventory', description: `Completed inventory transfer #${req.params.id} as paired stock movements`, entityId: req.params.id, entityType: 'inventory_transfer' }, { query: txQuery });
     });
     res.json({ success: true, message: 'Transfer completed' });
+  } catch (e) { return routeFail(res, e, 'WAREHOUSES', req); }
+});
+
+// A draft holds no stock and no reservation, so cancelling only closes the record.
+router.put('/transfers/:id/cancel', authenticate, authorize(), async (req, res) => {
+  const value = typedBody(Joi.object({ reason: Joi.string().trim().min(1).max(500).required() }), req, res);
+  if (!value) return;
+  try {
+    const row = await auditedTransaction(async (q) => {
+      const transfer = (await q('SELECT * FROM inventory_transfers WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+      if (!transfer) throw svcError(404, 'transfer_not_found', 'Transfer not found');
+      await requireWarehousesInScope(req, q, [transfer.from_warehouse_id, transfer.to_warehouse_id]);
+      if (transfer.status !== 'draft') throw svcError(409, 'transfer_already_processed', 'Transfer already processed');
+      return (await q(
+        `UPDATE inventory_transfers SET status = 'cancelled', cancelled_by = $1, cancelled_at = NOW(), cancel_reason = $2, updated_at = NOW()
+          WHERE id = $3 RETURNING *`, [req.user.id, value.reason, transfer.id])).rows[0];
+    }, (saved) => ({ userId: req.user.id, userName: req.user.name, userRole: req.user.role, action: 'cancel', module: 'inventory',
+      description: `Cancelled inventory transfer #${saved.id}: ${value.reason}`, entityId: saved.id, entityType: 'inventory_transfer', oldStatus: 'draft', newStatus: 'cancelled' }));
+    res.json({ success: true, data: row });
   } catch (e) { return routeFail(res, e, 'WAREHOUSES', req); }
 });
 

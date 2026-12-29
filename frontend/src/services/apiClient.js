@@ -42,6 +42,9 @@ export function errorCodeToTranslationKey(code, status) {
 // unknown or misspelled code falls back to the generic localized message
 // instead of a missing key.
 export const SNAKE_CASE_ERROR_CODES = new Set([
+  'lot_exists', 'lot_dates_inverted', 'lot_not_found', 'lot_status_invalid', 'material_not_found', 'unit_conversion_exists', 'unit_conversion_same_unit',
+  'unit_conversion_missing', 'unit_conversion_not_found', 'unit_conversion_factor_invalid', 'unit_conversion_units_required',
+  'action_already_closed', 'action_not_involved', 'action_delegate_no_access', 'action_delegate_self', 'action_step_not_delegable', 'invalid_action_comment', 'action_comments_internal_only',
   'invoice_not_found', 'invoice_posted', 'void_reason_required', 'invoice_already_terminal',
   'invoice_has_live_payments', 'invoice_not_issued', 'invoice_status_from_payments', 'payment_not_found', 'payment_already_void',
   'approval_in_progress', 'approval_chain_required', 'approval_record_not_open', 'action_needs_decision', 'payroll_finance_only',

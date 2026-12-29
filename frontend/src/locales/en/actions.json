@@ -81,6 +81,17 @@
       "legalDocument": "Add a legal document",
       "planMaintenance": "Plan maintenance",
       "equipment": "Equipment"
-    }
+    },
+    "comments": "Comments",
+    "noComments": "No comments yet.",
+    "writeComment": "Write a comment",
+    "sendComment": "Send",
+    "unknownAuthor": "Former user",
+    "delegate": "Delegate",
+    "delegateTitle": "Delegate task",
+    "delegateTo": "Delegate to",
+    "delegateNote": "Message (optional)",
+    "delegateHint": "This person gets the task and a notification. You can still follow it under Delegated.",
+    "delegateDone": "Task delegated to {name}."
   }
 }

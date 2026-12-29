@@ -275,6 +275,18 @@ async function mayAnswer(client, item, userId, { completing = false } = {}) {
   return item.assigned_user_id == null && who.holdsRoleItem(item);
 }
 
+// Who may read and write the comments: everyone named on the task, who sees it through their role, the author of a
+// manual task and the company authorities. The requester of an approval is not one of them.
+async function requireInvolved(q, itemId, userId, { lock = false } = {}) {
+  const item = (await q(`SELECT * FROM action_items WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [itemId])).rows[0];
+  if (!item) throw svcError(404, 'record_not_found', 'Action item not found');
+  if ([item.assigned_user_id, item.delegated_to_user_id, item.delegated_by_user_id].some((id) => sameUser(id, userId))) return item;
+  if (item.source_type === 'manual' && sameUser(item.created_by, userId)) return item;
+  const who = await responderOf({ query: q }, userId);
+  if (who.userRoles.some(isTopRole) || who.holdsRoleItem(item)) return item;
+  throw svcError(403, 'action_not_involved', 'Only the people involved in this task may read or write its comments');
+}
+
 // ---------------------------------------------------------------------------
 // Lifecycle transitions
 // ---------------------------------------------------------------------------
@@ -299,7 +311,7 @@ async function complete(itemId, userId, opts = {}) {
   if (!item) return { ok: false, statusCode: 404, error: 'Action item not found' };
   if (!opts.bySource && !(await mayAnswer(client, item, userId, { completing: true }))) return NOT_YOURS;
   if (item.status !== 'open' && item.status !== 'in_progress') {
-    return { ok: false, statusCode: 400, error: 'Action item already closed' };
+    return { ok: false, statusCode: 400, error: 'Action item already closed', error_code: 'action_already_closed', error_params: {} };
   }
   // An approval is closed by deciding it; ticking it off would hide it while the record still waits.
   if (item.workflow_step_instance_id != null) {
@@ -315,13 +327,17 @@ async function complete(itemId, userId, opts = {}) {
 
 async function delegate(itemId, userId, toUserId, opts = {}) {
   const client = opts.client || { query: opts.query || defaultQuery };
-  const item = (await client.query('SELECT * FROM action_items WHERE id = $1', [itemId])).rows[0];
-  if (!item) return { ok: false, statusCode: 404, error: 'Action item not found' };
-  if (item.assigned_user_id != null && Number(item.assigned_user_id) !== Number(userId)) {
-    return { ok: false, statusCode: 403, error: 'Only the assignee can delegate this action' };
-  }
+  const refuse = (statusCode, error_code, error) => ({ ok: false, statusCode, error, error_code, error_params: {} });
+  const item = (await client.query('SELECT * FROM action_items WHERE id = $1 FOR UPDATE', [itemId])).rows[0];
+  if (!item) return refuse(404, 'record_not_found', 'Action item not found');
+  const holder = item.assigned_user_id != null ? sameUser(item.assigned_user_id, userId) : (await responderOf(client, userId)).holdsRoleItem(item);
+  if (!holder) return refuse(403, 'not_authorized_for_action', 'Only the assignee can delegate this action');
+  if (!OPEN_STATUSES.includes(item.status)) return refuse(409, 'action_already_closed', 'Action item already closed');
+  // The workflow decides who may decide a step; handing over its task would leave the other person unable to act.
+  if (item.workflow_step_instance_id != null) return refuse(409, 'action_step_not_delegable', 'An approval cannot be handed over as a task');
+  if (sameUser(toUserId, userId)) return refuse(400, 'action_delegate_self', 'A task cannot be delegated to yourself');
   const target = (await client.query('SELECT id, name, email, role FROM users WHERE id = $1', [toUserId])).rows[0];
-  if (!target) return { ok: false, statusCode: 400, error: 'Delegate target user not found' };
+  if (!target) return refuse(404, 'user_not_found', 'Delegate target user not found');
   await client.query(
     `UPDATE action_items SET delegated_to_user_id = $1, delegated_at = $2, delegated_by_user_id = $3, acknowledged_at = NULL, updated_at = $2 WHERE id = $4`,
     [toUserId, new Date(), userId, itemId]
@@ -440,6 +456,10 @@ async function listForUser(userId, opts = {}) {
     items.push(it);
   }
 
+  const delegates = [...new Set(items.map((it) => it.delegated_to_user_id).filter((id) => id != null).map(Number))];
+  const people = delegates.length ? (await client.query('SELECT id, name FROM users WHERE id = ANY($1)', [delegates])).rows : [];
+  for (const it of items) it.delegated_to_name = people.find((person) => sameUser(person.id, it.delegated_to_user_id))?.name || null;
+
   const instances = await entityLinks.instancesOf(client, items);
   attachDecisions(items, instances);
   await entityLinks.linkActions(client, items, instances, userId, hasSeat);
@@ -458,6 +478,7 @@ module.exports = {
   acknowledge,
   complete,
   delegate,
+  requireInvolved,
   buildBuckets,
   listForUser,
   parseJson,

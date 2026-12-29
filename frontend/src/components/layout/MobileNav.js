@@ -39,8 +39,10 @@ function useTyping() {
   const [typing, setTyping] = useState(false);
   useEffect(() => {
     let timer;
-    const onFocusIn = (event) => { clearTimeout(timer); setTyping(opensKeyboard(event.target)); };
-    const onFocusOut = () => { clearTimeout(timer); timer = setTimeout(() => setTyping(opensKeyboard(document.activeElement)), 300); };
+    const later = () => { clearTimeout(timer); timer = setTimeout(() => setTyping(opensKeyboard(document.activeElement)), 300); };
+    // Pressing a button focuses it, so that waits too.
+    const onFocusIn = (event) => { if (opensKeyboard(event.target)) { clearTimeout(timer); setTyping(true); } else later(); };
+    const onFocusOut = later;
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     return () => { clearTimeout(timer); document.removeEventListener('focusin', onFocusIn); document.removeEventListener('focusout', onFocusOut); };

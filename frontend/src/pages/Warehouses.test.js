@@ -125,4 +125,120 @@ describe('warehouses and transfers', () => {
     expect(sent('PUT /warehouses/transfers/9/complete')).toHaveLength(1);
     expect(container.querySelector('.form-error').textContent).toBe('Not enough CEM - Cement: 40 bag available, 60 bag needed.');
   });
+
+  describe('cancelling a transfer', () => {
+    const reasonDialog = () => container.querySelector('[role="dialog"]');
+    const type = async (value) => { await act(async () => {
+      const input = reasonDialog().querySelector('textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true }));
+    }); };
+
+    test('needs a reason, keeps the dialog on a refusal, then reports', async () => {
+      api['PUT /warehouses/transfers/9/cancel'] = { error_code: 'transfer_already_processed', error_params: {} };
+      await open('?tab=transfers');
+      await click(buttons('Cancel transfer')[0]);
+      await click(reasonDialog().querySelector('[type="submit"]'));
+      expect(sent('PUT /warehouses/transfers/9/cancel')).toEqual([]);
+      await type(' no truck '); await click(reasonDialog().querySelector('[type="submit"]'));
+      expect(reasonDialog().textContent).toContain('already been processed');
+      delete api['PUT /warehouses/transfers/9/cancel'];
+      await click(reasonDialog().querySelector('[type="submit"]'));
+      expect(sent('PUT /warehouses/transfers/9/cancel')).toEqual([{ reason: 'no truck' }, { reason: 'no truck' }]);
+      expect(reasonDialog()).toBeNull(); expect(container.textContent).toContain('Transfer #9 cancelled.');
+    });
+
+    test('is offered like completing: not without the grant, not for the other project, not once decided', async () => {
+      await open('?tab=transfers', session(['warehouses:view', 'warehouses:edit']));
+      expect(buttons('Cancel transfer')).toEqual([]);
+      act(() => root.unmount()); root = createRoot(container);
+      await open('?tab=transfers', session(KEEPER, 5));
+      expect(buttons('Cancel transfer')).toEqual([]);
+      act(() => root.unmount()); root = createRoot(container);
+      api['GET /warehouses/transfers'] = [{ ...TRANSFER, status: 'cancelled', cancel_reason: 'no truck', cancelled_at: '2026-01-03T00:00:00Z' }];
+      await open('?tab=transfers');
+      expect([...buttons('Cancel transfer'), ...buttons('Complete')]).toEqual([]);
+      expect(container.textContent).toContain('Reason: no truck');
+    });
+  });
+
+  describe('lots and unit conversions', () => {
+    const STOCK = ['inventory:view', 'inventory:create', 'inventory:edit', 'items:view'];
+    const LOT = { lot_id: 21, lot_number: 'L-21', material_id: 7, material_code: 'CEM', material_name_en: 'Cement', unit: 'bag', warehouse_id: 3, warehouse_name: 'Main store', project_id: null,
+      physical: 12, quarantined: 2, available: 10, status: 'active', received_date: '2026-01-02T00:00:00Z', expiry_date: '2020-01-02T00:00:00Z' };
+    const BAG = { id: 31, material_id: 7, material_code: 'CEM', material_name_en: 'Cement', from_unit: 'bag', to_unit: 'kg', factor: '50.000000', notes: null };
+    beforeEach(() => { Object.assign(api, { 'GET /inventory/lots': [LOT], 'GET /inventory/lots/expiring': [{ ...LOT, days_to_expiry: 4 }], 'GET /inventory/conversions': [BAG], 'GET /items': [{ id: 7, code: 'CEM', name_en: 'Cement', unit: 'bag' }] }); });
+    const dialogButton = () => document.querySelector('[role="dialog"] .modal-footer button:last-child');
+    const lastQuery = (path) => new URL([...global.fetch.mock.calls].map(([url]) => String(url)).filter((url) => url.split('?')[0].endsWith(path)).pop(), 'http://x').searchParams;
+
+    test('the tabs need the inventory grant', async () => {
+      await open();
+      expect([...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Warehouses', 'Transfers']);
+      await open('?tab=lots', session(['warehouses:view', 'inventory:view']));
+      expect(calls.some(([key]) => key === 'GET /inventory/lots')).toBe(false);
+    });
+
+    test('a lot past its date shows as expired; blocking asks first; a reader gets no buttons', async () => {
+      await open('?tab=lots', session([...KEEPER, ...STOCK]));
+      expect(container.querySelector('.badge').textContent).toBe('Expired');
+      expect(container.textContent).toContain('In stock: 12 bag'); expect(container.textContent).toContain('Waiting for inspection: 2 bag');
+      await click(buttons('Block')[0]);
+      expect(sent('PUT /inventory/lots/21/status')).toEqual([]);
+      await click(dialogButton());
+      expect(sent('PUT /inventory/lots/21/status')).toEqual([{ status: 'blocked' }]);
+      expect(container.textContent).toContain('Lot L-21 is blocked.');
+      act(() => root.unmount()); root = createRoot(container);
+      await open('?tab=lots', session(['warehouses:view', 'inventory:view']));
+      expect([...buttons('Block'), ...buttons('New lot')]).toEqual([]);
+    });
+
+    test('expiring soon asks for the chosen period', async () => {
+      await open('?tab=lots', session([...KEEPER, ...STOCK]));
+      await fill(field('Show'), 'expiring'); await fill(field('Expires within'), '60'); await fill(field('Warehouse'), '3');
+      expect(Object.fromEntries(lastQuery('/inventory/lots/expiring'))).toMatchObject({ within_days: '60', warehouse_id: '3' });
+      expect(container.textContent).toContain('Days left: 4');
+    });
+
+    test('creates a lot for a chosen material and then lists the empty lots', async () => {
+      await open('?tab=lots&new=1', session([...KEEPER, ...STOCK]));
+      await fill(field('Warehouse'), '3'); await fill(field('Lot number'), ' L-9 '); await fill(field('Expiry date'), '2030-01-10');
+      await send();
+      expect(sent('POST /inventory/lots')).toEqual([]); expect(container.textContent).toContain('Choose a material.');
+      await act(async () => field('Material').focus()); await flush();
+      await click(container.querySelector('[role="option"]'));
+      await send();
+      expect(sent('POST /inventory/lots')).toEqual([{ warehouse_id: 3, material_id: 7, lot_number: 'L-9', expiry_date: '2030-01-10' }]);
+      expect(container.textContent).toContain('Lot L-9 saved.');
+      expect(lastQuery('/inventory/lots').get('include_empty')).toBe('true');
+    });
+
+    test('adds and edits a conversion; deleting needs its own grant and a confirmation', async () => {
+      await open('?tab=conversions', session([...KEEPER, ...STOCK]));
+      expect(container.textContent).toContain('1 bag = 50 kg'); expect(buttons('Delete')).toEqual([]);
+      await click(buttons('Edit')[0]);
+      await fill(field('One bag equals'), '49.5'); await send();
+      expect(sent('PUT /inventory/conversions/31')).toEqual([{ from_unit: 'bag', to_unit: 'kg', factor: 49.5, notes: '' }]);
+      expect(container.textContent).toContain('Conversion saved.');
+      api['POST /inventory/conversions'] = { error_code: 'unit_conversion_exists', error_params: {} };
+      await click(buttons('New conversion')[0]);
+      await fill(field('From unit'), 'box'); await fill(field('To unit'), 'piece'); await fill(field('One box equals'), '12'); await send();
+      expect(sent('POST /inventory/conversions')).toEqual([{ from_unit: 'box', to_unit: 'piece', factor: 12, notes: '', material_id: null }]);
+      expect(container.querySelector('[role="alert"]').textContent).toBe('This conversion is already in the list.');
+      act(() => root.unmount()); root = createRoot(container);
+      await open('?tab=conversions', session([...KEEPER, ...STOCK, 'inventory:delete']));
+      await click(buttons('Delete')[0]);
+      expect(sent('DELETE /inventory/conversions/31')).toEqual([]);
+      await click(dialogButton());
+      expect(sent('DELETE /inventory/conversions/31')).toHaveLength(1);
+    });
+
+    test('converts a quantity, and says when no conversion links the units', async () => {
+      api['GET /inventory/conversions/convert'] = { quantity: 2, from: 'bag', to: 'kg', result: 100 };
+      await open('?tab=conversions', session(['warehouses:view', 'inventory:view']));
+      await fill(field('Quantity'), '2'); await fill(field('From unit'), 'bag'); await fill(field('To unit'), 'kg'); await send();
+      expect(container.querySelector('.stock-result').textContent).toBe('2 bag = 100 kg');
+      api['GET /inventory/conversions/convert'] = { error_code: 'unit_conversion_missing', error_params: {} };
+      await send();
+      expect(container.querySelector('[role="alert"]').textContent).toBe('No conversion links these two units.');
+    });
+  });
 });

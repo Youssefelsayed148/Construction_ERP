@@ -60,6 +60,16 @@ describe('the bar', () => {
     expect(nav.hidden).toBe(false);
   });
 
+  test('pressing a button, which takes the focus, does not bring the bar back under the finger', () => {
+    mount(userOf('storekeeper', 'projects'), '/projects');
+    const nav = container.querySelector('nav');
+    act(() => container.querySelector('#field').focus());
+    act(() => container.querySelector('#check').focus());
+    expect(nav.hidden).toBe(true);
+    act(() => jest.advanceTimersByTime(300));
+    expect(nav.hidden).toBe(false);
+  });
+
   test('portal users have one page and no bar', () => {
     mount(userOf('client_executive', 'client-portal'), '/client-portal');
     expect(container.querySelector('nav')).toBeNull();

@@ -356,8 +356,8 @@ describe('no direct warehouse_stock mutation remains (static check)', () => {
   test('warehouses.js exposes the movement/reservation/transfer surface', () => {
     const content = fs.readFileSync(path.join(routesDir, 'warehouses.js'), 'utf8');
     const routes = content.match(/router\.(get|post|put|delete)\s*\(/g) || [];
-    // 12 movement/reservation/transfer routes + warehouse CRUD (POST /, PUT /:id) and the
+    // 13 movement/reservation/transfer routes (with cancelling a draft transfer) + warehouse CRUD (POST /, PUT /:id) and the
     // reorder-level setter (PUT /:id/stock/:itemId/reorder-level), added since this count was set.
-    expect(routes.length).toBe(15);
+    expect(routes.length).toBe(16);
   });
 });
