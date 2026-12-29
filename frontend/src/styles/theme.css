@@ -1149,3 +1149,16 @@ html[dir='rtl'] .table td {
   .responsive-grid--two-minmax,
   .responsive-grid--schedule-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Text for screen readers only (table toggles, loading states). Positioned scrollers keep it inside them. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.table-container { position: relative; }
